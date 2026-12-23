@@ -88,13 +88,67 @@ fn a_missing_leg_keeps_its_bones() {
 #[test]
 fn a_person_keeps_to_the_triangles_and_can_have_a_moving_face() {
     let j = head(&build(r#"{"kind": "person", "triangles": 2500, "faces": true}"#).unwrap());
-    let part = &j["meshes"][0]["primitives"][0];
-    let points = j["accessors"][part["indices"].as_u64().unwrap() as usize]["count"].as_u64().unwrap();
-    assert!((1500..=2600).contains(&(points / 3)), "{} triangles", points / 3);
-    let names = j["meshes"][0]["extras"]["targetNames"].as_array().unwrap();
-    assert_eq!(names.len(), part["targets"].as_array().unwrap().len());
+    assert!((2400..=2550).contains(&triangles(&j).iter().sum::<u64>()), "{:?} triangles", triangles(&j));
+    // The face is what moves: its shapes are on the head, the body has none.
+    let face = j["meshes"].as_array().unwrap().iter().find(|m| m["name"] == "head").unwrap();
+    let names = face["extras"]["targetNames"].as_array().unwrap();
+    assert_eq!(names.len(), face["primitives"][0]["targets"].as_array().unwrap().len());
     assert_eq!(names.len(), 52);
     assert!(names.iter().any(|n| n == "jawOpen"));
+    assert!(j["meshes"][0]["primitives"][0].get("targets").is_none());
+}
+
+/// How many triangles each mesh has.
+fn triangles(j: &serde_json::Value) -> Vec<u64> {
+    j["meshes"].as_array().unwrap().iter().map(|m| m["primitives"].as_array().unwrap().iter().map(|p| j["accessors"][p["indices"].as_u64().unwrap() as usize]["count"].as_u64().unwrap() / 3).sum()).collect()
+}
+
+#[test]
+fn a_person_is_a_body_and_a_painted_head_at_any_size() {
+    // A crowd swaps the near model for the far one: both need the same meshes and parts.
+    for (most, picture) in [(8000u64, 80_000u64), (2500, 8_000), (1000, 4_000)] {
+        for more in ["", r#", "figure": "man", "age": "old", "hat": null"#, r#", "age": "baby", "dead": 0.7"#, r#", "gas_mask": true"#] {
+            let j = head(&build(&format!(r#"{{"kind": "person", "seed": 5, "triangles": {most}{more}}}"#)).unwrap());
+            let meshes = j["meshes"].as_array().unwrap();
+            assert_eq!(meshes.iter().map(|m| m["name"].as_str().unwrap()).collect::<Vec<_>>(), ["body", "head"], "{most}{more}");
+            assert!(meshes.iter().all(|m| m["primitives"].as_array().unwrap().len() == 1));
+            let all = triangles(&j).iter().sum::<u64>();
+            assert!(all <= most + most / 50 && all >= most / 2, "{all} of {most}{more}");
+            // The picture of the head is the last one, and small enough to be sent fifty times.
+            let image = j["images"].as_array().unwrap().last().unwrap();
+            let bytes = j["bufferViews"][image["bufferView"].as_u64().unwrap() as usize]["byteLength"].as_u64().unwrap();
+            assert!(bytes < picture, "{bytes} bytes of picture at {most}{more}");
+        }
+    }
+}
+
+#[test]
+fn a_head_has_no_stray_points_and_no_empty_triangles() {
+    for text in [r#"{"kind": "person", "seed": 20, "outfit": "town-woman"}"#, r#"{"kind": "person", "seed": 8, "figure": "man", "beard": "full", "hat": null}"#, r#"{"kind": "person", "seed": 3, "age": "child", "hair_style": "long"}"#] {
+        let glb = build(text).unwrap();
+        let j = head(&glb);
+        let start = 20 + u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize + 8;
+        let bytes = |a: &serde_json::Value| { let v = &j["bufferViews"][a["bufferView"].as_u64().unwrap() as usize]; &glb[start + v["byteOffset"].as_u64().unwrap_or(0) as usize + a["byteOffset"].as_u64().unwrap_or(0) as usize..] };
+        let part = &j["meshes"].as_array().unwrap().iter().find(|m| m["name"] == "head").unwrap()["primitives"][0];
+        let (pa, ia) = (&j["accessors"][part["attributes"]["POSITION"].as_u64().unwrap() as usize], &j["accessors"][part["indices"].as_u64().unwrap() as usize]);
+        let wide = ia["componentType"] == 5125;
+        let p: Vec<[f32; 3]> = bytes(pa).chunks(12).take(pa["count"].as_u64().unwrap() as usize).map(|c| [0, 4, 8].map(|o| f32::from_le_bytes(c[o..o + 4].try_into().unwrap()))).collect();
+        let i: Vec<usize> = bytes(ia).chunks(if wide { 4 } else { 2 }).take(ia["count"].as_u64().unwrap() as usize).map(|c| if wide { u32::from_le_bytes(c.try_into().unwrap()) as usize } else { u16::from_le_bytes(c.try_into().unwrap()) as usize }).collect();
+        let mut used = vec![false; p.len()];
+        let (mut least, mut sharp) = (f32::MAX, 0);
+        for t in i.chunks(3) {
+            t.iter().for_each(|&v| used[v] = true);
+            let at = |k: usize| glam::Vec3::from_array(p[t[k]]);
+            let (a, b, c) = (at(0).distance(at(1)), at(1).distance(at(2)), at(2).distance(at(0)));
+            let area = (at(1) - at(0)).cross(at(2) - at(0)).length() / 2.0;
+            least = least.min(area);
+            // A sliver is far longer than it is high.
+            if area * 2.0 / a.max(b).max(c) < a.max(b).max(c) * 0.02 { sharp += 1 }
+        }
+        assert!(used.iter().all(|&u| u), "points that no triangle uses: {text}");
+        assert!(least > 1e-10, "an empty triangle: {text}");
+        assert!(sharp * 50 < i.len() / 3, "{sharp} slivers of {}: {text}", i.len() / 3);
+    }
 }
 
 #[test]

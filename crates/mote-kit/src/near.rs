@@ -34,7 +34,10 @@ pub fn shares(p: Vec3, [a, b, c]: [Vec3; 3]) -> [f32; 3] {
 }
 
 impl Near {
-    pub fn new(points: &[Vec3], normals: &[Vec3], tris: &[[u32; 3]], lo: Vec3, hi: Vec3, cell: f32) -> Near {
+    pub fn new(points: &[Vec3], normals: &[Vec3], tris: &[[u32; 3]], lo: Vec3, hi: Vec3, cell: f32) -> Near { Near::part(points, normals, tris, lo, hi, cell, &|_| true) }
+
+    /// Of a shape that the box cuts open: `open` says which places on the sides of the box are outside of it.
+    pub fn part(points: &[Vec3], normals: &[Vec3], tris: &[[u32; 3]], lo: Vec3, hi: Vec3, cell: f32, open: &dyn Fn(Vec3) -> bool) -> Near {
         let n = ((hi - lo) / cell).ceil().to_array().map(|v| v as usize + 1);
         let all = n[0] * n[1] * n[2];
         let (mut far, mut tri) = (vec![f32::MAX; all], vec![u32::MAX; all]);
@@ -87,7 +90,7 @@ impl Near {
         // Outside is what can be reached from the edge without coming through the skin.
         let shut = (cell * 0.55) * (cell * 0.55);
         let mut out = vec![false; all];
-        let mut todo: Vec<usize> = (0..all).filter(|&i| { let q = [i % n[0], i / n[0] % n[1], i / n[0] / n[1]]; (0..3).any(|k| q[k] == 0 || q[k] == n[k] - 1) && far[i] > shut }).collect();
+        let mut todo: Vec<usize> = (0..all).filter(|&i| { let q = [i % n[0], i / n[0] % n[1], i / n[0] / n[1]]; (0..3).any(|k| q[k] == 0 || q[k] == n[k] - 1) && far[i] > shut && open(place(q[0], q[1], q[2])) }).collect();
         todo.iter().for_each(|&i| out[i] = true);
         while let Some(i) = todo.pop() {
             for (step, k, at) in [(1, 0, i % n[0]), (n[0], 1, i / n[0] % n[1]), (n[0] * n[1], 2, i / n[0] / n[1])] {
@@ -148,10 +151,85 @@ impl Near {
         sheet(0) + (sheet(4) - sheet(0)) * t.z + (q - r).length() * self.cell
     }
 
+    pub fn cell(&self) -> f32 { self.cell }
+
     /// A triangle that is nearest or nearly so.
     pub fn tri(&self, p: Vec3) -> usize {
         let q = ((p - self.lo) / self.cell).round().max(Vec3::ZERO).to_array();
         let q: [usize; 3] = std::array::from_fn(|i| (q[i] as usize).min(self.n[i] - 1));
         self.tri[(q[2] * self.n[1] + q[1]) * self.n[0] + q[0]] as usize
+    }
+}
+
+/// Finds the nearest of many triangles exactly, for places close to them.
+pub struct Finder {
+    lo: Vec3,
+    cell: f32,
+    n: [usize; 3],
+    held: Vec<Vec<u32>>,
+}
+
+impl Finder {
+    pub fn new(points: &[Vec3], tris: &[[u32; 3]], cell: f32) -> Finder {
+        let (lo, hi) = tris.iter().flatten().fold((Vec3::MAX, Vec3::MIN), |(a, b), &i| (a.min(points[i as usize]), b.max(points[i as usize])));
+        let lo = lo - cell;
+        let n = ((hi + cell - lo) / cell).ceil().max(Vec3::ONE).to_array().map(|v| v as usize + 1);
+        let mut held = vec![vec![]; n[0] * n[1] * n[2]];
+        for (t, tri) in tris.iter().enumerate() {
+            let c = tri.map(|i| points[i as usize]);
+            let from = ((c[0].min(c[1]).min(c[2]) - lo) / cell).floor().to_array().map(|v| v as usize);
+            let to = ((c[0].max(c[1]).max(c[2]) - lo) / cell).floor().to_array().map(|v| v as usize);
+            for z in from[2]..=to[2] { for y in from[1]..=to[1] { for x in from[0]..=to[0] { held[(z * n[1] + y) * n[0] + x].push(t as u32); } } }
+        }
+        Finder { lo, cell, n, held }
+    }
+    /// The triangle, the shares of its corners, and how far it is. Nothing further away than one cell is found.
+    pub fn nearest(&self, points: &[Vec3], tris: &[[u32; 3]], p: Vec3) -> Option<(usize, [f32; 3], f32)> {
+        let q = ((p - self.lo) / self.cell).floor();
+        let mut best: Option<(usize, [f32; 3], f32)> = None;
+        for z in -1..=1i32 { for y in -1..=1i32 { for x in -1..=1i32 {
+            let c = [q.x as i32 + x, q.y as i32 + y, q.z as i32 + z];
+            if (0..3).any(|k| c[k] < 0 || c[k] as usize >= self.n[k]) { continue }
+            for &t in &self.held[(c[2] as usize * self.n[1] + c[1] as usize) * self.n[0] + c[0] as usize] {
+                let k = tris[t as usize].map(|i| points[i as usize]);
+                let s = shares(p, k);
+                let d = (p - (k[0] * s[0] + k[1] * s[1] + k[2] * s[2])).length_squared();
+                if best.is_none_or(|b| d < b.2 || d == b.2 && (t as usize) < b.0) { best = Some((t as usize, s, d)); }
+            }
+        } } }
+        best.map(|(t, s, d)| (t, s, d.sqrt()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::vec3;
+
+    /// A pipe that the box cuts open at both ends: its inside must stay inside. Told nothing about the cuts, the
+    /// flood from the edge of the box runs into the pipe, which is how a head lost its sign at the neck.
+    #[test]
+    fn a_shape_cut_open_by_its_box_keeps_its_inside() {
+        let (mut p, mut n, mut t) = (vec![], vec![], vec![]);
+        for r in 0..=12 {
+            for c in 0..24 {
+                let a = c as f32 / 24.0 * std::f32::consts::TAU;
+                p.push(vec3(libm::cosf(a) * 0.1, r as f32 * 0.05 - 0.3, libm::sinf(a) * 0.1));
+                n.push(vec3(libm::cosf(a), 0.0, libm::sinf(a)));
+                if r < 12 {
+                    let (i, j) = (r * 24 + c, r * 24 + (c + 1) % 24);
+                    t.push([i, i + 24, j]);
+                    t.push([j, i + 24, j + 24]);
+                }
+            }
+        }
+        let (lo, hi) = (vec3(-0.2, -0.2, -0.2), vec3(0.2, 0.2, 0.2));
+        let whole = Near::part(&p, &n, &t, lo, hi, 0.01, &|q| q.x * q.x + q.z * q.z > 0.01);
+        for y in [-0.15f32, 0.0, 0.15] {
+            assert!(whole.at(vec3(0.0, y, 0.0)) < 0.0, "inside at {y}");
+            assert!(whole.at(vec3(0.17, y, 0.0)) > 0.0, "outside at {y}");
+        }
+        let leaky = Near::new(&p, &n, &t, lo, hi, 0.01);
+        assert!(leaky.at(vec3(0.0, 0.15, 0.0)) > 0.0, "without the hint the pipe is flooded");
     }
 }

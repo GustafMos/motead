@@ -275,7 +275,7 @@ pub fn build(k: &Animal) -> Result<Scene, Bad> {
     }
     let m = out.mesh("body", vec![(mesh, look)]);
     out.node("body", Some(root), Mat4::IDENTITY, Some(m));
-    out.skin = Some(Bones { joints: (0..s.bones.len()).map(|i| first + i).collect(), binds: s.bones.iter().map(|b| Mat4::from_translation(-b.at * scale)).collect(), bones: joints, weights: shares, faces: vec![] });
+    out.skin = Some(Bones { joints: (0..s.bones.len()).map(|i| first + i).collect(), binds: s.bones.iter().map(|b| Mat4::from_translation(-b.at * scale)).collect(), bones: joints, weights: shares, faces: vec![], also: vec![] });
     out.motions = moves::moves(&s, kind.of, k.age, k.dead, scale, first);
     Ok(out)
 }

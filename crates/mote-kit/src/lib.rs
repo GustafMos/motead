@@ -19,6 +19,7 @@ mod simplify;
 mod surface;
 mod weapon;
 mod wear;
+mod wrap;
 
 use serde::Deserialize;
 
