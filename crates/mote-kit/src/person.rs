@@ -447,19 +447,22 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         pieces.push(Piece { f: Box::new(f), lo: a - 0.03, hi: b + 0.03, step: step * 0.85, color: shoes, paint: Box::new(move |q| if q.y < 0.016 * u { 0.45 } else { 1.0 }), hang: Hang::Skin(2) });
     }
 
+    let has_jacket = k.jacket.is_some() || k.coat > 0.0;
     // Trousers, or the skirt.
     let far = xh * 1.05;
     let mut under: Option<std::rc::Rc<Drape>> = None;
     if !bare {
         let boots = k.boots;
         let end = if boots { boot_top - 0.03 * u } else { ankle - 0.012 * u };
+        // Below a waistcoat they end a little lower, or a bent back pushes the waistband through it.
+        let top = if k.vest.is_some() && !has_jacket { waist - 0.025 * u } else { waist };
         let loose = if baby { 0.012 } else { 0.0 };
         let f = move |q: Vec3| {
             let wide = 0.009 + loose + if boots { 0.010 * bump(q.y, boot_top + 0.03 * u, 0.06 * u) } else { 0.010 * step_at(hips.y, ankle, q.y) };
             let mut d = legs_shape(q) - wide * u - fold(q);
             // Clear of the boots that they are tucked into.
             if boots && q.y < boot_top + 0.09 * u { d = joined(d, s1.at(q) - 0.027 * u, 0.02 * u); }
-            d.max(end - q.y).max(q.y - waist).max(q.x.abs() - xh)
+            d.max(end - q.y).max(q.y - top).max(q.x.abs() - xh)
         };
         let paint = move |q: Vec3| {
             // The crease in front and behind, and the fly.
@@ -478,7 +481,6 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
 
     // Shirt, waistcoat, jacket or coat: each lies on the one below.
     let (tlo, thi) = boxed(vec3(lo.x, arms[0].2.y.min(hips.y) - 0.08 * u, lo.z), vec3(hi.x, head.y, hi.z));
-    let has_jacket = k.jacket.is_some() || k.coat > 0.0;
     // A shirt lies flat below other clothes.
     let covered = k.vest.is_some() || k.apron.is_some();
     let bone = lin("#8a8170");
@@ -490,7 +492,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let s = sleeve(q, shirt_end);
         // A rolled sleeve is thicker at its end, a long one is tight there.
         let roll = if cuff == 1.12 && !has_jacket { 0.007 * bump(s, -0.02 * u, 0.02 * u) } else { 0.0 };
-        let puff = if has_jacket || covered || q.x.abs() > edge { 0.0 } else { 0.012 * bump(q.y, waist + 0.035 * u, 0.04 * u) };
+        let puff = if has_jacket || covered || k.vest.is_some() || q.x.abs() > edge { 0.0 } else { 0.012 * bump(q.y, waist + 0.035 * u, 0.04 * u) };
         let cut = if has_jacket { 0.005 } else { 0.007 + roll + puff };
         // Under a waistcoat it lies closer, or few triangles would let it through.
         let flat = if k.vest.is_some() && !has_jacket { step_at(edge, edge - 0.03 * u, q.x.abs()) * step_at(nape.y - 0.05 * u, nape.y - 0.09 * u, q.y) } else { 0.0 };
@@ -515,16 +517,20 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     }
     // An open front: how far a place lies inside the V that ends at `from`.
     let open = move |q: Vec3, from: f32, slope: f32| if q.z > neck.z - 0.02 * u { (q.y - from) * slope - q.x.abs() } else { -0.2 };
+    let mut vest_piece = usize::MAX;
     if let Some(c) = &k.vest {
         let low = waist - 0.05 * u;
         let from = chest.y - 0.01 * u;
         let edge = edge - 0.022 * u;
+        vest_piece = pieces.len();
+        // Few triangles cut corners, so it lies further from the shirt, but stays well below a jacket.
+        let loose = if has_jacket { 0.009 } else if k.triangles < 1500 { 0.022 } else if k.triangles < 4000 { 0.016 } else { 0.013 };
         if !has_jacket { buttons.push((pieces.len(), 0.0, from - 0.02 * u, low + 0.03 * u, 0.055 * u, bone * 0.4)); }
         pieces.push(Piece {
             f: Box::new(move |q| {
                 // Points in front, below.
                 let hem = low - if q.z > hips.z { 0.03 * u * bump(q.x.abs(), 0.045 * u, 0.03 * u) } else { 0.0 };
-                (vest_shape(q) - 0.013 * u).max(hem - q.y).max(open(q, from, 0.34)).max((q - nape).dot(up_neck) + 0.004 * u).max(q.x.abs() - edge + 0.10 * (q.y - chest.y).abs())
+                (vest_shape(q) - loose * u).max(hem - q.y).max(open(q, from, 0.34)).max((q - nape).dot(up_neck) + 0.004 * u).max(q.x.abs() - edge + 0.10 * (q.y - chest.y).abs())
             }),
             lo: tlo.with_x(-edge) - 0.02, hi: thi.with_x(edge) + 0.02, step, color: lin(c),
             paint: plain(),
@@ -598,7 +604,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         bands.push(pieces.len());
         let (a, b, ..) = arms[0];
         let (mid, way) = (a.lerp(b, 0.6), (b - a).normalize());
-        pieces.push(Piece { f: Box::new(move |q| (outer(q) - 0.002 * u).max((q - mid).dot(way).abs() - 0.04 * u).max((q - mid).length() - 0.13 * u)), lo: mid - 0.14 * u, hi: mid + 0.14 * u, step: step * 0.8, color: lin(c), paint: plain(), hang: Hang::Skin(3) });
+        pieces.push(Piece { f: Box::new(move |q| (outer(q) - if k.triangles < 1500 { 0.009 } else { 0.002 } * u).max((q - mid).dot(way).abs() - 0.04 * u).max((q - mid).length() - 0.13 * u)), lo: mid - 0.14 * u, hi: mid + 0.14 * u, step: step * 0.8, color: lin(c), paint: plain(), hang: Hang::Skin(3) });
     }
     if let Some(c) = &k.apron {
         let hem = if bare { hips.y + (knee - hips.y) * k.skirt + 0.1 * u } else { knee + 0.02 * u };
@@ -748,6 +754,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let beard_field: Option<Field> = has_beard.then(|| Box::new(move |p| face_at.at(p) - beard_thick(p, true) * hs) as Field);
     if let Some(color) = hat {
         let kind = k.hat_style;
+        // A headscarf of few triangles needs more room above the head.
+        let few = if k.triangles < 1500 { 0.095 } else if k.triangles < 4000 { 0.070 } else { 0.06 };
         let (w, l) = (wide / hs, long / hs);
         let s = (skull - between) / hs;
         let crest = (hi.y - between.y) / hs;
@@ -762,7 +770,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                     // Closed under the chin, open round the face.
                     let on = scalp.at(p).min(s1.at(p) + 0.006 * u);
                     let hole = 1.0 - vec3(q.x / (w * 0.90), (q.y + 0.10) / 0.42, 0.0).length();
-                    let full = 0.06 + 0.05 * step_at(-0.3, -0.7, q.z) * step_at(0.4, 0.0, q.y) + 0.035 * step_at(-0.50, -0.70, q.y);
+                    let full = few + 0.05 * step_at(-0.3, -0.7, q.z) * step_at(0.4, 0.0, q.y) + 0.035 * step_at(-0.50, -0.70, q.y);
                     let cloth = (on - full * hs).max(if q.z > -0.34 { hole * 0.3 * hs } else { -1.0 }).max((-1.0 - q.y - (q.z + 0.3).min(0.0) * 0.4) * hs);
                     let low = (chin - between.y) / hs - 0.10;
                     let knot = ball(q, vec3(0.0, low, -0.02), vec3(0.06, 0.045, 0.045)) * hs;
@@ -779,10 +787,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 HatStyle::Brim => {
                     let y = brow(q) + 0.0;
                     let crown = (ball(q, s + vec3(0.0, 0.10, -0.01), vec3(w + 0.085, 0.56, l + 0.08)) + 0.07 * bump(q.x, 0.0, 0.06) * step_at(0.35, 0.55, q.y)).max(-y);
-                    let e = vec3(q.x / (w + 0.31), 0.0, (r.z) / (l + 0.30)).length() - 1.0;
-                    // The brim dips in front and curls up at the sides.
-                    let brim = (e * 0.6).max((y - 0.012 - 0.06 * step_at(0.6, 1.0, e + 1.0) * (q.x.abs() * 2.0 - 0.5)).abs() - 0.028);
-                    lined(p, y, joined(crown, brim, 0.02))
+                    // The brim is a net of its own, see below: it is too thin to be found by one that is laid over it.
+                    lined(p, y, crown)
                 }
                 HatStyle::Cap => {
                     let y = brow(q);
@@ -928,7 +934,20 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let far_off = k.triangles < 1500;
     // A rough moustache or fringe shrinks, so more of the skin stays below it.
     let rough = k.triangles < 4000;
-    let well_under = |p: Vec3, deep: f32, but: usize| below(p, if p.y > chin && !rough { 0.007 * u } else { deep }, but, &bands) && (far_off || {
+    let all_round = |p: Vec3, deep: f32, but: usize| {
+        let n = slope(&pieces[but].f, p, 0.004 * u);
+        [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y].iter().all(|way| below(p + (*way - n * n.dot(*way)) * 0.035 * u, deep, but, &bands))
+    };
+    // A place beside or above another on the same cloth, also where it turns to the side.
+    let along_cloth = |p: Vec3, x: f32, y: f32, on: usize| {
+        let n = slope(&pieces[on].f, p, 0.004 * u);
+        let way = vec3(x, y, 0.0) * u;
+        p + way - n * n.dot(way)
+    };
+    let well_under = |p: Vec3, deep: f32, but: usize| below(p, if p.y > chin && !rough { 0.007 * u } else { deep }, but, &bands) && (if far_off {
+        // On cloth a little is left all round, or the edges above it, made simpler, would not reach it.
+        p.y > chin || but == usize::MAX || all_round(p, deep, but)
+    } else {
         let way = if p.y > chin { Vec3::Y * 0.012 } else if p.x.abs() > edge + 0.05 * u && p.y > hips.y { Vec3::X * p.x.signum() * -0.035 } else { Vec3::Y * 0.045 };
         below(p - way * u, deep, but, &bands)
     });
@@ -1490,9 +1509,41 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let bare = |p: Vec3| on_face(p).min(s1.at(p) + 0.001 * u);
     // A hat that is no cloth is such a skin too, and hair ends a little way inside it.
     let hat_at = |p: Vec3| hat_piece.map_or(1.0, |g| (pieces[g].f)(p));
+    let brimmed = hat_piece.is_some() && k.hat_style == HatStyle::Brim;
+    // A brim: two rings of points above each other, from inside the crown to the edge, where it dips in front and
+    // curls up at the sides. Its points are known, so it is whole with any number of triangles.
+    let brim: Vec<[(Vec3, Vec3); 3]> = if brimmed {
+        let (round, steps) = if k.triangles >= 4000 { (40usize, 4usize) } else if k.triangles >= 1500 { (24, 2) } else { (14, 1) };
+        let (w, l, mid) = (wide / hs, long / hs, (skull - between) / hs);
+        let at = |a: usize, k: usize, side: f32| {
+            let (t, a) = (k as f32 / steps as f32, a as f32 / round as f32 * TAU);
+            let (x, z) = (mid.x + sin(a) * (w + 0.05 + 0.26 * t), mid.z + cos(a) * (l + 0.045 + 0.255 * t));
+            let y = 0.012 + 0.06 * step_at(0.35, 1.0, t) * (x.abs() * 2.0 - 0.5) + side * (0.020 - 0.010 * t);
+            between + vec3(x, y + (0.20 + 0.16 * (z + 0.35)).clamp(0.08, 0.30), z) * hs
+        };
+        // The way out of the surface, from the points around.
+        let out = |a: usize, k: usize, side: f32| {
+            let (k0, k1) = (k.max(1) - 1, (k + 1).min(steps));
+            let n = (at(a, k1, side) - at(a, k0, side)).cross(at(a + 1, k, side) - at(a + round - 1, k, side)).normalize_or(Vec3::Y);
+            n * n.y.signum() * side
+        };
+        let mut t = vec![];
+        for a in 0..round {
+            for side in [1.0f32, -1.0] {
+                for k in 0..steps {
+                    let c = [(a, k), (a, k + 1), (a + 1, k + 1), (a + 1, k)].map(|(a, k)| (at(a, k, side), out(a, k, side)));
+                    for f in [[c[0], c[1], c[2]], [c[0], c[2], c[3]]] { t.push(if (f[1].0 - f[0].0).cross(f[2].0 - f[0].0).y * side > 0.0 { f } else { [f[0], f[2], f[1]] }); }
+                }
+            }
+            // The rim.
+            let c = [(a, 1.0), (a, -1.0), (a + 1, -1.0), (a + 1, 1.0)].map(|(a, side)| { let p = at(a, steps, side); (p, ((p - skull) * vec3(1.0, 0.0, 1.0)).normalize_or(Vec3::Z)) });
+            for f in [[c[0], c[1], c[2]], [c[0], c[2], c[3]]] { t.push(if (f[1].0 - f[0].0).cross(f[2].0 - f[0].0).dot(f[0].1) > 0.0 { f } else { [f[0], f[2], f[1]] }); }
+        }
+        t
+    } else { vec![] };
     let hat_skin = hat_piece.map(|g| {
         let keys = [(0.0f32, 90.0f32, 0.0f32), (0.35, 10.0, 0.0), (0.60, -35.0, 0.0), (0.85, -35.0, 0.25 * hs), (1.0, -35.0, 0.45 * hs)];
-        skin_of(&pieces[g].f, &|p| bare(p).min(hair_at(p)), &|_| 1.0, g, keys, if k.triangles >= 4000 { (128, 64) } else { (64, 48) }, (all * 0.10) as usize, 0.045, if k.hat_style == HatStyle::Brim { 0 } else { 2 })
+        skin_of(&pieces[g].f, &|p| bare(p).min(hair_at(p)), &|_| 1.0, g, keys, if k.triangles >= 4000 { (128, 64) } else { (64, 48) }, (all * if brimmed { 0.07 } else { 0.10 }) as usize, 0.045, 2)
     });
     let hair_skin = hair_field.as_ref().map(|f| {
         let end = if waves { if style == Hair::Long { 1.10 } else { 0.80 } } else { 0.50 } * hs;
@@ -1503,7 +1554,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let keys = [(0.0f32, 90.0f32, 0.0f32), (0.08, 0.0, 0.0), (0.30, -30.0, 0.0), (0.85, -30.0, 0.5 * hs), (1.0, -30.0, 0.62 * hs)];
         (skin_of(f, &bare, &|_| 1.0, usize::MAX, keys, (96, 64), (all * 0.05) as usize, 0.035, 1), Hang::Bone(hb), Vec3::splat(0.9))
     });
-    let mut head_used = hv.len() / 3 + hat_skin.as_ref().map_or(0, |h| h.1.len());
+    let mut head_used = hv.len() / 3 + hat_skin.as_ref().map_or(0, |h| h.1.len()) + brim.len();
     for ((sheet, tris), hang, tint) in hair_skin.into_iter().chain(beard_skin) {
         let mut hung = vec![0.0f32; sheet.p.len() * count];
         match hang {
@@ -1677,8 +1728,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let cloth = !matches!(piece.hang, Hang::Bone(_));
         let first = ps.len() as u32;
         let under: Vec<bool> = points.iter().map(|&p| well_under(p, 0.003 * u, g)
-            // A shirt ends right under a waistcoat: a bent back would push its hem through.
-            || g == shirt_piece && k.vest.is_some() && p.y < chest.y && below(p, 0.003 * u, g, &bands)).collect();
+            // A shirt ends right under a waistcoat and inside a sleeve: a bent back or arm would push it through.
+            // Of a waistcoat below a jacket one only sees what the open front shows.
+            || g == vest_piece && has_jacket && [-0.02, 0.02].iter().all(|x| below(along_cloth(p, *x, 0.0, g), 0.003 * u, g, &bands))
+            || g == shirt_piece && if has_jacket { p.x.abs() > edge } else { k.vest.is_some() && p.y < chest.y } && [(-0.03, 0.0), (0.0, 0.0), (0.03, 0.0), (0.0, if has_jacket { 0.0 } else { 0.05 })].iter().all(|&(x, y)| below(along_cloth(p, x, y, g), 0.003 * u, g, &bands))).collect();
         for (i, &p) in points.iter().enumerate() {
             let n = normals[i];
             let mut c = piece.color * (piece.paint)(p) * (0.94 + 0.12 * fine.at(p.x + p.z + 7.0, p.y + 7.0));
@@ -1732,6 +1785,17 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             from_skin.push(u32::MAX);
         }
         tris.extend(hat_tris.iter().map(|t| t.map(|i| i + first)));
+        for t in &brim {
+            let first = ps.len() as u32;
+            for &(p, n) in t {
+                ps.push(p);
+                ns.push(n);
+                cs.push(pieces[g].color * (0.94 + 0.12 * fine.at(p.x + p.z + 7.0, p.y + 7.0)) * (0.6 + 0.4 * shade(p, n)));
+                ws.push(([to_bone[hb] as u8, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]));
+                from_skin.push(u32::MAX);
+            }
+            tris.push([first, first + 1, first + 2]);
+        }
     }
 
     // Writing it down.
