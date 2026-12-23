@@ -1,0 +1,23 @@
+<link rel="stylesheet" href="ui/theme.css">
+<style>
+  .page { width: 100vw; height: 100vh; display: flex; flex-direction: column; align-items: center; padding-top: 84px; }
+  h1 { font-size: 70px; font-weight: 800; letter-spacing: -1px; color: #2a1a10; animation: rise 1s ease-out; }
+  .tag { margin-top: 8px; font-size: 23px; font-weight: 500; color: #4b3222; animation: rise 1.4s ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translate(0, 20px); } }
+  .stats { margin-top: 34px; display: flex; gap: 60px; padding: 22px 46px; background: #1a1226e6; border-radius: 16px; animation: rise 1.8s ease-out; }
+  .stat { text-align: center; }
+  .stat b { display: block; font-size: 38px; font-variant-numeric: tabular-nums; color: var(--amber); }
+  .stat span { color: var(--cream); font-size: 17px; }
+  .go { margin-top: 28px; width: 260px; height: 52px; border-radius: 26px; background: #1a1226e6; color: var(--cream); font-size: 20px; font-weight: 700; text-align: center; }
+  .go:hover, .go:focus { background: var(--amber); color: #22170a; outline: none; }
+</style>
+<div class="page">
+  <h1>The beacon burns</h1>
+  <p class="tag">The town can find its way home.</p>
+  <div class="stats">
+    <div class="stat"><b id="embers">{{embers}}</b><span>embers of {{total}}</span></div>
+    <div class="stat"><b id="time">{{time(seconds)}}</b><span>time</span></div>
+    <div class="stat"><b id="deaths">{{deaths}}</b><span>flames lost</span></div>
+  </div>
+  <button id="menu" class="go">Back to menu</button>
+</div>

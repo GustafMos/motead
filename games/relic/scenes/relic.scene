@@ -1,0 +1,55 @@
+[Area3D] Relic
+  script = "Relic"
+  groups = ["relics"]
+  collision_layer = ["items"]
+  collision_mask = ["player"]
+  on body_entered -> .OnBodyEntered
+  [CollisionShape3D] Shape
+    shape = "sphere"
+    radius = 0.9
+    position = [0, 0.4, 0]
+  [Node3D] Spin
+    position = [0, 0.5, 0]
+    [MeshInstance3D] Core
+      mesh = "sphere"
+      size = [0.34, 0.5, 0.34]
+      segments = 4
+      material = "materials/jade.json"
+    [MeshInstance3D] Ring
+      mesh = "torus"
+      rotation_degrees = [70, 0, 0]
+      size = [0.8, 0.16, 0.8]
+      segments = 24
+      material = "materials/bronze.json"
+    [MeshInstance3D] Ring2
+      mesh = "torus"
+      rotation_degrees = [0, 0, 70]
+      size = [0.62, 0.12, 0.62]
+      segments = 24
+      material = "materials/bronze.json"
+  [OmniLight3D] Light
+    position = [0, 0.6, 0]
+    light_color = "#2fe0b8"
+    light_energy = 2.5
+    omni_range = 6
+  [Particles3D] Motes
+    position = [0, 0.5, 0]
+    amount = 18
+    lifetime = 1.8
+    emission_shape = "sphere"
+    emission_extents = [0.6, 0.6, 0.6]
+    spread = 30
+    initial_velocity = [0.2, 0.6]
+    gravity = [0, 0.3, 0]
+    particle_size = [0.04, 0.1]
+    scale_end = 0
+    colors = ["#ffffff00", "#fff1c0", "#ffffff00"]
+    additive = true
+    texture = "art/spark.png"
+  [AudioStreamPlayer3D] Hum
+    synth = {"wave": "sine", "freq": 392, "detune": 9, "attack": 0.5, "hold": 1.5, "decay": 0.8, "vibrato": [4, 0.01], "volume": 0.22, "overlap": 0.7}
+    looping = true
+    autoplay = true
+    unit_size = 2.5
+    max_distance = 16
+    bus = "SFX"

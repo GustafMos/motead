@@ -1,0 +1,42 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/controls.css">
+<style>
+  .seal { position: absolute; left: 0.9rem; top: 0.9rem; width: 7.6rem; height: 7.6rem; padding: 0; border-radius: 50%; background: var(--paper); border: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 0.3rem 1.2rem var(--shade); }
+  .seal b { font-size: 2.3rem; line-height: 1; } .seal span { font-size: 0.85rem; color: var(--soft); } .seal .m { font-size: 1rem; font-weight: 700; }
+  .seal .good { color: var(--good); } .seal .mid { color: var(--mid); } .seal .bad { color: var(--bad); }
+  .ribbon { position: absolute; left: 0.5rem; top: 7.9rem; width: 9rem; padding: 0.1rem 0; text-align: center; font-size: 0.9rem; font-weight: 700; background: var(--accent); color: var(--onaccent); border: 0.1rem solid var(--edge); transform: rotate(-4deg); }
+  .ribbon.full { background: var(--bad); color: var(--paper); animation: nag 0.8s infinite alternate; } @keyframes nag { to { transform: rotate(-1deg) scale(1.04); } }
+  .stock { position: absolute; width: 5.3rem; height: 1.9rem; padding: 0 0.4rem 0 0.2rem; display: flex; align-items: center; gap: 0.25rem; background: var(--paper); border-radius: 1rem 0.3rem 0.3rem 1rem; box-shadow: 0.1rem 0.2rem 0.5rem var(--shade); }
+  .stock img { width: 1.7rem; height: 1.7rem; } .stock .num { flex: 1; text-align: right; font-weight: 700; font-size: 0.95rem; } .stock.low { background: #f0b09a; color: #5c1408; }
+  .flag { position: absolute; width: 2.7rem; height: 3.7rem; padding: 0.35rem 0 0 0; border: 0; border-radius: 0; background: url("art/flag-next.svg"); background-size: 100% 100%; color: #35261a; display: flex; flex-direction: column; align-items: center; transform-origin: 50% 0; }
+  .flag:hover, .flag:focus { background: url("art/flag-hot.svg"); background-size: 100% 100%; }
+  .flag.past { background: url("art/flag-past.svg"); background-size: 100% 100%; color: #4a3b2c; } .flag.today { background: url("art/flag-today.svg"); background-size: 100% 100%; }
+  .flag b { font-size: 1rem; line-height: 1; } .flag img { width: 1.5rem; height: 1.5rem; }
+  .now { position: absolute; left: 50%; top: 7.1rem; width: 13rem; margin-left: -6.5rem; display: flex; justify-content: center; }
+  .tall .now { margin-left: -1.6rem; top: 5.9rem; }
+  .pill { display: flex; align-items: center; gap: 0.4rem; padding: 0.1rem 0.8rem; background: var(--paper); border: 0.1rem solid var(--edge); border-radius: 1rem 0.3rem; font-weight: 700; font-size: 0.95rem; } .pill img { width: 1.4rem; height: 1.4rem; background: var(--icon); border-radius: 50%; }
+  .quarter { position: absolute; border-radius: 50%; background: var(--paper2); border: 0.12rem solid var(--edge); opacity: 0.93; pointer-events: none; }
+  .dock { position: absolute; width: 3.5rem; height: 3.5rem; padding: 0.7rem; border-radius: 50%; background: var(--icon); box-shadow: 0 0.2rem 0.6rem var(--shade); }
+  .dock:hover, .dock:focus { transform: translate(0.2rem, -0.4rem) rotate(-8deg) scale(1.12); background: var(--glow); z-index: 3; }
+  .dock img { width: 100%; height: 100%; }
+  .dlabel { position: absolute; left: 3.1rem; width: 6rem; top: -1.1rem; padding: 0.1rem 0; text-align: center; background: var(--edge); color: #fff3d6; font-size: 0.95rem; border-radius: 0.2rem 0.7rem; opacity: 0; white-space: nowrap; pointer-events: none; transition: opacity 0.12s; }
+  .dock:hover .dlabel, .dock:focus .dlabel { opacity: 1; }
+  .speed { position: absolute; width: 2.7rem; height: 2.7rem; padding: 0.5rem; border-radius: 50%; background: var(--icon); } .speed.on { background: var(--glow); border-color: var(--accent); border-width: 0.2rem; padding: 0.4rem; transform: scale(1.12); } .speed img { width: 100%; height: 100%; }
+  #pausebtn { position: absolute; right: 0.6rem; bottom: 0.6rem; width: 3.6rem; height: 3.6rem; border-radius: 50%; padding: 0.8rem; background: var(--icon); } #pausebtn img { width: 100%; height: 100%; }
+  .slip { position: absolute; right: 0.6rem; width: 19rem; height: 3.3rem; padding: 0.25rem 0.8rem; text-align: left; font-size: 0.95rem; line-height: 1.15; display: flex; align-items: center; background: var(--paper); border-left: 0.5rem solid var(--sea); border-radius: 0.2rem 0.6rem 0.6rem 0.2rem; box-shadow: 0 0.2rem 0.7rem var(--shade); transition: top 0.25s ease-out, opacity 0.35s, transform 0.35s; animation: slide 0.3s ease-out; overflow: hidden; }
+  .slip.good { border-left-color: var(--good); } .slip.bad { border-left-color: var(--bad); } .slip { color: var(--ink); } .slip.old { opacity: 0; transform: translate(14rem, 0); }
+  @keyframes slide { from { transform: translate(21rem, 0) rotate(8deg); opacity: 0; } }
+</style>
+<div class="root {{theme}} {{inert}} {{tall ? 'tall' : ''}}">
+  <button id="seal" class="seal"><b class="num">{{people}}</b><span>{{t.of}} {{goal}}</span><span class="m {{mtone}}">{{t.mood}} {{mood}}</span></button>
+  <div class="ribbon {{full ? 'full' : ''}}">{{beds}}</div>
+  <button data-for="s in tags" id="tag-{{s.i}}" class="stock {{s.low ? 'low' : ''}}" style="left:{{s.x}}px; top:{{s.y}}px; transform:rotate({{s.a}}deg)"><img src="art/{{s.g}}.png"><span class="num">{{s.v}}</span></button>
+  <button data-for="f in flags" id="flag-{{f.d}}" class="flag {{f.when}}" style="left:{{f.x}}px; top:{{f.y}}px; transform:rotate({{f.a}}deg)"><b>{{f.d}}</b><img src="art/icons/{{f.sky}}.svg"></button>
+  <div class="now"><div class="pill"><img src="art/icons/{{sky}}.svg"><span>{{clock}}</span></div></div>
+  <div class="quarter" style="left:-{{arc1}}px; top:{{H - arc1}}px; width:{{arc1 * 2}}px; height:{{arc1 * 2}}px"></div>
+  <div class="quarter" style="left:{{W - arc2}}px; top:{{H - arc2}}px; width:{{arc2 * 2}}px; height:{{arc2 * 2}}px"></div>
+  <button data-for="d in docks" id="dock-{{d.id}}" class="dock" style="left:{{d.x}}px; top:{{d.y}}px"><img src="art/icons/{{d.icon}}.svg"><div class="dlabel">{{d.n}}</div></button>
+  <button data-for="s in speeds" id="speed-{{s.id}}" class="speed {{s.id == speed ? 'on' : ''}}" style="left:{{s.x}}px; top:{{s.y}}px"><img src="art/icons/{{s.icon}}.svg"></button>
+  <button id="pausebtn"><img src="art/icons/menu.svg"></button>
+  <button data-for="s in slips" id="slip-{{s.id}}" class="slip {{s.tone}} {{s.old ? 'old' : ''}}" style="top:{{s.y}}px; {{s.old ? '' : 'transform:rotate(' + s.a + 'deg)'}}">{{s.text}}</button>
+</div>

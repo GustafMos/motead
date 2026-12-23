@@ -1,0 +1,23 @@
+[Node3D] Bench
+  doc = "How many moving characters can the engine carry? Set Crowd.count and Crowd.kind, restart, step, then `mote do perf`."
+  [WorldEnvironment] Env
+    environment = {"background": "gradient"}
+  [DirectionalLight3D] Sun
+    rotation_degrees = [-50, 35, 0]
+    shadow_enabled = true
+  [StaticBody3D] Floor
+    position = [0, -0.5, 0]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [160, 1, 160]
+    [MeshInstance3D] Mesh
+      size = [160, 1, 160]
+      material = {"albedo": "#c4b493"}
+  [Node3D] Crowd
+    script = "Crowd"
+    process_priority = -1
+    count = 1000
+    kind = "node"
+  [Camera3D] Camera
+    position = [0, 55, 75]
+    rotation_degrees = [-38, 0, 0]

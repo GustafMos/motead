@@ -1,0 +1,20 @@
+name = "{TITLE}"
+version = "0.1.0"
+id = "com.example.{ID}"
+description = "Walk around and collect all gems."
+main_scene = "main.scene"
+
+[window]
+width = 1280
+height = 720
+
+[physics]
+layers = ["world", "player", "items"]
+
+[input]
+left = ["key:A", "key:ArrowLeft", "axis:left_x-"]
+right = ["key:D", "key:ArrowRight", "axis:left_x+"]
+forward = ["key:W", "key:ArrowUp", "axis:left_y-"]
+back = ["key:S", "key:ArrowDown", "axis:left_y+"]
+jump = ["key:Space", "pad:south"]
+restart = ["key:R", "pad:start"]

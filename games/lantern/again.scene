@@ -1,0 +1,3 @@
+[Node] Again
+  script = "Again"
+  doc = "Between dying and the last lamp. Loading a saved game over its own running scene leaves fields that had their first value at the time of saving as they are now, so the level is taken down first."

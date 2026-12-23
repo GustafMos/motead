@@ -1,0 +1,41 @@
+<link rel="stylesheet" href="ui/desk.css">
+<svg id="back" viewBox="0 0 1280 720"><circle data-for="i in 7" cx="168" cy="548" r="{{120 + i * 90}}"/></svg>
+
+<svg id="tree" viewBox="0 0 1280 720">
+  <path fill="#0a1613" d="M0 640 C90 560 230 560 360 640 C420 676 500 700 560 720 L0 720 Z"/>
+  <path d="M168 548 C160 590 150 620 140 660" fill="none" stroke="#6f9f68" stroke-width="12" stroke-linecap="round"/>
+  <g data-for="s in stems">
+    <path class="stem {{s.state}}" stroke-width="3" d="M{{s.x1}} {{s.y1}} C{{s.x1}} {{(s.y1 + s.y2) / 2}} {{s.x2}} {{(s.y1 + s.y2) / 2}} {{s.x2}} {{s.y2}}"/>
+    <path class="grown {{s.state}}" stroke-width="{{s.w}}" d="M{{s.x1}} {{s.y1}} C{{s.x1}} {{(s.y1 + s.y2) / 2}} {{s.x2}} {{(s.y1 + s.y2) / 2}} {{s.x2}} {{s.y2}}"/>
+    <path class="leaf {{s.state}}" transform="translate({{(s.x1 + s.x2) / 2}} {{(s.y1 + s.y2) / 2}}) scale({{s.side}} 1)" d="M0 0 C4 -16 20 -24 36 -20 C30 -4 16 6 0 0 Z"/>
+  </g>
+</svg>
+<div data-for="k, i in knots">
+  <button id="knot-{{i}}" class="knot {{k.state}}" style="--c: {{k.color}}; nav-up: {{k.up == '#knot-0' ? 'auto' : k.up}}; nav-down: {{i == 0 ? 'auto' : k.down}}; left: {{k.x - k.r}}px; top: {{k.y - k.r}}px; width: {{k.r * 2}}px; height: {{k.r * 2}}px"><component data-if="k.state == 'known'" src="ui/icon.part" of="leaf" ink="#17302a"></component><span data-if="k.state != 'known'">{{k.cost}}</span></button>
+  <span class="name {{k.state}}" style="left: {{k.x + k.r + 10}}px; top: {{k.y - 12}}px">{{k.name}}</span>
+</div>
+
+<svg id="shelf" viewBox="0 0 1280 720"><path d="M620 508 C800 470 1060 470 1290 540" fill="none" stroke="#7a5a3a" stroke-width="12"/><path d="M620 517 C800 479 1060 479 1290 549" fill="none" stroke="#4a3523" stroke-width="8"/></svg>
+<button data-for="p, i in pots" id="pot-{{i}}" class="pot {{p.ripe ? 'ripe' : ''}} {{ring == i ? 'asked' : ''}}" data-drop="{{p.seed < 0 ? '.card' : '.none'}}" style="left: {{690 + i * 170}}px; top: {{i == 0 ? 266 : i == 1 ? 258 : 276}}px">
+  <component data-if="p.seed >= 0" src="ui/plant.part" seed="{{p.seed}}" grown="{{p.grown}}" color="{{p.color}}"></component>
+  <div class="clay"></div>
+</button>
+
+<div id="wall"><div id="note"><h2>{{note.title}}</h2><p>{{note.line}}</p><small>{{note.small}}</small></div></div>
+<div id="purse">{{points}}<span>{{points == 1 ? 'seed' : 'seeds'}}</span></div>
+
+<button data-for="c in cards" id="seed-{{c.seed}}" class="card" data-drag style="--c: {{c.color}}; --at: {{c.at}}; --drop: {{c.at * c.at * 9}}">
+  <component src="ui/plant.part" seed="{{c.seed}}" grown="{{3}}" color="{{c.color}}"></component>
+  <b>{{c.name}}</b>
+  <div class="wants"><component data-for="w in c.wants" src="ui/icon.part" of="{{w}}" ink="#8c4427"></component></div>
+</button>
+
+<div id="away" data-if="ring >= 0"></div>
+<div id="ring" data-if="ring >= 0" style="left: {{592 + ring * 170}}px; top: {{ring == 0 ? 236 : ring == 1 ? 228 : 246}}px">
+  <svg viewBox="-160 -160 320 320">
+    <g data-for="t, i in tools" transform="rotate({{i * 72}})"><path id="tool-{{t.id}}" tabindex="0" class="tool {{t.wanted ? 'wanted' : ''}}" style="nav-right: #tool-{{tools[(i + 1) % 5].id}}; nav-left: #tool-{{tools[(i + 4) % 5].id}}; nav-down: #tool-{{tools[(i + 1) % 5].id}}; nav-up: #tool-{{tools[(i + 4) % 5].id}}" d="M-47 -70 L-85 -126 A152 152 0 0 1 85 -126 L47 -70 A84 84 0 0 0 -47 -70 Z"/></g>
+  </svg>
+  <div data-for="t, i in tools" style="position: absolute; left: 115px; top: 115px; width: 90px; height: 90px; pointer-events: none; transform: rotate({{i * 72}}deg) translate(0, -118px) rotate({{0 - i * 72}}deg)">
+    <div style="position: absolute; left: 30px; top: 14px"><component src="ui/icon.part" of="{{t.id}}" ink="#f1e7cd"></component></div><span class="word" style="left: 0; top: 48px">{{t.name}}</span>
+  </div>
+</div>

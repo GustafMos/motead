@@ -1,0 +1,27 @@
+[Node2D] Moth
+  script = "Moth"
+  groups = ["foes"]
+  z_index = 14
+  [AnimatedSprite2D] Sprite
+    scale = [0.5, 0.5]
+    autoplay = "fly"
+    sprite_frames = {"fly": {"texture": "art/moth.png", "hframes": 6, "fps": 18}}
+  [Sprite2D] Halo
+    texture = "art/glow.png"
+    scale = [0.26, 0.26]
+    modulate = "#a8d8ff30"
+    blend_mode = "add"
+    unshaded = true
+  [Particles2D] Dust
+    amount = 6
+    lifetime = 1.2
+    initial_velocity = [2, 12]
+    gravity = [0, 22]
+    particle_size = [1, 2.5]
+    colors = ["#cfe4ffaa", "#cfe4ff00"]
+    unshaded = true
+  [AudioStreamPlayer2D] Flutter
+    synth = {"wave": "noise", "attack": 0.02, "hold": 0.02, "decay": 0.05, "low_pass": 1400, "high_pass": 300, "volume": 0.3}
+    bus = "SFX"
+    max_distance = 420
+    volume_db = -10

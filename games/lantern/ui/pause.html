@@ -1,0 +1,20 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/buttons.css">
+<style>
+  .shade { width: 100vw; height: 100vh; display: grid; place-items: center; background: #05070fc0; backdrop-filter: blur(5px); }
+  .box { padding: 34px 40px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; animation: enter 0.2s ease-out; }
+  @keyframes enter { from { opacity: 0; transform: translate(0, 20px); } }
+  .list { display: flex; flex-direction: column; gap: 6px; }
+  .list h1 { font-size: 34px; font-weight: 800; margin-bottom: 14px; }
+</style>
+<div class="shade" id="pause_shade">
+  <div class="box">
+    <div class="list">
+      <h1>Paused</h1>
+      <button id="resume" class="menu-button">Resume</button>
+      <button id="retry" class="menu-button">Back to last lamp</button>
+      <button id="options" class="menu-button">Options</button>
+      <button id="leave" class="menu-button">Leave to menu</button>
+    </div>
+  </div>
+</div>

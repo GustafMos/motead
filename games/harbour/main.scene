@@ -1,0 +1,170 @@
+[Node2D] Game
+  script = "Game"
+  meta = {"pictures": "art/pictures.json"}
+  [Camera2D] Eye
+    position = [1280, 800]
+  [Sprite2D] Map
+    texture = "art/map.png"
+    centered = false
+    z_index = -10
+    shader = {"shader": "shaders/map.wgsl"}
+  [Sprite2D] Lighthouse
+    texture = "art/lighthouse.png"
+    size = [104, 195]
+    position = [2065, 1205]
+    z_index = 1
+  [Node2D] World
+    script = "World"
+    [DrawShape2D] Beacon
+      shape = "circle"
+      size = [150, 150]
+      position = [2065, 1140]
+      color = "#ffdf9050"
+      blend_mode = "add"
+      z_index = 90
+  [CanvasLayer] Sky
+    layer = 1
+    [DrawShape2D] Veil
+      doc = "Night, fog and clouds; World sets the numbers."
+      size = [1280, 720]
+      shader = {"shader": "shaders/sky.wgsl", "params": {"night": 0, "fog": 0, "wet": 0, "look": [0, 0]}}
+    [Particles2D] Rain
+      emitting = false
+      amount = 260
+      lifetime = 1.1
+      texture = "art/drop.png"
+      emission_shape = "rect"
+      direction = [-0.12, 1]
+      spread = 2
+      initial_velocity = [850, 1050]
+      particle_size = [16, 26]
+      colors = ["#ffffffb0", "#ffffff80"]
+    [Particles2D] Snow
+      emitting = false
+      amount = 150
+      lifetime = 9
+      emission_shape = "rect"
+      direction = [-0.2, 1]
+      spread = 16
+      initial_velocity = [70, 130]
+      gravity = [0, 4]
+      particle_size = [4, 9]
+      colors = ["#ffffff00", "#ffffffd0", "#ffffff90"]
+  [UILayer] MapUi
+    data = {"big": "", "hx": "", "hy": "", "inert": "inert", "open": false, "ring": [], "rr": "", "rx": "", "ry": "", "small": "", "tags": "", "theme": "theme-paper", "t": {}}
+    script = "MapUi"
+    document = "ui/map.html"
+    layer = 10
+  [CanvasLayer] HudInk
+    layer = 19
+    [Line2D] Track
+      default_color = "#3a2a1e"
+    [Line2D] Gauge
+      default_color = "#d8912a"
+      end_color = "#e8b45a"
+    [Line2D] Rope
+      default_color = "#5a4430"
+    [Line2D] Done
+      default_color = "#e8b45a"
+    [DrawShape2D] Sun
+      shape = "circle"
+      color = "#ffc857"
+      outline_color = "#3a2a1e"
+      outline_width = 2.5
+      z_index = 2
+  [UILayer] Hud
+    data = {"H": "720", "W": "1280", "arc1": "192", "arc2": "144", "beds": "47 beds free", "clock": "Day 1 · 06:00", "docks": [{"icon": "people", "id": "People", "n": "People", "x": "48.6", "y": "659.5"}], "flags": [{"a": "10", "d": 1, "sky": "clear", "when": "today", "x": "318.9", "y": "24"}], "full": false, "goal": 500, "inert": "inert", "mood": 64, "mtone": "mid", "people": 241, "sky": "clear", "slips": [{"a": "0.9", "id": 1, "old": false, "text": "Welcome to Saltmere.", "tone": "info", "y": "508.8"}], "speed": 0, "speeds": [{"icon": "pause", "id": 0, "x": "1150.8", "y": "673.6"}], "tags": [{"a": "-5", "g": "coin", "i": 6, "k": 0, "low": false, "v": 160, "x": "8", "y": "166.4"}], "tall": false, "theme": "theme-paper", "t": {"mood": "Mood", "of": "of"}}
+    script = "Hud"
+    document = "ui/hud.html"
+    layer = 18
+  [UILayer] Hand
+    data = {"cards": "", "inert": "", "theme": "theme-paper", "t": {}}
+    script = "Hand"
+    document = "ui/hand.html"
+    layer = 26
+  [UILayer] People
+    data = {"after": "9417", "before": "0", "bh": "529.6", "count": "241 of 241", "empty": false, "filter": "", "fixed": "", "folded": false, "h": "576", "heading": "People  241", "icon": "people", "inert": "", "lh": "422.4", "rowh": "43", "rows": "", "s_age": "", "s_job": "", "s_mood": "▲", "s_name": "", "state": "", "theme": "theme-paper", "w": "496", "x": "203.8", "y": "64.8", "t": {"age": "Age", "all": "Everyone", "find": "Search a name", "here": "This building", "homeless": "No home", "idle": "No work", "mood": "Mood", "name": "Name", "nobody": "Nobody fits this.", "sick": "Ill", "unhappy": "Unhappy", "work": "Work"}}
+    script = "PeopleWin"
+    document = "ui/people.html"
+    title = "people"
+    icon = "people"
+    rems = [31, 36]
+    home = [0.26, 0.45]
+  [UILayer] Card1
+    data = {"about": "11 years old, housed. Born here.", "adult": false, "bh": "497.6", "face": 16, "fixed": "", "folded": false, "h": "544", "heading": "Olga Meyer", "icon": "heart", "inert": "inert", "job": "-1", "jobs": [{"n": "Child", "v": "-1"}], "leaving": false, "likes": "Likes timber, dislikes ships", "mood": 56, "needs": [{"c": "good", "n": "Food", "v": 85}], "sick": false, "state": "", "sum": [{"c": "good", "l": "50", "n": "Well fed", "v": "+9.7", "w": "23.3"}], "theme": "theme-paper", "ties": [{"bond": "parent", "c": "parent", "face": 13, "id": 2, "name": "Wanda"}], "tone": "mid", "w": "432", "x": "525.8", "y": "35.2", "t": {"because": "because", "leaving": "wants to leave", "mood": "Mood", "sick": "Ill", "web": "Relations"}}
+    script = "CardWin"
+    document = "ui/card.html"
+    icon = "heart"
+    rems = [27, 34]
+  [UILayer] Card2
+    data = {"about": "56 years old, housed. Born here.", "adult": true, "bh": "497.6", "face": 6, "fixed": "", "folded": false, "h": "544", "heading": "Dora Lorentz", "icon": "heart", "inert": "inert", "job": "1", "jobs": [{"n": "No work", "v": "-1"}], "leaving": false, "likes": "Likes fishing, dislikes farming", "mood": 71, "needs": [{"c": "good", "n": "Food", "v": 85}], "sick": false, "state": "", "sum": [{"c": "good", "l": "50", "n": "Well fed", "v": "+9.7", "w": "23.3"}], "theme": "theme-paper", "ties": [{"bond": "child", "c": "child", "face": 7, "id": 7, "name": "Ruben"}], "tone": "good", "w": "432", "x": "449.4", "y": "59.8", "t": {"because": "because", "leaving": "wants to leave", "mood": "Mood", "sick": "Ill", "web": "Relations"}}
+    script = "CardWin"
+    document = "ui/card.html"
+    icon = "heart"
+    rems = [27, 34]
+  [UILayer] Card3
+    data = {"about": "53 years old, housed. Born here.", "adult": true, "bh": "497.6", "face": 10, "fixed": "", "folded": false, "h": "544", "heading": "Magnus Lorentz", "icon": "heart", "inert": "inert", "job": "5", "jobs": [{"n": "No work", "v": "-1"}], "leaving": false, "likes": "Likes nursing, dislikes fishing", "mood": 79, "needs": [{"c": "good", "n": "Food", "v": 90}], "sick": false, "state": "", "sum": [{"c": "good", "l": "50", "n": "Well fed", "v": "+11.5", "w": "27.6"}], "theme": "theme-paper", "ties": [{"bond": "child", "c": "child", "face": 22, "id": 6, "name": "Frida"}], "tone": "good", "w": "432", "x": "373.1", "y": "84.5", "t": {"because": "because", "leaving": "wants to leave", "mood": "Mood", "sick": "Ill", "web": "Relations"}}
+    script = "CardWin"
+    document = "ui/card.html"
+    icon = "heart"
+    rems = [27, 34]
+  [UILayer] Web
+    data = {"bh": "465.6", "fixed": "", "folded": false, "h": "512", "heading": "Relations", "icon": "web", "inert": "", "knots": "", "legend": "Paula Jansen and near ones", "state": "", "theme": "theme-paper", "w": "576", "x": "598.4", "y": "104", "t": {"family": "Family", "friends": "Friends", "rivals": "Rivals"}}
+    script = "WebWin"
+    document = "ui/web.html"
+    title = "web"
+    icon = "web"
+    rems = [36, 32]
+    home = [0.85, 0.5]
+  [UILayer] Ledger
+    data = {"bh": "497.6", "bins": [{"c": "bad", "h": "0", "i": 0, "n": 0}], "days": [1], "fixed": "", "flow": [{"g": "fish", "i": "–", "in": "0", "n": "Fish", "o": "–", "out": "0"}], "folded": false, "h": "544", "half": "275", "heading": "Ledger", "icon": "ledger", "inert": "", "lasts": "Nobody is given food.", "onCoin": false, "onFood": false, "onMood": false, "onPeople": true, "ph": 150.4, "pw": 464, "px": 54.4, "py": 57.6, "state": "", "theme": "theme-paper", "top": "550", "w": "544", "x": "552", "y": "61.6", "t": {"coin": "Coin", "flows": "Out and in, two days", "food": "Food", "happy": "happy", "mood": "Mood", "moods": "How people feel", "people": "People", "sad": "sad"}}
+    script = "LedgerWin"
+    document = "ui/ledger.html"
+    title = "ledger"
+    icon = "ledger"
+    rems = [34, 34]
+    home = [0.75, 0.35]
+  [UILayer] Stores
+    data = {"bh": "411.2", "fixed": "", "folded": false, "h": "457.6", "heading": "Stores", "heaps": "", "icon": "stores", "inert": "", "ration": 2, "state": "", "theme": "theme-paper", "w": "480", "x": "760", "y": "105", "t": {"buy": "Buy", "meals": "Meals", "ration0": "None", "ration1": "Half", "ration2": "Full"}}
+    script = "StoresWin"
+    document = "ui/stores.html"
+    title = "stores"
+    icon = "stores"
+    rems = [30, 28.6]
+    home = [0.95, 0.4]
+  [UILayer] Chronicle
+    data = {"bh": "433.6", "entries": [{"say": [{"c": "", "id": "c1-0--1", "s": "The council hands you the seal of Saltmere. "}, {"c": "strong", "id": "c1-1--1", "s": "500"}, {"c": "", "id": "c1-2--1", "s": " people is the goal."}], "tone": "info", "when": "Day 1, 06:00"}], "fixed": "", "folded": false, "h": "480", "heading": "Chronicle", "icon": "chronicle", "inert": "", "lh": "414.4", "state": "", "theme": "theme-paper", "w": "448", "x": "416", "y": "144", "t": {}}
+    script = "ChronicleWin"
+    document = "ui/chronicle.html"
+    title = "chronicle"
+    icon = "chronicle"
+    rems = [28, 30]
+    home = [0.5, 0.6]
+  [UILayer] Event
+    data = {"bh": "369.6", "choices": [{"does": "25 coin. All +7 mood, +25 company", "i": 0, "off": false, "say": "Let them play"}], "faces": [], "fixed": true, "folded": false, "h": "416", "heading": "", "icon": "anchor", "inert": "", "state": "closed", "text": "", "theme": "theme-paper", "w": "576", "x": "352", "y": "152", "t": {}}
+    script = "EventWin"
+    document = "ui/event.html"
+    icon = "anchor"
+    rems = [36, 26]
+    home = [0.5, 0.5]
+  [UILayer] Top
+    data = {"ax": "", "ay": "", "carry": "", "cimg": "", "clot": "", "cx": "", "cy": "", "hint": "Time is held. Go on with P / Pad north", "lines": "", "place": "", "tall": false, "theme": "theme-paper", "tip": false, "title": "", "tw": "", "tx": "", "t": {}}
+    script = "Top"
+    document = "ui/top.html"
+    layer = 80
+  [UILayer] Menu
+    data = {"cansave": true, "curve": ["100"], "endtext": "241 people live here, fewer than the council had asked for. The seal passes on.", "endtitle": "Ten days are over", "facts": [{"a": "Came by ship", "b": "0", "c": ""}], "key": "P / Pad north", "lang": "en", "listen": false, "look": "paper", "music": 70, "page": "title", "result": "time", "saved": "", "size": "1.0", "slot": false, "sound": 80, "still": false, "tall": false, "theme": "theme-paper", "t": {"again": "Play again", "back": "Back", "continue": "Continue", "help": "How to play", "help1": "Reach 500 inhabitants before the tenth day ends. Ships bring people at 10 and 16 o'clock, more when the town is happy, and only as many as there are free beds.", "help2": "Mood is a sum: food, warmth, rest, company, home, work, family. Open a person to read it. Whoever is miserable for long leaves; when all have left, you lose.", "help3": "Grain feeds the bakery. Storms stop the boats and break roofs. Cold needs blankets. The flags above show the weather to come.", "help4": "Click a building for its ring. Drag goods from the stores onto buildings or people, portraits onto workplaces. Drag the map, wheel to zoom.", "help5": "Arrows choose, Enter confirms, Esc goes back. Q and E go from panel to panel. WASD moves the map, Z and X zoom, F is faster.", "help6": "Stick or cross chooses, south confirms, east goes back. L1 and R1 go from panel to panel. The right stick moves the map, north holds time, R2 is faster.", "holdkey": "Hold time", "huge": "Very large", "keys": "Keyboard", "lamp": "Lamplight", "language": "Language", "large": "Large", "look": "Look", "mouse": "Mouse", "music": "Music", "new": "New town", "normal": "Normal", "options": "Options", "paper": "Paper by day", "paused": "Paused", "quit": "Quit", "resume": "Resume", "save": "Save", "size": "Text size", "small": "Small", "sound": "Sounds", "still": "Less motion", "tagline": "Ten days, two hundred and forty people, one harbour. Keep them fed, warm and on speaking terms.", "totitle": "Title screen"}}
+    script = "Menu"
+    document = "ui/menu.html"
+    layer = 100
+  [AudioStreamPlayer] Music
+    bus = "Music"
+    looping = true
+    autoplay = true
+    music = "art/song.json"
+  [AudioStreamPlayer] Surf
+    bus = "SFX"
+    looping = true
+    autoplay = true
+    volume_db = -16
+    synth = {"wave": "noise", "attack": 2.5, "hold": 1.0, "decay": 3.0, "low_pass": 350, "low_pass_end": 900, "volume": 0.5, "overlap": 2.0}

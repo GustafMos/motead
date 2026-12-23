@@ -1,0 +1,54 @@
+test "a tap jumps low, a held button high"
+scene levels/level1.scene
+play wait 10
+track y = Player.position.y
+play jump 2; wait until Player.is_on_floor()
+expect y.start - y.min > 24 && y.start - y.min < 60
+track z = Player.position.y
+play jump 30; wait until Player.is_on_floor()
+expect z.start - z.min > 98 && z.start - z.min < 112
+
+test "a jump pressed just before landing counts"
+scene levels/level1.scene
+play wait 10; jump 20; wait until Player.velocity.y > 380
+play jump 14
+expect Player.velocity.y < 0
+
+test "slick walls cannot be leapt off"
+scene levels/level2.scene
+call Level.Peace()
+set Player.position = [3200, 870]
+play wait 5
+track y = Player.position.y
+play right+jump 20; right 6; (right+jump 4; right 4) x4; right 30
+expect y.start - y.min < 112
+
+test "the lantern burns down, slower when closed, and the dark comes"
+scene levels/level1.scene
+play wait 60
+track open = Player.Oil
+play wait 120
+track shut = Player.Oil
+play shutter 120
+expect open.start - open.end > 3 && shut.start - shut.end < 1
+set Player.Oil = 1
+until Player.Dead max 400
+expect Hud.data.lost == "The flame burned out."
+
+test "a shade steals oil, and kills when there is none"
+scene levels/level1.scene
+play wait 5
+set Player.Oil = 40
+set Player.position = [2800, 460]
+until event("Player/Burst.finished") > 0 || Player.Oil < 25 max 300
+expect !Player.Dead
+set Player.Oil = 0
+set Player.position = [2840, 460]
+until Player.Dead max 300
+
+test "a moth drinks from an open lantern"
+scene levels/level2.scene
+play right until Player.position.x > 420
+track oil = Player.Oil
+play wait 200
+expect oil.start - oil.end > 12

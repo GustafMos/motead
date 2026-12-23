@@ -1,0 +1,13 @@
+[package]
+name = "mote-server"
+description = "Runs games without picture and sound, as fast or as steadily as asked"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mote-core = { path = "../mote-core" }
+mote-runtime = { path = "../mote-runtime", default-features = false }
+mote-script = { path = "../mote-script" }
+serde_json = { workspace = true, features = ["float_roundtrip"] }

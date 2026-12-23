@@ -1,0 +1,44 @@
+{
+ "tempo": 84,
+ "steps": 2,
+ "volume": 0.5,
+ "instruments": {
+  "drone": {
+   "wave": "saw",
+   "attack": 0.4,
+   "hold": 0.6,
+   "decay": 1.8,
+   "low_pass": 380,
+   "detune": 18,
+   "volume": 0.35
+  },
+  "heart": {
+   "preset": "heartbeat",
+   "volume": 0.6
+  },
+  "string": {
+   "wave": "saw",
+   "attack": 0.02,
+   "hold": 0.03,
+   "decay": 0.12,
+   "low_pass": 1600,
+   "vibrato": [
+    7,
+    0.02
+   ],
+   "volume": 0.13,
+   "pan": 0.35
+  }
+ },
+ "patterns": {
+  "a": {
+   "heart": "x . . . x . . .",
+   "drone": "D2+D#2 - - - - - - - | D2+A2 - - - - - - -",
+   "string": "D5 D5 D5 D5 D#5 D#5 D5 D5 | D5 D5 D5 D5 C#5 C#5 D5 D5 | F5 F5 F5 F5 E5 E5 D#5 D#5 | D5 D5 C#5 C#5 D5 D5 D#5 D#5"
+  }
+ },
+ "order": [
+  "a",
+  "a"
+ ]
+}

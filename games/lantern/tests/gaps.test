@@ -1,0 +1,298 @@
+// Made by tools/levels.py: every pit of every level, jumped 22 px early, at the edge, and 4 ticks after leaving it.
+
+test "level 1: pit at 25, 2 wide, early"
+scene levels/level1.scene
+call Level.Peace()
+set Player.position = [738, 524]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 778; right+jump 24; right until Player.is_on_floor() || Player.position.x > 890
+expect Player.position.x > 852 && Player.position.y < 526
+
+test "level 1: pit at 25, 2 wide, edge"
+scene levels/level1.scene
+call Level.Peace()
+set Player.position = [738, 524]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 802; right+jump 24; right until Player.is_on_floor() || Player.position.x > 890
+expect Player.position.x > 852 && Player.position.y < 526
+
+test "level 1: pit at 25, 2 wide, late"
+scene levels/level1.scene
+call Level.Peace()
+set Player.position = [738, 524]
+play wait 2
+never Player.Dead
+play right until !Player.is_on_floor(); right 4; right+jump 24; right until Player.is_on_floor() || Player.position.x > 890
+expect Player.position.x > 852 && Player.position.y < 526
+
+test "level 1: pit at 32, 3 wide, early"
+scene levels/level1.scene
+call Level.Peace()
+set Player.position = [962, 524]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 1002; right+jump 24; right until Player.is_on_floor() || Player.position.x > 1146
+expect Player.position.x > 1108 && Player.position.y < 526
+
+test "level 1: pit at 32, 3 wide, edge"
+scene levels/level1.scene
+call Level.Peace()
+set Player.position = [962, 524]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 1026; right+jump 24; right until Player.is_on_floor() || Player.position.x > 1146
+expect Player.position.x > 1108 && Player.position.y < 526
+
+test "level 1: pit at 32, 3 wide, late"
+scene levels/level1.scene
+call Level.Peace()
+set Player.position = [962, 524]
+play wait 2
+never Player.Dead
+play right until !Player.is_on_floor(); right 4; right+jump 24; right until Player.is_on_floor() || Player.position.x > 1146
+expect Player.position.x > 1108 && Player.position.y < 526
+
+test "level 3: pit at 36, 3 wide, early"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [1090, 556]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 1130; right+jump 24; right until Player.is_on_floor() || Player.position.x > 1274
+expect Player.position.x > 1236 && Player.position.y < 558
+
+test "level 3: pit at 36, 3 wide, edge"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [1090, 556]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 1154; right+jump 24; right until Player.is_on_floor() || Player.position.x > 1274
+expect Player.position.x > 1236 && Player.position.y < 558
+
+test "level 3: pit at 36, 3 wide, late"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [1090, 556]
+play wait 2
+never Player.Dead
+play right until !Player.is_on_floor(); right 4; right+jump 24; right until Player.is_on_floor() || Player.position.x > 1274
+expect Player.position.x > 1236 && Player.position.y < 558
+
+test "level 3: pit at 42, 3 wide, early"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [1282, 556]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 1322; right+jump 24; right until Player.is_on_floor() || Player.position.x > 1466
+expect Player.position.x > 1428 && Player.position.y < 558
+
+test "level 3: pit at 42, 3 wide, edge"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [1282, 556]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 1346; right+jump 24; right until Player.is_on_floor() || Player.position.x > 1466
+expect Player.position.x > 1428 && Player.position.y < 558
+
+test "level 3: pit at 42, 3 wide, late"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [1282, 556]
+play wait 2
+never Player.Dead
+play right until !Player.is_on_floor(); right 4; right+jump 24; right until Player.is_on_floor() || Player.position.x > 1466
+expect Player.position.x > 1428 && Player.position.y < 558
+
+test "level 3: pit at 72, 3 wide, early"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [2242, 428]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 2282; right+jump 24; right until Player.is_on_floor() || Player.position.x > 2426
+expect Player.position.x > 2388 && Player.position.y < 430
+
+test "level 3: pit at 72, 3 wide, edge"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [2242, 428]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 2306; right+jump 24; right until Player.is_on_floor() || Player.position.x > 2426
+expect Player.position.x > 2388 && Player.position.y < 430
+
+test "level 3: pit at 72, 3 wide, late"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [2242, 428]
+play wait 2
+never Player.Dead
+play right until !Player.is_on_floor(); right 4; right+jump 24; right until Player.is_on_floor() || Player.position.x > 2426
+expect Player.position.x > 2388 && Player.position.y < 430
+
+test "level 3: pit at 94, 3 wide, early"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [2946, 556]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 2986; right+jump 24; right until Player.is_on_floor() || Player.position.x > 3130
+expect Player.position.x > 3092 && Player.position.y < 558
+
+test "level 3: pit at 94, 3 wide, edge"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [2946, 556]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 3010; right+jump 24; right until Player.is_on_floor() || Player.position.x > 3130
+expect Player.position.x > 3092 && Player.position.y < 558
+
+test "level 3: pit at 94, 3 wide, late"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [2946, 556]
+play wait 2
+never Player.Dead
+play right until !Player.is_on_floor(); right 4; right+jump 24; right until Player.is_on_floor() || Player.position.x > 3130
+expect Player.position.x > 3092 && Player.position.y < 558
+
+test "level 3: pit at 99, 2 wide, early"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [3106, 556]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 3146; right+jump 24; right until Player.is_on_floor() || Player.position.x > 3258
+expect Player.position.x > 3220 && Player.position.y < 526
+
+test "level 3: pit at 99, 2 wide, edge"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [3106, 556]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 3170; right+jump 24; right until Player.is_on_floor() || Player.position.x > 3258
+expect Player.position.x > 3220 && Player.position.y < 526
+
+test "level 3: pit at 99, 2 wide, late"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [3106, 556]
+play wait 2
+never Player.Dead
+play right until !Player.is_on_floor(); right 4; right+jump 24; right until Player.is_on_floor() || Player.position.x > 3258
+expect Player.position.x > 3220 && Player.position.y < 526
+
+test "level 3: pit at 103, 1 wide, early"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [3234, 524]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 3274; right+jump 24; right until Player.is_on_floor() || Player.position.x > 3354
+expect Player.position.x > 3316 && Player.position.y < 526
+
+test "level 3: pit at 103, 1 wide, edge"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [3234, 524]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 3298; right+jump 24; right until Player.is_on_floor() || Player.position.x > 3354
+expect Player.position.x > 3316 && Player.position.y < 526
+
+test "level 3: pit at 103, 1 wide, late"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [3234, 524]
+play wait 2
+never Player.Dead
+play right until !Player.is_on_floor(); right 4; right+jump 24; right until Player.is_on_floor() || Player.position.x > 3354
+expect Player.position.x > 3316 && Player.position.y < 526
+
+test "level 3: pit at 129, 3 wide, early"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [4066, 364]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 4106; right+jump 24; right until Player.is_on_floor() || Player.position.x > 4250
+expect Player.position.x > 4212 && Player.position.y < 366
+
+test "level 3: pit at 129, 3 wide, edge"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [4066, 364]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 4130; right+jump 24; right until Player.is_on_floor() || Player.position.x > 4250
+expect Player.position.x > 4212 && Player.position.y < 366
+
+test "level 3: pit at 129, 3 wide, late"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [4066, 364]
+play wait 2
+never Player.Dead
+play right until !Player.is_on_floor(); right 4; right+jump 24; right until Player.is_on_floor() || Player.position.x > 4250
+expect Player.position.x > 4212 && Player.position.y < 366
+
+test "level 3: pit at 140, 3 wide, early"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [4418, 556]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 4458; right+jump 24; right until Player.is_on_floor() || Player.position.x > 4602
+expect Player.position.x > 4564 && Player.position.y < 558
+
+test "level 3: pit at 140, 3 wide, edge"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [4418, 556]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 4482; right+jump 24; right until Player.is_on_floor() || Player.position.x > 4602
+expect Player.position.x > 4564 && Player.position.y < 558
+
+test "level 3: pit at 140, 3 wide, late"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [4418, 556]
+play wait 2
+never Player.Dead
+play right until !Player.is_on_floor(); right 4; right+jump 24; right until Player.is_on_floor() || Player.position.x > 4602
+expect Player.position.x > 4564 && Player.position.y < 558
+
+test "level 3: pit at 146, 3 wide, early"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [4610, 556]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 4650; right+jump 24; right until Player.is_on_floor() || Player.position.x > 4794
+expect Player.position.x > 4756 && Player.position.y < 558
+
+test "level 3: pit at 146, 3 wide, edge"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [4610, 556]
+play wait 2
+never Player.Dead
+play right until Player.position.x > 4674; right+jump 24; right until Player.is_on_floor() || Player.position.x > 4794
+expect Player.position.x > 4756 && Player.position.y < 558
+
+test "level 3: pit at 146, 3 wide, late"
+scene levels/level3.scene
+call Level.Peace()
+set Player.position = [4610, 556]
+play wait 2
+never Player.Dead
+play right until !Player.is_on_floor(); right 4; right+jump 24; right until Player.is_on_floor() || Player.position.x > 4794
+expect Player.position.x > 4756 && Player.position.y < 558

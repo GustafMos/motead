@@ -1,0 +1,31 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/key.css">
+<link rel="stylesheet" href="ui/buttons.css">
+<style>
+  .left { position: absolute; left: 90px; top: 110px; width: 560px; }
+  h1 { font-size: 104px; font-weight: 800; letter-spacing: -2px; line-height: 1; color: var(--cream); text-shadow: 0 0 40px #ff9a3c90; }
+  .tag { margin-top: 10px; margin-bottom: 40px; font-size: 21px; color: var(--mist); }
+  .list { display: flex; flex-direction: column; gap: 4px; animation: enter 0.3s ease-out; }
+  @keyframes enter { from { opacity: 0; transform: translate(-14px, 0); } }
+  .small { color: var(--mist); font-size: 16px; font-weight: 500; }
+  .foot-note { position: absolute; left: 112px; bottom: 34px; display: flex; gap: 10px; align-items: center; font-size: 16px; color: var(--mist); }
+  .veil { position: absolute; inset: 0; background: #05070f; opacity: 0; transition: opacity 0.6s ease-out; pointer-events: none; }
+  .veil.on { opacity: 1; }
+</style>
+<div class="left">
+  <h1>Lantern</h1>
+  <p class="tag">Carry the last flame through the dark.</p>
+  <div class="list" data-if="page == 'main'">
+    <button id="continue" class="menu-button" data-if="can_continue">Continue <span class="small">{{place}}</span></button>
+    <button id="new" class="menu-button">New game</button>
+    <button id="levels" class="menu-button" data-if="unlocked > 1">Levels</button>
+    <button id="options" class="menu-button">Options</button>
+    <button id="quit" class="menu-button" data-if="can_quit">Quit</button>
+  </div>
+  <div class="list" data-if="page == 'levels'">
+    <button data-for="l in level_list" id="level_{{l.n}}" class="menu-button" disabled="{{l.n > unlocked}}">{{l.n}}  {{l.name}} <span class="small">{{l.score}}</span></button>
+    <button id="levels_back" class="menu-button">Back</button>
+  </div>
+</div>
+<div class="foot-note" data-if="page == 'main'"><span class="key">A</span><span class="key">D</span> walk <span class="key">{{key_jump}}</span> jump <span class="key">{{key_flare}}</span> flare <span class="key">{{key_shutter}}</span> close lantern</div>
+<div class="veil {{veil ? 'on' : ''}}"></div>

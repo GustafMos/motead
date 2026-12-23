@@ -1,0 +1,5 @@
+[RigidBody3D] Crate
+  mass = 0.4
+  [CollisionShape3D] Shape
+  [MeshInstance3D] Mesh
+    material = {"albedo": "#c08a4a", "roughness": 0.7}

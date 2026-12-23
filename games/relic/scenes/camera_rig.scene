@@ -1,0 +1,10 @@
+[Node3D] CameraRig
+  script = "CameraRig"
+  [SpringArm3D] Arm
+    spring_length = 5.2
+    margin = 0.25
+    collision_mask = ["world"]
+    [Camera3D] Camera
+      fov = 62
+      far = 900
+      near = 0.1

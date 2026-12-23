@@ -1,0 +1,29 @@
+[package]
+name = "mote-runtime"
+description = "A running game: project, world, modules, hot reload, recording, rewind"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mote-core = { path = "../mote-core" }
+mote-physics = { path = "../mote-physics" }
+mote-land = { path = "../mote-land" }
+mote-crowd = { path = "../mote-crowd" }
+mote-text = { path = "../mote-text", optional = true }
+mote-ui = { path = "../mote-ui", optional = true }
+mote-model = { path = "../mote-model" }
+mote-render = { path = "../mote-render", optional = true }
+mote-audio = { path = "../mote-audio", optional = true }
+mote-script = { path = "../mote-script" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = "0.22"
+
+[features]
+default = ["view"]
+# Picture, interface and sound. A game server is built without them.
+view = ["dep:mote-text", "dep:mote-ui", "dep:mote-render", "dep:mote-audio"]
+# Sound card output.
+device = ["view", "mote-audio/device"]

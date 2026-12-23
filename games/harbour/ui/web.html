@@ -1,0 +1,14 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/controls.css">
+<link rel="stylesheet" href="ui/win.css">
+<style>
+  .knot { position: absolute; padding: 0; border-radius: 50%; border: 0.18rem solid #c08a2e; background: var(--icon); overflow: hidden; transition: transform 0.12s; } .knot img { width: 100%; height: 100%; }
+  .knot.friend { border-color: #3b8a90; } .knot.rival { border-color: #c2452f; } .knot:hover, .knot:focus { transform: scale(1.18); z-index: 4; } .knot.r0 { border: 0.25rem solid var(--ink); }
+  .who { position: absolute; width: 6rem; text-align: center; font-size: 0.92rem; font-weight: 700; pointer-events: none; } .who span { background: var(--paper); border-radius: 0.3rem; padding: 0 0.3rem; }
+  .legend { position: absolute; left: 1rem; right: 1rem; bottom: 0.6rem; display: flex; gap: 1rem; font-size: 0.95rem; align-items: center; } .legend i { font-style: normal; font-weight: 700; } .fam { color: var(--mid); } .fri { color: var(--sea); } .riv { color: var(--bad); }
+</style>
+<component src="ui/win.part">
+  <button data-for="k in knots" id="knot-{{k.id}}" class="knot r{{k.ring}} {{k.c}}" style="left:{{k.x}}px; top:{{k.y}}px; width:{{k.d}}px; height:{{k.d}}px"><img src="art/faces/{{k.face}}.png"></button>
+  <div class="who" data-for="k in knots" data-if="k.name" style="left:{{k.x + k.d / 2}}px; top:{{k.ny}}px; margin-left:-3rem"><span>{{k.name}}</span></div>
+  <div class="legend"><span>{{legend}}</span><i class="fam">{{t.family}}</i><i class="fri">{{t.friends}}</i><i class="riv">{{t.rivals}}</i></div>
+</component>

@@ -1,0 +1,566 @@
+//! wgpu renderer for 2D, 3D and UI. One code path serves Vulkan, Metal, DX12, WebGPU and WebGL2.
+//!
+//! A frame: `scene3d` and `scene2d` read the node tree → `pass3d` draws light values, `post`
+//! turns them into the picture → `canvas` draws 2D and UI on top, blending like a browser.
+//! The world is never changed; `docs/RENDERING.md` has the features and shader interfaces.
+
+mod canvas;
+mod crowd3d;
+mod debug;
+mod gpu;
+mod interp;
+mod meshes;
+mod particles;
+mod pass3d;
+mod post;
+mod scene2d;
+mod scene3d;
+mod shader;
+mod shadow2d;
+mod textures;
+
+pub use debug::Debug;
+pub use mote_model::Image;
+pub use scene2d::Viewport;
+pub use scene3d::FreeCamera3D;
+pub use shader::check_shader;
+pub use wgpu;
+
+use canvas::{Canvas, CanvasPass, Inst, Style, NO_TEXTURE};
+use gpu::{color_pass, Gpu, Target, SCREEN};
+use interp::Interp;
+use mote_core::draw::{DrawList, Tex};
+use mote_core::glam::{Affine2, Vec2, Vec4};
+use mote_core::nodes::UILayer;
+use mote_core::{NodeId, World};
+use mote_model::Param;
+use mote_text::TextEngine;
+use shader::{Problems, ShaderId, Shaders, DEFAULT};
+use std::collections::HashMap;
+use std::sync::Arc;
+use textures::{TexId, Textures};
+
+/// How to look at the world this frame.
+#[derive(Clone, Copy, Debug)]
+pub struct View {
+    /// Position between the last two ticks: 0 shows the previous one, 1 the current one.
+    pub alpha: f32,
+    pub debug: Debug,
+    /// Look at the 3D scene from here instead of from its camera.
+    pub camera_3d: Option<FreeCamera3D>,
+    /// Center and zoom that replace the 2D camera.
+    pub camera_2d: Option<(Vec2, f32)>,
+    /// Only the world, to see what lies behind an interface. For whoever gives the draw lists.
+    pub hide_ui: bool,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        View { alpha: 1.0, debug: Debug::default(), camera_3d: None, camera_2d: None, hide_ui: false }
+    }
+}
+
+/// What the last frame took to draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stats {
+    pub draw_calls: u32,
+    /// Sprites, glyphs, boxes and copies of meshes.
+    pub instances: u32,
+    pub triangles: u64,
+    pub lights: u32,
+    pub shadow_maps: u32,
+}
+
+/// How much of the 3D work is done, for devices that are too slow for all of it. The project's
+/// settings are the best a game asks for; this only takes away. Interfaces stay sharp.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Detail {
+    /// Times `render.scale_3d`.
+    pub scale: f32,
+    pub msaa: u32,
+    pub shadow_resolution: u32,
+    pub ssao: bool,
+}
+
+impl Detail {
+    /// From everything to the least that still looks like the game.
+    pub const LEVELS: [Detail; 5] = [
+        Detail { scale: 1.0, msaa: 8, shadow_resolution: u32::MAX, ssao: true },
+        Detail { scale: 1.0, msaa: 4, shadow_resolution: 1024, ssao: false },
+        Detail { scale: 0.8, msaa: 4, shadow_resolution: 1024, ssao: false },
+        Detail { scale: 0.65, msaa: 4, shadow_resolution: 512, ssao: false },
+        Detail { scale: 0.5, msaa: 1, shadow_resolution: 512, ssao: false },
+    ];
+}
+
+/// A node on screen. Positions are in design pixels, as input events use them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Visible {
+    pub node: NodeId,
+    /// Bounds of its uncovered pixels: x, y, width, height.
+    pub rect: Vec4,
+    pub pixels: u32,
+    /// Part of the picture, 0..1.
+    pub share: f32,
+}
+
+/// What every part of the renderer works with.
+struct Shared {
+    gpu: Gpu,
+    textures: Textures,
+    shaders2d: Shaders,
+    interp: Interp,
+    problems: Problems,
+    /// Target size in pixels.
+    size: (u32, u32),
+    /// Inside a repeated parallax layer, where nothing may be culled.
+    repeating: bool,
+    /// Node by pick id - 1. Ids are given out anew each frame.
+    picks: Vec<NodeId>,
+    crowds: crowd3d::Crowds,
+}
+
+impl Shared {
+    fn error(&mut self, node: NodeId, message: String) {
+        self.problems.add(node, &mut vec![message]);
+    }
+    fn texture(&mut self, w: &World, node: NodeId, path: &Arc<str>, srgb: bool) -> TexId {
+        let mut errors = vec![];
+        let id = self.textures.load(&self.gpu, w, path, srgb, &mut errors);
+        self.problems.add(node, &mut errors);
+        id
+    }
+    fn page(&mut self, page: u32, text: &TextEngine) -> TexId {
+        self.textures.page(&self.gpu, text.pages(), page)
+    }
+    fn pick_id(&mut self, node: NodeId) -> u32 {
+        if self.picks.last() != Some(&node) {
+            self.picks.push(node);
+        }
+        self.picks.len() as u32
+    }
+    fn shader2d(&mut self, w: &World, node: NodeId, path: &Arc<str>, params: &[(String, Param)]) -> ShaderId {
+        let mut errors = vec![];
+        let id = self.shaders2d.load(&self.gpu.device, w, path, params, &mut errors);
+        self.problems.add(node, &mut errors);
+        id
+    }
+    /// The inverse of `to_linear`.
+    fn srgb(&self, c: Vec4) -> Vec4 {
+        let f = |x: f32| if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 };
+        Vec4::new(f(c.x), f(c.y), f(c.z), c.w)
+    }
+}
+
+/// Everything that lives on the graphics device and is made again when the device is lost.
+struct Engine {
+    sh: Shared,
+    meshes: meshes::Meshes,
+    canvas_pass: CanvasPass,
+    pass3d: pass3d::Pass3d,
+    post: post::Post,
+    /// The finished picture, and a second one for effects that read the first.
+    screen: Target,
+    spare: Option<Target>,
+}
+
+impl Engine {
+    fn new(gpu: Gpu, size: (u32, u32), interp: Interp) -> Engine {
+        let meshes = meshes::Meshes::new(&gpu);
+        Engine {
+            canvas_pass: CanvasPass::new(&gpu),
+            pass3d: pass3d::Pass3d::new(&gpu, &meshes),
+            post: post::Post::new(&gpu),
+            screen: gpu.target("screen", size, SCREEN, 1),
+            spare: None,
+            meshes,
+            sh: Shared { textures: Textures::new(&gpu), shaders2d: canvas::shaders(&gpu.device), interp, problems: Problems::default(), size, repeating: false, picks: vec![], crowds: Default::default(), gpu },
+        }
+    }
+}
+
+struct Window {
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+}
+
+pub struct Renderer {
+    e: Engine,
+    window: Option<Window>,
+    canvas: Canvas,
+    scene2d: scene2d::Scene2d,
+    /// Ids of the last frame's pixels, once someone asked.
+    ids: Option<Vec<u32>>,
+    viewport: Viewport,
+    /// Design size and stretch mode of the world drawn last.
+    design: mote_core::settings::Window,
+    drawn_3d: bool,
+    stats: Stats,
+    pub detail: Detail,
+    /// Target pixels per pixel as web pages count them: more than 1 on phones and sharp screens.
+    pub density: f32,
+}
+
+fn instance() -> wgpu::InstanceDescriptor {
+    wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+}
+
+impl Renderer {
+    /// Without a window: for tests, screenshots and servers.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn new_headless(width: u32, height: u32) -> Result<Renderer, String> {
+        pollster::block_on(Self::new_headless_async(width, height))
+    }
+    pub async fn new_headless_async(width: u32, height: u32) -> Result<Renderer, String> {
+        let gpu = Gpu::new(wgpu::util::new_instance_with_webgpu_detection(instance()).await, None).await?;
+        Ok(Self::with(gpu, width, height, None))
+    }
+
+    /// For a window or canvas. Size is in physical pixels.
+    pub async fn new_for_surface(target: impl Into<wgpu::SurfaceTarget<'static>>, width: u32, height: u32, vsync: bool) -> Result<Renderer, String> {
+        let instance = wgpu::util::new_instance_with_webgpu_detection(instance()).await;
+        let surface = instance.create_surface(target).map_err(|e| format!("cannot draw to this window: {e}"))?;
+        let gpu = Gpu::new(instance, Some(&surface)).await?;
+        let config = configure(&gpu, &surface, width, height, vsync)?;
+        Ok(Self::with(gpu, width, height, Some(Window { surface, config })))
+    }
+
+    fn with(gpu: Gpu, width: u32, height: u32, window: Option<Window>) -> Renderer {
+        let size = (width.clamp(1, gpu.max_texture), height.clamp(1, gpu.max_texture));
+        let viewport = Viewport { scale: 1.0, offset: Vec2::ZERO, size: Vec2::new(size.0 as f32, size.1 as f32) };
+        Renderer { e: Engine::new(gpu, size, Interp::default()), window, canvas: Canvas::default(), scene2d: Default::default(), ids: None, viewport, design: mote_core::settings::Window { width: size.0, height: size.1, ..Default::default() }, drawn_3d: false, stats: Stats::default(), detail: Detail::LEVELS[0], density: 1.0 }
+    }
+
+    /// Name of the graphics card and API in use.
+    pub fn adapter(&self) -> String {
+        let i = self.e.sh.gpu.adapter.get_info();
+        format!("{} ({})", i.name, i.backend)
+    }
+    pub fn stats(&self) -> Stats {
+        self.stats
+    }
+    /// Target size in pixels.
+    pub fn size(&self) -> (u32, u32) {
+        self.e.sh.size
+    }
+    /// How design pixels lie in the target; `to_design` converts mouse positions.
+    pub fn viewport(&self) -> Viewport {
+        self.viewport
+    }
+    /// Problems found while drawing, each once. Log them with `World::error`.
+    pub fn take_problems(&mut self) -> Vec<(NodeId, String)> {
+        std::mem::take(&mut self.e.sh.problems.new)
+    }
+
+    /// New size of the window or picture in physical pixels.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        let sh = &mut self.e.sh;
+        let size = (width.clamp(1, sh.gpu.max_texture), height.clamp(1, sh.gpu.max_texture));
+        if size == sh.size {
+            return;
+        }
+        sh.size = size;
+        self.viewport = Viewport::new(&self.design, size.0, size.1, self.density);
+        self.e.screen = sh.gpu.target("screen", size, SCREEN, 1);
+        self.e.spare = None;
+        self.ids = None;
+        self.drawn_3d = false;
+        if let Some(w) = &mut self.window {
+            (w.config.width, w.config.height) = size;
+            w.surface.configure(&sh.gpu.device, &w.config);
+        }
+    }
+
+    pub fn set_vsync(&mut self, on: bool) {
+        if let Some(w) = &mut self.window {
+            w.config.present_mode = present_mode(on);
+            w.surface.configure(&self.e.sh.gpu.device, &w.config);
+        }
+    }
+
+    /// Give the renderer a new window, for systems that take the old one away while suspended.
+    pub fn set_surface(&mut self, target: impl Into<wgpu::SurfaceTarget<'static>>) -> Result<(), String> {
+        let gpu = &self.e.sh.gpu;
+        let surface = gpu.instance.create_surface(target).map_err(|e| format!("cannot draw to this window: {e}"))?;
+        let vsync = self.window.as_ref().is_none_or(|w| w.config.present_mode == present_mode(true));
+        let (w, h) = self.e.sh.size;
+        let config = configure(gpu, &surface, w, h, vsync)?;
+        self.window = Some(Window { surface, config });
+        Ok(())
+    }
+
+    /// Call after each `World::step`, so movement between ticks is smooth and particles know
+    /// where their emitter was.
+    pub fn after_tick(&mut self, w: &World) {
+        self.e.sh.interp.after_tick(w);
+    }
+
+    /// Load a changed project file again when it is next needed; an empty path means all.
+    pub fn invalidate(&mut self, path: &str) {
+        mote_model::invalidate(path);
+        let e = &mut self.e;
+        e.sh.textures.invalidate(path);
+        e.sh.shaders2d.invalidate(path);
+        e.meshes.shaders.invalidate(path);
+        e.meshes.invalidate();
+        e.sh.problems.forget(path);
+    }
+
+    pub fn is_lost(&self) -> bool {
+        self.e.sh.gpu.is_lost()
+    }
+
+    /// Open the graphics device again after the system took it away. Native programs need not
+    /// call this; in a browser do so when `is_lost`.
+    pub async fn recover(&mut self) -> Result<(), String> {
+        let old = &mut self.e.sh;
+        let gpu = Gpu::new(old.gpu.instance.clone(), self.window.as_ref().map(|w| &w.surface)).await?;
+        if let Some(w) = &mut self.window {
+            w.surface.configure(&gpu.device, &w.config);
+        }
+        self.e = Engine::new(gpu, old.size, std::mem::take(&mut old.interp));
+        self.ids = None;
+        self.drawn_3d = false;
+        Ok(())
+    }
+
+    /// As `recover`, for a canvas whose WebGL context was taken away and given back: nothing of
+    /// the old one may be used, not even its surface.
+    pub async fn recover_on(&mut self, target: impl Into<wgpu::SurfaceTarget<'static>>) -> Result<(), String> {
+        let (w, h) = self.e.sh.size;
+        let new = Self::new_for_surface(target, w, h, true).await?;
+        let old = std::mem::replace(self, new);
+        self.e.sh.interp = old.e.sh.interp;
+        (self.design, self.detail, self.density) = (old.design, old.detail, old.density);
+        Ok(())
+    }
+
+    /// Draw a frame, and show it if there is a window. `ui` must have been built after
+    /// `text.begin_frame()`. Problems in the project do not stop drawing, see `take_problems`.
+    pub fn render(&mut self, w: &World, ui: &[DrawList], text: &mut TextEngine, view: &View) -> Result<Stats, String> {
+        if self.is_lost() {
+            #[cfg(not(target_arch = "wasm32"))]
+            pollster::block_on(self.recover())?;
+            #[cfg(target_arch = "wasm32")]
+            return Err("the graphics device was lost; call Renderer::recover".into());
+        }
+        self.ids = None;
+        let Engine { sh, meshes, canvas_pass, pass3d, post, screen, spare } = &mut self.e;
+        let size = sh.size;
+        sh.interp.after_tick(w);
+        sh.interp.alpha = view.alpha.clamp(0.0, 1.0);
+        sh.picks.clear();
+        let vp = Viewport::new(&w.settings.window, size.0, size.1, self.density);
+        self.viewport = vp;
+        self.design.clone_from(&w.settings.window);
+        let area = vp.area(size.0, size.1);
+        let time = sh.interp.time(w);
+        meshes.begin(w);
+        meshes.set_wire(view.debug.wireframe);
+
+        // Read the world.
+        let (env, has_env) = scene3d::Env::find(w, sh);
+        let cam = scene3d::Camera::find(w, sh, &vp, view.camera_3d);
+        let mut scene = cam.map(|cam| scene3d::collect(w, sh, meshes, text, cam, env.clone(), time));
+        let canvas = &mut self.canvas;
+        canvas.clear();
+        if scene.is_none() {
+            // Behind all layers, so that bars stay black.
+            let color = scene3d::clear_color(w);
+            let r = Vec4::new(area[0] as f32, area[1] as f32, area[2] as f32, area[3] as f32);
+            let style = Style { layer: i64::MIN, z: 0, tex: NO_TEXTURE, multiply: false, shader: DEFAULT, params: 0 };
+            canvas.push(Inst::new(canvas::kind::IMAGE, 0, Affine2::IDENTITY, r, color.truncate().extend(1.0)), &style);
+        }
+        let view2 = vp.affine() * scene2d::camera_view(w, sh, &vp, view.camera_2d);
+        let ambient = scene2d::Walk { w, sh, text, canvas, vp, view: view2, time }.run(&mut self.scene2d);
+        let layers: Vec<(i64, NodeId)> = w.of_type(UILayer::ID).into_iter().map(|id| (w.node(id).i64(UILayer::layer), id)).collect();
+        for list in ui {
+            let id = layers.iter().find(|(l, _)| *l == list.layer).map_or(0, |(_, id)| sh.pick_id(*id));
+            let owner = layers.iter().find(|(l, _)| *l == list.layer).map_or(NodeId::NONE, |(_, id)| *id);
+            canvas.ui(list, vp.affine(), id, |t| match t {
+                Tex::None => textures::WHITE,
+                Tex::File(p) => sh.texture(w, owner, p, false),
+                Tex::Page(p) => sh.page(*p, text),
+            });
+        }
+        if view.debug != (Debug { wireframe: view.debug.wireframe, ..Default::default() }) {
+            debug::Overlay { w, sh, text, canvas, vp, view: view2, cam: scene.as_ref().map(|s| s.cam), flags: view.debug }.run();
+        }
+        sh.textures.update_pages(&sh.gpu, text.pages());
+        let flat = canvas_pass.prepare(&sh.gpu, &sh.textures, &sh.shaders2d, canvas, &canvas::Frame { size, view: view2, time: time as f32, ambient });
+        self.stats = Stats { draw_calls: flat.draws, instances: flat.instances, triangles: flat.instances as u64 * 2, lights: canvas_pass.light_count(), ..Default::default() };
+
+        // Draw.
+        let gpu = &sh.gpu;
+        let mut e = gpu.encoder();
+        drop(color_pass(&mut e, "clear", &screen.view, Some(wgpu::Color::BLACK)));
+        self.drawn_3d = scene.is_some();
+        if let Some(s) = &mut scene {
+            if !self.detail.ssao {
+                s.env.ssao = 0.0;
+            }
+            let k = w.settings.render.scale_3d.clamp(0.1, 2.0) * self.detail.scale;
+            let fit = |v: u32| ((v as f32 * k).round() as u32).clamp(1, gpu.max_texture);
+            let r = pass3d.draw(gpu, &mut e, &sh.textures, meshes, s, (fit(area[2]), fit(area[3])), gpu.msaa(w.settings.render.msaa.min(self.detail.msaa)), w.settings.render.shadow_resolution.min(self.detail.shadow_resolution), |e, src, cam, k| post.ssao(gpu, e, src, cam, k));
+            post.finish(gpu, &mut e, &sh.textures, pass3d.color(), &s.env, false, screen, area);
+            self.stats.draw_calls += r.draws;
+            self.stats.instances += r.instances;
+            self.stats.triangles += r.triangles;
+            self.stats.lights += (s.suns.len() + s.lamps.len()) as u32;
+            self.stats.shadow_maps = r.shadow_maps;
+        }
+        canvas_pass.draw_lights(gpu, &mut e, &sh.textures);
+        let mut blur = |e: &mut wgpu::CommandEncoder, t: &Target, sigma: f32, exact: bool| post.blur(gpu, e, t, sigma, exact);
+        canvas_pass.draw(gpu, &mut e, &sh.textures, &sh.shaders2d, screen, area, false, false, &mut blur);
+        if scene.is_none() && has_env && (env.bloom > 0.0 || env.vignette > 0.0 || env.contrast != 1.0 || env.saturation != 1.0) {
+            // The world of a 2D game gets the same finish; interfaces in front of it do not.
+            let from = std::mem::replace(screen, spare.take().unwrap_or_else(|| gpu.target("screen", size, SCREEN, 1)));
+            drop(color_pass(&mut e, "clear", &screen.view, Some(wgpu::Color::BLACK)));
+            post.finish(gpu, &mut e, &sh.textures, &from, &env, true, screen, [0, 0, size.0, size.1]);
+            *spare = Some(from);
+        }
+        let mut blur = |e: &mut wgpu::CommandEncoder, t: &Target, sigma: f32, exact: bool| post.blur(gpu, e, t, sigma, exact);
+        canvas_pass.draw(gpu, &mut e, &sh.textures, &sh.shaders2d, screen, area, true, false, &mut blur);
+        gpu.queue.submit([e.finish()]);
+        self.present()?;
+        Ok(self.stats)
+    }
+
+    fn present(&mut self) -> Result<(), String> {
+        let Some(w) = &self.window else { return Ok(()) };
+        let gpu = &self.e.sh.gpu;
+        use wgpu::CurrentSurfaceTexture as T;
+        let frame = match w.surface.get_current_texture() {
+            T::Success(t) | T::Suboptimal(t) => t,
+            // Nothing to show now: minimised or covered.
+            T::Timeout | T::Occluded => return Ok(()),
+            T::Outdated | T::Lost => {
+                w.surface.configure(&gpu.device, &w.config);
+                match w.surface.get_current_texture() {
+                    T::Success(t) | T::Suboptimal(t) => t,
+                    T::Lost if !gpu.is_lost() => return Err("the window's surface was lost; call Renderer::set_surface".into()),
+                    _ => return Ok(()),
+                }
+            }
+            T::Validation => return Err("the window's surface refused a new frame".into()),
+        };
+        let mut e = gpu.encoder();
+        self.e.post.copy(gpu, &mut e, &self.e.screen, &frame.texture.create_view(&Default::default()), w.config.format);
+        gpu.queue.submit([e.finish()]);
+        gpu.queue.present(frame);
+        Ok(())
+    }
+
+    /// The last picture.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn capture(&self) -> Result<Image, String> {
+        pollster::block_on(self.capture_async())
+    }
+    pub async fn capture_async(&self) -> Result<Image, String> {
+        let (width, height) = self.e.sh.size;
+        Ok(Image { width, height, rgba: self.e.sh.gpu.read(&self.e.screen).await? })
+    }
+
+    /// Node whose pixel is on top at a position in design pixels.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn pick(&mut self, x: f32, y: f32) -> Result<Option<NodeId>, String> {
+        pollster::block_on(self.pick_async(x, y))
+    }
+    pub async fn pick_async(&mut self, x: f32, y: f32) -> Result<Option<NodeId>, String> {
+        let p = Vec2::new(x, y) * self.viewport.scale + self.viewport.offset;
+        let (w, h) = self.size();
+        if p.x < 0.0 || p.y < 0.0 || p.x >= w as f32 || p.y >= h as f32 {
+            return Ok(None);
+        }
+        let i = (p.y as u32 * w + p.x as u32) as usize;
+        let id = self.id_buffer_async().await?[i];
+        Ok(self.node_of(id))
+    }
+
+    /// All nodes with at least one visible pixel in the last picture, largest first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn visible(&mut self) -> Result<Vec<Visible>, String> {
+        pollster::block_on(self.visible_async())
+    }
+    pub async fn visible_async(&mut self) -> Result<Vec<Visible>, String> {
+        let (w, _) = self.size();
+        let mut found: HashMap<NodeId, (u32, [u32; 4])> = HashMap::new();
+        self.id_buffer_async().await?;
+        for (i, id) in self.ids.as_ref().unwrap().iter().enumerate() {
+            let Some(node) = self.node_of(*id) else { continue };
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            let (n, b) = found.entry(node).or_insert((0, [x, y, x, y]));
+            *n += 1;
+            *b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+        }
+        let vp = self.viewport;
+        let total = (vp.size * vp.scale).element_product();
+        let mut out: Vec<Visible> = found.into_iter().map(|(node, (pixels, b))| {
+            let (lo, hi) = (vp.to_design(Vec2::new(b[0] as f32, b[1] as f32)), vp.to_design(Vec2::new(b[2] as f32 + 1.0, b[3] as f32 + 1.0)));
+            Visible { node, rect: Vec4::new(lo.x, lo.y, hi.x - lo.x, hi.y - lo.y), pixels, share: pixels as f32 / total }
+        }).collect();
+        out.sort_by_key(|v| (std::cmp::Reverse(v.pixels), v.node));
+        Ok(out)
+    }
+
+    fn node_of(&self, id: u32) -> Option<NodeId> {
+        self.e.sh.picks.get((id as usize).checked_sub(1)?).copied()
+    }
+
+    /// One id per target pixel, drawn on demand from what the last frame uploaded.
+    async fn id_buffer_async(&mut self) -> Result<&[u32], String> {
+        if self.ids.is_none() {
+            let Engine { sh, meshes, canvas_pass, pass3d, .. } = &mut self.e;
+            let gpu = &sh.gpu;
+            let target = gpu.target("ids", sh.size, SCREEN, 1);
+            let mut e = gpu.encoder();
+            drop(color_pass(&mut e, "clear", &target.view, Some(wgpu::Color::TRANSPARENT)));
+            let area = self.viewport.area(sh.size.0, sh.size.1);
+            if self.drawn_3d {
+                pass3d.draw_ids(gpu, &mut e, meshes, &target, area);
+            }
+            for front in [false, true] {
+                canvas_pass.draw(gpu, &mut e, &sh.textures, &sh.shaders2d, &target, area, front, true, &mut |_, t, _, _| t.view.clone());
+            }
+            gpu.queue.submit([e.finish()]);
+            let bytes = gpu.read(&target).await?;
+            self.ids = Some(bytes.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect());
+        }
+        Ok(self.ids.as_ref().unwrap())
+    }
+
+    /// Wait until the graphics device has done everything it was given.
+    pub fn wait(&self) {
+        let _ = self.e.sh.gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+
+    /// Take the device away, to test recovery.
+    #[doc(hidden)]
+    pub fn lose_device(&self) {
+        self.e.sh.gpu.device.destroy();
+        let _ = self.e.sh.gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+}
+
+/// PNG file of a picture.
+pub fn encode_png(i: &Image) -> Result<Vec<u8>, String> {
+    let mut out = std::io::Cursor::new(vec![]);
+    image::write_buffer_with_format(&mut out, &i.rgba, i.width, i.height, image::ExtendedColorType::Rgba8, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
+
+fn present_mode(vsync: bool) -> wgpu::PresentMode {
+    if vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync }
+}
+
+fn configure(gpu: &Gpu, surface: &wgpu::Surface, width: u32, height: u32, vsync: bool) -> Result<wgpu::SurfaceConfiguration, String> {
+    let caps = surface.get_capabilities(&gpu.adapter);
+    let mut config = surface.get_default_config(&gpu.adapter, width.clamp(1, gpu.max_texture), height.clamp(1, gpu.max_texture)).ok_or("this window cannot be drawn to with the graphics adapter")?;
+    // The picture is sRGB encoded already, so a plain format shows it as it is.
+    if let Some(f) = caps.formats.iter().find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm)) {
+        config.format = *f;
+    }
+    config.present_mode = present_mode(vsync);
+    surface.configure(&gpu.device, &config);
+    Ok(config)
+}

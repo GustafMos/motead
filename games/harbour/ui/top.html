@@ -1,0 +1,15 @@
+<link rel="stylesheet" href="ui/theme.css">
+<style>
+  .root, .root * { pointer-events: none; }
+  .tail { position: absolute; width: 1.1rem; height: 1.1rem; background: var(--edge); transform: rotate(45deg); animation: in 0.12s ease-out; }
+  .tip { position: absolute; padding: 0.4rem 0.8rem 0.55rem 0.8rem; background: var(--edge); color: #fbeed2; border-radius: 0.3rem 0.9rem; box-shadow: 0 0.3rem 1rem var(--shade); animation: in 0.12s ease-out; } @keyframes in { from { opacity: 0; } }
+  .tip h4 { font-size: 1.1rem; } .line { display: flex; justify-content: space-between; gap: 0.8rem; font-size: 0.98rem; } .line b { white-space: nowrap; } .line .good { color: #b5e08a; } .line .bad { color: #ffab94; } .line .mid { color: #f7cf80; }
+  .carry { position: absolute; width: 4.6rem; height: 4.6rem; margin: -3.4rem 0 0 -1.4rem; transform: rotate(8deg); animation: lift 0.2s ease-out; } @keyframes lift { from { transform: rotate(-20deg) scale(0.5); } } .carry img { width: 100%; height: 100%; } .carry span { position: absolute; right: -0.8rem; bottom: -0.2rem; padding: 0 0.5rem; border-radius: 0.8rem; background: var(--accent); color: var(--onaccent); font-weight: 700; }
+  .hint { position: absolute; left: 0; right: 0; bottom: 1.4rem; display: flex; justify-content: center; } .tall .hint { top: 8.4rem; bottom: auto; left: 34vw; right: 2vw; display: block; } .tall .hint div { max-width: none; } .hint div { max-width: 60vw; text-align: center; padding: 0.4rem 1.2rem; background: var(--accent); color: var(--onaccent); font-weight: 700; border-radius: 0.3rem 1.2rem; transform: rotate(-1deg); box-shadow: 0 0.2rem 0.8rem var(--shade); }
+</style>
+<div class="root {{theme}} {{tall ? 'tall' : ''}}">
+  <div class="tail" data-if="tip" style="left:{{ax}}px; top:{{ay}}px"></div>
+  <div class="tip" id="tip" data-if="tip" style="left:{{tx}}px; width:{{tw}}px; {{place}}"><h4>{{title}}</h4><div class="line" data-for="l in lines"><span>{{l.a}}</span><b class="num {{l.c}}">{{l.b}}</b></div></div>
+  <div class="carry" data-if="carry" style="left:{{cx}}px; top:{{cy}}px"><img src="{{cimg}}"><span class="num">{{clot}}</span></div>
+  <div class="hint" data-if="hint"><div>{{hint}}</div></div>
+</div>

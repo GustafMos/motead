@@ -1,0 +1,3 @@
+test "starts without errors"
+play wait 10
+expect exists(Main)

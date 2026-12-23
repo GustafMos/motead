@@ -1,0 +1,108 @@
+//! Crowds: thousands of units on foot that share paths, walk around each other and can be asked
+//! who sees whom. Units are not nodes. They live in this module and are moved and queried in bulk
+//! through `crowd.*`; `CrowdInstance3D` nodes draw them.
+//!
+//! | File | Job |
+//! |---|---|
+//! | `grid.rs` | what the ground is like, in tiles that load and unload |
+//! | `field.rs` | one path search per goal, shared by all units that go there |
+//! | `agents.rs` | the units and their tick |
+//! | `globals.rs` | the functions for scripts and tools |
+
+#![forbid(unsafe_code)]
+
+mod agents;
+mod field;
+mod globals;
+mod grid;
+
+pub use agents::{state, Agent, Agents, Goal, Id};
+pub use grid::{Cell, Given, Grid, Kind, HEIGHTS, SOLID, STEP, TILE, WATER};
+
+use mote_core::draw::Placed;
+use mote_core::glam::Vec3;
+use mote_core::nodes::CrowdInstance3D;
+use mote_core::world::{Args, CallResult, GlobalDef, Phase};
+use mote_core::{Module, NodeId, World};
+
+#[derive(Default)]
+pub struct Crowd {
+    pub agents: Agents,
+    pub grid: Grid,
+    fields: field::Fields,
+    near: agents::Hash,
+    /// Large squares for questions about sight, built when somebody asks.
+    far: agents::Hash,
+    far_fresh: bool,
+}
+
+impl Crowd {
+    pub fn new() -> Crowd {
+        Crowd::default()
+    }
+}
+
+impl Module for Crowd {
+    fn name(&self) -> &'static str {
+        "crowd"
+    }
+    fn tick(&mut self, w: &mut World, phase: Phase, dt: f64) {
+        if phase == Phase::Physics && !self.agents.is_empty() && !w.paused {
+            agents::tick(&mut self.agents, &self.grid, &mut self.fields, &mut self.near, dt as f32);
+            self.far_fresh = false;
+        }
+    }
+    fn placed(&self, w: &World, node: NodeId, alpha: f32, out: &mut Vec<Placed>) {
+        use std::f32::consts::{PI, TAU};
+        let n = w.node(node);
+        if !n.is(CrowdInstance3D::ID) {
+            return;
+        }
+        let look = n.i64(CrowdInstance3D::look);
+        // While the game is paused, units stay at the last tick.
+        let alpha = if w.paused { 1.0 } else { alpha };
+        let dt = 1.0 / w.settings.tick_rate as f32;
+        let now = self.agents.tick;
+        out.extend(self.agents.iter().filter(|a| a.look & look != 0).map(|a| {
+            // A longer step than any walk is a teleport.
+            let from = if a.before.distance_squared(a.at) < 1.0 { a.before } else { a.at };
+            let p = from.lerp(a.at, alpha as f64);
+            let height = if from == a.at { a.height } else { a.height_before + (a.height - a.height_before) * alpha };
+            let turn = (a.yaw - a.yaw_before + PI).rem_euclid(TAU) - PI;
+            Placed {
+                position: Vec3::new(p.x as f32, height, p.y as f32),
+                yaw: a.yaw_before + turn * alpha,
+                scale: a.scale,
+                color: a.color,
+                custom: [a.phase - (p.distance(a.at) as f32).min(a.phase), a.velocity.length(), a.pose, a.seed],
+                id: a.id,
+                pose_age: if a.pose_at == 0 { f32::INFINITY } else { ((now.saturating_sub(a.pose_at)) as f32 - 1.0 + alpha).max(0.0) * dt },
+            }
+        }));
+    }
+    fn globals(&self) -> &'static [GlobalDef] {
+        globals::GLOBALS
+    }
+    fn global(&mut self, _w: &mut World, func: &str, args: Args) -> CallResult {
+        self.call(func, args)
+    }
+    fn save(&self) -> Vec<u8> {
+        bincode::serialize(&(&self.agents, self.grid.save())).expect("plain data")
+    }
+    fn load(&mut self, _w: &World, data: &[u8]) -> Result<(), String> {
+        let bad = || "damaged crowd snapshot".to_string();
+        let (agents, grid) = bincode::deserialize(data).map_err(|_| bad())?;
+        self.agents = agents;
+        self.far_fresh = false;
+        self.grid.load(grid).ok_or_else(bad)
+    }
+    fn format(&self) -> u32 {
+        3
+    }
+    fn reset(&mut self, _w: &World) {
+        *self = Crowd::new();
+    }
+    fn as_any(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}

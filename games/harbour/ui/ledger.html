@@ -1,0 +1,22 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/controls.css">
+<link rel="stylesheet" href="ui/win.css">
+<style>
+  .tabs { position: absolute; left: 1rem; top: 0.6rem; display: flex; gap: 0.4rem; } .tabs .on { background: var(--accent); color: var(--onaccent); } .tabs button:nth-child(odd) { transform: rotate(-1.5deg); }
+  .plot { position: absolute; } .y { position: absolute; width: 3rem; text-align: right; font-size: 0.8rem; color: var(--soft); left: 0.1rem; } .d { position: absolute; font-size: 0.85rem; color: var(--soft); width: 2rem; text-align: center; }
+  .flows { position: absolute; left: 1rem; width: 18.5rem; top: 15.3rem; } .flow { display: grid; grid-template-columns: 1.7rem 1fr 1fr; gap: 0.3rem; height: 1.75rem; align-items: center; font-size: 0.85rem; } .flow img { width: 1.6rem; height: 1.6rem; } .side { position: relative; height: 1.3rem; background: var(--paper2); } .side div { position: absolute; top: 0; bottom: 0; } .side .o { right: 0; background: #c9563a88; } .side .i { left: 0; background: #6d9a4a99; } .side span { position: absolute; top: 0.1rem; font-weight: 700; } .side .l { right: 0.3rem; } .side .r { left: 0.3rem; }
+  .bins { position: absolute; left: 20.6rem; right: 1.1rem; top: 17.1rem; height: 7.6rem; display: flex; gap: 0.15rem; align-items: flex-end; border-bottom: 0.12rem solid var(--ink); } .bin { flex: 1; border-radius: 0.2rem 0.2rem 0 0; transition: height 0.4s; } .bin.good { background: var(--good); } .bin.mid { background: var(--mid); } .bin.bad { background: var(--bad); }
+  h3 { font-size: 1.05rem; } .h1 { position: absolute; left: 1rem; top: 13.9rem; } .h2 { position: absolute; left: 20.6rem; top: 13.9rem; right: 0.8rem; font-size: 1rem; } .ends { position: absolute; left: 20.6rem; right: 1.1rem; top: 24.9rem; display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--soft); }
+  .lasts { position: absolute; left: 1rem; right: 1rem; bottom: 0.7rem; font-size: 1.05rem; font-weight: 700; }
+</style>
+<component src="ui/win.part">
+  <div class="tabs"><button id="of-People" class="{{onPeople ? 'on' : ''}}">{{t.people}}</button><button id="of-Mood" class="{{onMood ? 'on' : ''}}">{{t.mood}}</button><button id="of-Food" class="{{onFood ? 'on' : ''}}">{{t.food}}</button><button id="of-Coin" class="{{onCoin ? 'on' : ''}}">{{t.coin}}</button></div>
+  <div class="plot" id="plot" style="left:{{px}}px; top:{{py}}px; width:{{pw}}px; height:{{ph}}px; pointer-events:auto"></div>
+  <span class="y num" style="top:{{py - 8}}px">{{top}}</span><span class="y num" style="top:{{py + ph / 2 - 8}}px">{{half}}</span><span class="y num" style="top:{{py + ph - 8}}px">0</span>
+  <span class="d num" data-for="d in days" style="left:{{px + pw * (d - 0.5) / 10}}px; margin-left:-1rem; top:{{py + ph + 3}}px">{{d}}</span>
+  <h3 class="h1">{{t.flows}}</h3>
+  <div class="flows"><div class="flow" data-for="f in flow"><img src="art/{{f.g}}.png"><div class="side"><div class="o" style="width:{{f.out}}%"></div><span class="l num">{{f.o}}</span></div><div class="side"><div class="i" style="width:{{f.in}}%"></div><span class="r num">{{f.i}}</span></div></div></div>
+  <h3 class="h2">{{t.moods}}</h3>
+  <div class="bins"><div class="bin {{b.c}}" data-for="b in bins" style="height:{{b.h}}%"></div></div><div class="ends"><span>{{t.sad}}</span><span>{{t.happy}}</span></div>
+  <div class="lasts">{{lasts}}</div>
+</component>

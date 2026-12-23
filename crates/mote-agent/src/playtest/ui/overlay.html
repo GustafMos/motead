@@ -1,0 +1,83 @@
+<link rel="stylesheet" href="overlay.css">
+
+<div class="box" data-if="box" style="left: {{box.x}}px; top: {{box.y}}px; width: {{box.w}}px; height: {{box.h}}px"></div>
+
+<div class="corner {{open ? 'beside' : ''}}">
+  <div class="pill" data-if="busy && !open"><span class="dot"></span><span>Claude is {{busy}}</span></div>
+  <div class="toast {{t.kind}} {{t.old ? 'old' : ''}}" data-for="t in toasts" id="toast-{{t.id}}">
+    <div class="from" data-if="t.from">{{t.from}}</div>
+    <div>{{t.text}}</div>
+    <div class="hint" data-if="t.hint">{{t.hint}}</div>
+  </div>
+</div>
+
+<div class="banner {{open ? 'beside' : ''}}" data-if="banner">{{banner}}</div>
+
+<div class="help" data-if="help">
+  <span class="k">F1</span><span>talk to Claude</span>
+  <span class="k">F2</span><span>mark</span>
+  <span class="k">F3</span><span>inspect</span>
+  <span class="k">F4</span><span>back 5 s</span>
+  <span class="k">F5</span><span>retry</span>
+</div>
+
+<div class="note" data-if="noting">
+  <div class="dim">Mark {{noting}}: what about this moment?</div>
+  <input id="note" type="text" placeholder="One line; Enter saves it, Esc leaves it out">
+</div>
+
+<div class="card" data-if="inspect">
+  <div class="dim" data-if="!inspect.path">Click something in the game.</div>
+  <div data-if="inspect.path">
+    <div class="path">{{inspect.path}}</div>
+    <div class="dim">{{inspect.type}}</div>
+    <div class="row" data-for="v in inspect.values"><span class="dim">{{v.name}}</span><span class="value">{{v.value}}</span></div>
+    <div class="dim small">Goes along with your next message. Click again for the object around it.</div>
+  </div>
+</div>
+
+<div class="panel" data-if="open">
+  <div class="head">
+    <span class="dot {{busy ? '' : 'quiet'}}"></span>
+    <b>Claude</b>
+    <span class="state">{{busy ? busy : status}}</span>
+    <button id="stop" class="plain" data-if="busy">Stop</button>
+    <button id="close" class="plain">Close</button>
+  </div>
+
+  <div id="talk" class="talk">
+    <div class="empty" data-if="!lines">
+      <div>Say what you notice, wish or dislike. Claude sees this moment of the game and changes it while you play on.</div>
+      <div>Click something in the game to point at it.</div>
+      <div>To speak instead of typing: {{dictate}}.</div>
+    </div>
+    <div class="line {{l.kind}}" data-for="l in lines">
+      <div class="text">{{l.text}}</div>
+      <div class="acts" data-if="l.change">
+        <button id="undo-{{l.change}}" data-if="l.live">Undo</button>
+        <button id="keep-{{l.change}}" data-if="l.live">Keep</button>
+        <button id="try-{{l.change}}" data-if="l.retry">Try from the mark</button>
+        <span class="dim" data-if="l.state">{{l.state}}</span>
+      </div>
+    </div>
+    <div class="line claude writing" data-if="writing"><div class="text">{{writing}}</div></div>
+  </div>
+
+  <div class="trouble" data-if="trouble">
+    <div>{{trouble}}</div>
+    <button id="again">Try again</button>
+  </div>
+
+  <div class="foot">
+    <div class="chip" data-if="attached"><span class="name">{{attached}}</span><button id="detach" class="plain">Remove</button></div>
+    <div class="write">
+      <input id="say" type="text" placeholder="{{placeholder}}">
+      <button id="send">{{pausing ? 'Send' : 'Send and play'}}</button>
+    </div>
+    <div class="under">
+      <input id="pausing" type="checkbox" checked="{{pausing}}"><label for="pausing">Stay paused after sending</label>
+      <span class="grow"></span>
+      <span class="dim">F1 closes</span>
+    </div>
+  </div>
+</div>

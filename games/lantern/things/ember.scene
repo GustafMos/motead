@@ -1,0 +1,40 @@
+[Area2D] Ember
+  script = "Ember"
+  groups = ["embers"]
+  collision_layer = ["things"]
+  collision_mask = ["player"]
+  on body_entered -> .OnBodyEntered
+  [CollisionShape2D] Shape
+    shape = "circle"
+    radius = 18
+  [Sprite2D] Halo
+    texture = "art/glow.png"
+    scale = [0.32, 0.32]
+    modulate = "#ff9a4c70"
+    blend_mode = "add"
+    unshaded = true
+  [Sprite2D] Flame
+    texture = "art/ember.png"
+    scale = [0.42, 0.42]
+    unshaded = true
+  [Particles2D] Sparks
+    amount = 5
+    lifetime = 1.1
+    initial_velocity = [5, 18]
+    gravity = [0, -24]
+    particle_size = [1.5, 2.5]
+    colors = ["#ffd080", "#ff602000"]
+    unshaded = true
+  [Particles2D] Burst
+    emitting = false
+    one_shot = true
+    explosiveness = 1
+    amount = 18
+    lifetime = 0.6
+    spread = 180
+    initial_velocity = [40, 130]
+    gravity = [0, 0]
+    damping = 90
+    particle_size = [2, 5]
+    colors = ["#fff0c0", "#ff8a3c", "#ff602000"]
+    unshaded = true

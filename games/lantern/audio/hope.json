@@ -1,0 +1,35 @@
+{
+ "tempo": 84,
+ "steps": 2,
+ "volume": 0.5,
+ "instruments": {
+  "organ": {
+   "preset": "organ",
+   "volume": 0.2
+  },
+  "bell": {
+   "preset": "bell",
+   "volume": 0.25,
+   "echo": [
+    0.36,
+    0.4
+   ]
+  },
+  "pluck": {
+   "preset": "pluck",
+   "volume": 0.25,
+   "pan": -0.2
+  }
+ },
+ "patterns": {
+  "a": {
+   "organ": "D3+F#3+A3 - - - - - - - | G3+B3+D4 - - - - - - - | B2+F#3+D4 - - - - - - - | A2+E3+C#4 - - - - - - -",
+   "pluck": "D4 F#4 A4 F#4 D4 F#4 A4 F#4 | D4 G4 B4 G4 D4 G4 B4 G4 | D4 F#4 B4 F#4 D4 F#4 B4 F#4 | C#4 E4 A4 E4 C#4 E4 A4 E4",
+   "bell": "F#5 . . A5 . . D5 . | B5 . A5 . G5 . . . | F#5 . . D5 . . B4 . | C#5 . E5 . A5 . . ."
+  }
+ },
+ "order": [
+  "a",
+  "a"
+ ]
+}

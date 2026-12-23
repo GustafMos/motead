@@ -1,0 +1,18 @@
+/* Two looks from one set of variables; every layer wears `theme-…` on its outermost element. Sizes are in rem: the
+   game sets the root size from window shape and the chosen text size. */
+@font-face { font-family: Caladea; src: url("fonts/Caladea-Regular.ttf"); }
+@font-face { font-family: Caladea; font-weight: 700; src: url("fonts/Caladea-Bold.ttf"); }
+@font-face { font-family: Caladea; font-style: italic; src: url("fonts/Caladea-Italic.ttf"); }
+.theme-paper {
+  --paper: #f6ebcf; --paper2: #ead9b0; --deep: #dcc794; --ink: #35261a; --soft: #6a5440; --line: #35261a55; --edge: #35261a;
+  --accent: #a83f28; --onaccent: #fff6e2; --good: #36691f; --mid: #855508; --bad: #ab2f1c; --sea: #22636c; --glow: #ffd98a; --icon: #f6ebcf; --shade: #2a1c1070;
+}
+.theme-lamp {
+  --paper: #22303f; --paper2: #2d3f51; --deep: #3a5067; --ink: #f6e9cc; --soft: #bfc4bd; --line: #f6e9cc3a; --edge: #0e161f;
+  --accent: #f0ab4a; --onaccent: #24180a; --good: #a6d67e; --mid: #f3c266; --bad: #ff9a80; --sea: #8ed0d4; --glow: #6b5320; --icon: #ecdcb6; --shade: #00000099;
+}
+.root { position: absolute; inset: 0; font-family: Caladea, serif; font-size: 1rem; line-height: 1.25; color: var(--ink); }
+.inert * { pointer-events: none !important; }
+.good { color: var(--good); } .mid { color: var(--mid); } .bad { color: var(--bad); }
+.num { font-family: Inter, sans-serif; font-variant-numeric: tabular-nums; }
+

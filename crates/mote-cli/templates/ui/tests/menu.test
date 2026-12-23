@@ -1,0 +1,13 @@
+test "hiring a hand brings points"
+play wait 2; click #play; wait 2
+expect ui("#work").visible
+play (click #work) x10; wait 2
+expect ui("#points").text == "10"
+play click #buy; wait 2
+expect ui("#hands").text == "1 at work"
+play wait 40
+expect ui("#points").text != "0"
+
+test "the settings lead back"
+play wait 2; click #settings; wait 2; click #back; wait 2
+expect ui("#play").visible

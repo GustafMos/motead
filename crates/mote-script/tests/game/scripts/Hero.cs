@@ -1,0 +1,66 @@
+using Godot;
+
+/// <summary>What the player controls.</summary>
+public partial class Hero : Node2D
+{
+    /// <summary>Someone hit the hero.</summary>
+    [Signal] public delegate void HurtEventHandler(int damage, Node2D by);
+    [Signal] public delegate void DiedEventHandler();
+
+    public enum MoveMode { Idle, Walk, Run }
+
+    /// <summary>Hit points at the start.</summary>
+    [Export(Min = 1, Max = 100)] public int MaxHealth = 10;
+    [Export] public MoveMode Mode { get; set; } = MoveMode.Walk;
+    [Export] public Node2D? Target;
+    [Export] public Color Tint = Colors.White;
+    [Export] public List<Vector2> Points = new();
+    [Export(PropertyHint.Range, "0,10,0.5")] public float Speed = 2.5f;
+    [Export] public PackedScene? BulletScene;
+    [Export] string _secret = "s";
+
+    int _health;
+    public string Trace = "";
+
+    public override void _EnterTree() => Trace += "enter ";
+    public override void _Ready()
+    {
+        _health = MaxHealth;
+        Trace += $"ready:{GetChildCount()} ";
+        var clock = GetNode<Timer>("Clock");
+        clock.Timeout += OnClock;
+        clock.Timeout += () => Trace += "lambda ";
+        Hurt += OnOwnHurt;
+    }
+    public override void _PhysicsProcess(double delta) => Position += new Vector2(Speed * (float)delta, 0);
+    public override void _ExitTree() => GD.Print($"exit {Name}");
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is InputEventKey { Pressed: true } k) Trace += $"key:{k.Key} ";
+    }
+
+    void OnClock() => Trace += "clock ";
+    void OnOwnHurt(int damage, Node2D by) => Trace += $"hurt:{damage}:{by.Name} ";
+
+    /// <summary>Lose hit points.</summary>
+    /// <returns>What is left.</returns>
+    public int TakeDamage(int damage, Node2D? by = null)
+    {
+        _health -= damage;
+        EmitSignalHurt(damage, by ?? this);
+        if (_health <= 0) EmitSignal(SignalName.Died);
+        return _health;
+    }
+    public Dictionary<string, Variant> Summary(MoveMode mode) => new() { ["mode"] = mode.ToString(), ["target"] = Target, ["secret"] = _secret };
+    public void Fire(int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            var b = GD.Load<PackedScene>("res://bullet.scene").Instantiate<Bullet>();
+            b.Direction = new Vector2(1, i).Normalized();
+            b.Position = Position;
+            GetParent().AddChild(b);
+            Trace += b.IsReady ? "fired " : "unready ";
+        }
+    }
+}

@@ -1,0 +1,465 @@
+//! The module: which chunks are loaded, and the functions for scripts and tools.
+//!
+//! What is loaded follows from where the watched units are, never from the camera, so the game goes the
+//! same way whoever looks. The land itself is not saved: the recipe, the seed and what was changed are.
+
+use crate::draw::View;
+use crate::folk::{to_chunk, Event, Folk, Kind, Person};
+use crate::ground::{Land, CHUNK, TILES, TreeAt};
+use crate::recipe::Recipe;
+use mote_core::glam::{DVec2, Vec3, Vec3Swizzles};
+use mote_core::sig::bind;
+use mote_core::world::{Args, CallResult, GlobalDef, Phase};
+use mote_core::draw::{Made, Placed};
+use mote_core::nodes::{CrowdInstance3D, LandMesh3D};
+use mote_core::{Module, NodeId, Value, World};
+use mote_crowd::{Cell, Crowd, Given};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+type At = (i32, i32);
+
+pub static GLOBALS: &[GlobalDef] = &[
+    GlobalDef { name: "land.open", sig: "(recipe: Str, seed: Int = 1)", doc: "Make the landscape of a recipe file, see LAND.md. Takes about a second; people and changes of an earlier one are dropped." },
+    GlobalDef { name: "land.watch", sig: "(units: List, reach: Float = 384)", doc: "The units of the crowd around whom the world runs in full detail, so far in metres. The ground there is loaded piece by piece; call again when the list changes." },
+    GlobalDef { name: "land.load_now", sig: "(point: Vec3, radius: Float = 200)", doc: "Load the ground around a point at once, before units are put there. For starts and jumps; it can take a moment." },
+    GlobalDef { name: "land.is_loaded", sig: "(point: Vec3) -> Bool", doc: "Units can walk there now." },
+    GlobalDef { name: "land.height", sig: "(point: Vec3) -> Float", doc: "Height of the ground anywhere, loaded or not." },
+    GlobalDef { name: "land.info", sig: "(point: Vec3) -> Map", doc: "`country`: name of the band of the recipe, `place`: name of the town, village or farm there or \"\", `loaded`." },
+    GlobalDef { name: "land.sketch", sig: "(corner: Vec3, metres: Float, cells: Int) -> List", doc: "A square of the land for a map, from its corner with the smallest x and z: rows of letters, `~` water, `=` road, `-` track, `#` rails, `p` paved, `w` woods, `f` field, `r` bare rock, `.` meadow. At most 256 cells wide." },
+    GlobalDef { name: "land.places", sig: "(kind: Str = \"\") -> List", doc: "Towns, villages and farms as maps: name, kind, position, radius, people. `kind` is a name of the recipe's `places`." },
+    GlobalDef { name: "land.houses", sig: "(point: Vec3, radius: Float) -> List", doc: "Houses as maps: id, kind, position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls." },
+    GlobalDef { name: "land.show_house", sig: "(id: Int, visible: Bool = true)", doc: "Leave a house out of the picture near the camera, because the game shows its rooms or a model instead." },
+    GlobalDef { name: "land.trees", sig: "(point: Vec3, radius: Float) -> List", doc: "Trees as maps: id, kind, position, size. Felled ones are left out." },
+    GlobalDef { name: "land.remove", sig: "(id: Int)", doc: "Fell a tree for good." },
+    GlobalDef { name: "land.route", sig: "(from: Vec3, to: Vec3) -> List", doc: "A way on foot as points about 100 m apart, along roads where that is not much longer. Empty when there is none." },
+    GlobalDef { name: "folk.set_kinds", sig: "(kinds: List)", doc: "What kinds of people there are, as maps: team, speed, look, looks (list; each person has one of them besides), pose, colors (list), ghost, size (smallest and largest, as a list), wanders (how often in an hour one at rest sets out). The numbers of the list are the kinds elsewhere." },
+    GlobalDef { name: "folk.add", sig: "(position: Vec3, kind: Int = 0) -> Int", doc: "One more person. People are never removed; a dead one is another kind. Near watched units they become units of the crowd by themselves." },
+    GlobalDef { name: "folk.scatter", sig: "(kind: Int, count: Int, seed: Int = 0, towns: Float = 0.7, inside: Float = 0)", doc: "Put many people where people lived: a share of them (`towns`) at houses, the others on roads and in the open. `inside` is the share of those at houses who are between the walls, for games that open houses." },
+    GlobalDef { name: "folk.count", sig: "() -> List", doc: "How many people of each kind exist, wherever they are." },
+    GlobalDef { name: "folk.set_kind", sig: "(person: Int, kind: Int)", doc: "Turn a person into another kind where they are. They leave their group." },
+    GlobalDef { name: "folk.kind", sig: "(person: Int) -> Int", doc: "Kind of a person." },
+    GlobalDef { name: "folk.positions", sig: "(people: List) -> List", doc: "Where people are, whatever moves them." },
+    GlobalDef { name: "folk.units", sig: "(people: List) -> List", doc: "The unit of the crowd each person is now, or 0 for those who are far away." },
+    GlobalDef { name: "folk.people", sig: "(units: List) -> List", doc: "The person behind each unit, or -1." },
+    GlobalDef { name: "folk.wake", sig: "(people: List) -> List", doc: "Make people units of the crowd now and return the units, for those who will be watched. Others wake by themselves." },
+    GlobalDef { name: "folk.send", sig: "(people: List, to: Vec3) -> Int", doc: "Send people somewhere as one group, near or far. Returns the group, or 0 when there is no way." },
+    GlobalDef { name: "folk.place", sig: "(person: Int, position: Vec3)", doc: "Put a person somewhere at once. They leave their group." },
+    GlobalDef { name: "folk.stop", sig: "(people: List)", doc: "Leave the group and stay. Do this before giving orders to the units of a group." },
+    GlobalDef { name: "folk.near", sig: "(point: Vec3, radius: Float, kinds: Int = -1, limit: Int = 64) -> List", doc: "People around a point in whatever state, nearest first. `kinds` is a set of bits, 1 << kind." },
+    GlobalDef { name: "folk.noise", sig: "(point: Vec3, radius: Float, kinds: Int) -> Int", doc: "A loud sound. People of these kinds who are far from everybody come in groups to look; the farther away, the fewer. Units are left to scripts. Returns how many come." },
+    GlobalDef { name: "folk.bands", sig: "() -> List", doc: "Groups on the way as maps: id, kind, count, position, to, near (its members are units)." },
+    GlobalDef { name: "folk.members", sig: "(group: Int) -> List", doc: "People of a group." },
+    GlobalDef { name: "folk.events", sig: "() -> List", doc: "What happened in this tick, as maps with `event` and `people`: \"woke\" (became units; `to` is where they were going, if anywhere), \"slept\" (units no longer), \"arrived\" (with `group`), \"met\" (the group came upon these people of another team, far from everybody; said once a second)." },
+];
+
+/// Metres past the reach where chunks are given up.
+const SLACK: f64 = 128.0;
+/// How far from watched units people are drawn who are not in full detail.
+const SEEN: f64 = 1000.0;
+
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    recipe: String,
+    seed: i64,
+    loaded: BTreeSet<At>,
+    changes: BTreeMap<At, Vec<u8>>,
+    felled: BTreeSet<i64>,
+    hidden: BTreeSet<u32>,
+    folk: Vec<u8>,
+}
+
+struct Chunk {
+    used: u64,
+    tiles: Vec<(At, Given)>,
+    trees: Vec<TreeAt>,
+}
+
+#[derive(Default)]
+pub struct Lands {
+    pub land: Option<Rc<Land>>,
+    path: String,
+    seed: i64,
+    loaded: BTreeSet<At>,
+    /// Tiles that were changed and are not loaded now.
+    changes: BTreeMap<At, Vec<u8>>,
+    felled: BTreeSet<i64>,
+    /// Houses that the game shows itself.
+    hidden: BTreeSet<u32>,
+    pub folk: Folk,
+    /// Ground and trees made before, by chunk. Never decides anything.
+    made: HashMap<At, Chunk>,
+    uses: u64,
+    /// Meshes for the camera. Never decides anything.
+    view: RefCell<View>,
+    /// Ground under people far away, by square of 2 m.
+    heights: RefCell<HashMap<At, f32>>,
+}
+
+fn flat(p: Vec3) -> DVec2 {
+    p.xz().as_dvec2()
+}
+fn chunk_of(p: DVec2) -> At {
+    let q = (p / CHUNK as f64).floor();
+    (q.x as i32, q.y as i32)
+}
+fn list<T: Into<Value>>(it: impl IntoIterator<Item = T>) -> Value {
+    it.into_iter().map(Into::into).collect::<Vec<Value>>().into()
+}
+fn map<const N: usize>(fields: [(&str, Value); N]) -> Value {
+    Value::Map(std::sync::Arc::new(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect()))
+}
+fn people(v: &Value) -> Vec<Person> {
+    v.as_list().iter().filter_map(|p| Person::try_from(p.as_i64()).ok()).collect()
+}
+fn ids(p: &[Person]) -> Value {
+    list(p.iter().map(|p| *p as i64))
+}
+
+impl Lands {
+    pub fn new() -> Lands {
+        Lands::default()
+    }
+    fn open(&mut self, w: &World, path: &str, seed: i64) -> Result<(), String> {
+        let bytes = w.assets.read(path).ok_or_else(|| format!("there is no file {path}"))?;
+        let text = std::str::from_utf8(&bytes).map_err(|_| format!("{path} is not UTF-8 text"))?;
+        let mut recipe = Recipe::parse(text).map_err(|e| format!("{path}: {e}"))?;
+        let folder = path.rsplit_once('/').map_or(String::new(), |(f, _)| format!("{f}/"));
+        recipe.load(|f| w.assets.read(&format!("{folder}{f}")).map(|b| b.to_vec())).map_err(|e| format!("{path}: {e}"))?;
+        // Going back in time or loading a game usually stays in the same land.
+        if self.land.as_ref().is_none_or(|l| l.seed != seed as u64 || l.recipe != recipe) {
+            self.land = Some(Rc::new(Land::new(recipe, seed as u64)));
+            self.made.clear();
+            *self.view.get_mut() = View::default();
+            self.heights.get_mut().clear();
+        }
+        (self.path, self.seed) = (path.into(), seed);
+        Ok(())
+    }
+
+    fn load_chunk(&mut self, crowd: &mut Crowd, c: At) {
+        let Some(land) = &self.land else { return };
+        self.uses += 1;
+        let made = self.made.entry(c).or_insert_with(|| {
+            let s = land.walked(c);
+            Chunk { used: 0, tiles: land.tiles(c, &s), trees: land.trees(c, &s) }
+        });
+        made.used = self.uses;
+        for (at, g) in &made.tiles {
+            if let Some(changed) = self.changes.remove(at) {
+                crowd.grid.restore(*at, changed);
+            }
+            crowd.grid.give(*at, g.clone());
+        }
+        self.loaded.insert(c);
+        if self.made.len() > self.loaded.len() + 64 {
+            let mut old: Vec<(u64, At)> = self.made.iter().filter(|(c, _)| !self.loaded.contains(c)).map(|(c, m)| (m.used, *c)).collect();
+            old.sort_unstable();
+            old.iter().take(32).for_each(|(_, c)| drop(self.made.remove(c)));
+        }
+    }
+    fn drop_chunk(&mut self, crowd: &mut Crowd, c: At) {
+        for t in (0..TILES * TILES).map(|i| (c.0 * TILES + i % TILES, c.1 * TILES + i / TILES)) {
+            if let Some(changed) = crowd.grid.changes(t) {
+                self.changes.insert(t, changed);
+            }
+        }
+        crowd.grid.unload(Cell::new(c.0 * CHUNK, c.1 * CHUNK), Cell::new((c.0 + 1) * CHUNK, (c.1 + 1) * CHUNK));
+        self.loaded.remove(&c);
+    }
+    /// Chunks that touch a circle, nearest first.
+    fn around(&self, p: DVec2, radius: f64) -> Vec<(f64, At)> {
+        let (lo, hi) = (chunk_of(p - radius), chunk_of(p + radius));
+        let mut all: Vec<(f64, At)> = (lo.1..=hi.1).flat_map(|z| (lo.0..=hi.0).map(move |x| (to_chunk(p, (x, z)), (x, z)))).filter(|c| c.0 < radius).collect();
+        all.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        all
+    }
+
+    /// One chunk at most in a tick, so that no tick takes long.
+    fn stream(&mut self, crowd: &mut Crowd, tick: u64) {
+        let reach = self.folk.reach as f64;
+        // Those who stand together need the same ground.
+        let spots: BTreeSet<(i32, i32)> = self.folk.around.iter().filter_map(|u| crowd.agents.get(*u)).map(|a| ((a.at.x / 16.0).round() as i32, (a.at.y / 16.0).round() as i32)).collect();
+        if spots.is_empty() {
+            return;
+        }
+        let spots: Vec<DVec2> = spots.iter().map(|s| DVec2::new(s.0 as f64, s.1 as f64) * 16.0).collect();
+        let next = spots.iter().flat_map(|p| self.around(*p, reach)).filter(|(_, c)| !self.loaded.contains(c)).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        if let Some((_, c)) = next {
+            self.load_chunk(crowd, c);
+        } else if tick % 4 == 0 {
+            let gone = self.loaded.iter().copied().find(|c| spots.iter().all(|p| to_chunk(*p, *c) > reach + SLACK));
+            if let Some(c) = gone {
+                self.drop_chunk(crowd, c);
+            }
+        }
+    }
+
+    fn call(&mut self, w: &mut World, func: &str, args: Args) -> CallResult {
+        let def = GLOBALS.iter().find(|g| g.name == func).ok_or("unknown global")?;
+        let a = bind(func, def.sig, args)?;
+        let point = |i: usize| {
+            let p = a[i].as_vec3();
+            if p.is_finite() { Ok(flat(p)) } else { Err(format!("{func}: the position is not a number")) }
+        };
+        if func == "land.open" {
+            self.open(w, a[0].as_str(), a[1].as_i64()).map_err(|e| format!("{func}: {e}"))?;
+            w.with_module::<Crowd, _>(|_, crowd| {
+                for c in std::mem::take(&mut self.loaded) {
+                    self.drop_chunk(crowd, c);
+                }
+            });
+            self.changes.clear();
+            self.felled.clear();
+            self.hidden.clear();
+            self.view.get_mut().forget_trees(None);
+            self.folk = Folk::default();
+            self.folk.reach = 384.0;
+            return Ok(Value::Nil);
+        }
+        let land = self.land.clone().ok_or_else(|| format!("{func}: there is no landscape yet; call land.open first"))?;
+        let ground = |p: DVec2| Vec3::new(p.x as f32, land.height(p), p.y as f32);
+        let kind_of = |v: &Value, folk: &Folk| u8::try_from(v.as_i64()).ok().filter(|k| (*k as usize) < folk.kinds.len()).ok_or_else(|| format!("{func}: there is no kind {}; see folk.set_kinds", v.as_i64()));
+        let known = |v: &Value, folk: &Folk| -> Result<Vec<Person>, String> {
+            let all = people(v);
+            match v.as_list().iter().find(|p| Person::try_from(p.as_i64()).map_or(true, |p| !folk.exists(p))) {
+                Some(p) => Err(format!("{func}: there is no person {}", p.as_i64())),
+                None => Ok(all),
+            }
+        };
+        // Those that need nobody but the land and the records.
+        match func {
+            "land.watch" => {
+                self.folk.around = a[0].as_list().iter().map(|u| u.as_i64()).collect();
+                self.folk.reach = a[1].as_f32().clamp(200.0, 1500.0);
+                w.with_module::<Crowd, _>(|_, crowd| self.folk.look_around(crowd));
+                return Ok(Value::Nil);
+            }
+            "land.is_loaded" => return Ok(self.loaded.contains(&chunk_of(point(0)?)).into()),
+            "land.height" => return Ok(land.height(point(0)?).into()),
+            "land.info" => {
+                let p = point(0)?;
+                let s = land.network.sites.iter().find(|s| s.at.distance(p) < s.radius as f64 * 1.1);
+                return Ok(map([("country", land.band(p).into()), ("place", s.map_or("", |s| s.name.as_str()).into()), ("loaded", self.loaded.contains(&chunk_of(p)).into())]));
+            }
+            "land.sketch" => {
+                let (p, wide, n) = (point(0)?, a[1].as_f64(), a[2].as_i64());
+                if !(2..=256).contains(&n) || !(wide > 0.0 && wide <= land.half() * 2.0) {
+                    return Err(format!("{func}: 2 to 256 cells and up to {} metres", land.half() * 2.0));
+                }
+                return Ok(list(land.sketch(p, wide / n as f64, n as usize).into_iter()));
+            }
+            "land.places" => {
+                let kind = |s: &crate::network::Site| land.recipe.places[s.place].kind.as_str();
+                let want = a[0].as_str();
+                return Ok(list(land.network.sites.iter().filter(|s| want.is_empty() || kind(s) == want).map(|s| {
+                    map([("name", s.name.as_str().into()), ("kind", kind(s).into()), ("position", ground(s.at).into()), ("radius", s.radius.into()), ("people", (s.people as i64).into())])
+                })));
+            }
+            "land.houses" => {
+                let (p, r) = (point(0)?, a[1].as_f64());
+                return Ok(list(land.near_houses.within(p - r, p + r).into_iter().filter(|i| land.houses[*i as usize].distance(p) as f64 <= r).map(|i| {
+                    let h = &land.houses[i as usize];
+                    let v = |q: DVec2| Vec3::new(q.x as f32, h.y, q.y as f32);
+                    let size = Vec3::new(h.half.x as f32 * 2.0, land.recipe.houses[h.kind].height, h.half.y as f32 * 2.0);
+                    map([("id", (i as i64).into()), ("kind", land.recipe.houses[h.kind].name.as_str().into()), ("position", v(h.at).into()), ("size", size.into()), ("quarter", (h.quarter as i64).into()), ("door", v(h.door()).into()), ("color", crate::draw::walls(&land.recipe.houses[h.kind], &mut crate::draw::looks(h)).0.into())])
+                })));
+            }
+            "land.trees" => {
+                let (p, r) = (point(0)?, a[1].as_f64().min(600.0));
+                let mut out = vec![];
+                for (_, c) in self.around(p, r) {
+                    let fresh;
+                    let trees = match self.made.get(&c) {
+                        Some(m) => &m.trees,
+                        None => { fresh = land.trees(c, &land.walked(c)); &fresh }
+                    };
+                    out.extend(trees.iter().filter(|t| t.at.distance(p) <= r && !self.felled.contains(&t.id)).map(|t| {
+                        map([("id", t.id.into()), ("kind", land.recipe.trees[t.kind].name.as_str().into()), ("position", Vec3::new(t.at.x as f32, t.y, t.at.y as f32).into()), ("size", t.size.into())])
+                    }));
+                }
+                return Ok(list(out));
+            }
+            "land.show_house" => {
+                let id = u32::try_from(a[0].as_i64()).ok().filter(|i| (*i as usize) < land.houses.len()).ok_or_else(|| format!("{func}: there is no house {}", a[0].as_i64()))?;
+                if a[1].as_bool() { self.hidden.remove(&id) } else { self.hidden.insert(id) };
+                return Ok(Value::Nil);
+            }
+            "land.remove" => {
+                self.felled.insert(a[0].as_i64());
+                self.view.get_mut().forget_trees(Some(a[0].as_i64()));
+                return Ok(Value::Nil);
+            }
+            "land.route" => return Ok(list(land.network.route(&land.relief, point(0)?, point(1)?).unwrap_or_default().into_iter().map(ground))),
+            "folk.set_kinds" => {
+                let mut kinds = vec![];
+                for k in a[0].as_list() {
+                    let f = |name: &str, other: f32| match k.field(name) { Value::Nil => other, v => v.as_f32() };
+                    let colors = k.field("colors").as_list().iter().map(|c| c.clone().coerce(mote_core::value::Ty::Color).map(|c| c.as_vec4())).collect::<Result<_, _>>().map_err(|e| format!("{func}: {e}"))?;
+                    kinds.push(Kind {
+                        team: (f("team", 0.0) as i64).clamp(0, 31) as u8, speed: f("speed", 1.4), look: f("look", 1.0) as i64, looks: k.field("looks").as_list().iter().map(|l| l.as_i64()).collect(), pose: f("pose", 0.0), colors,
+                        ghost: k.field("ghost").as_bool(), wanders: f("wanders", 0.0),
+                        size: match k.field("size").as_list() { [a, b] => (a.as_f32(), b.as_f32()), _ => (1.0, 1.0) },
+                    });
+                }
+                if kinds.len() < self.folk.kinds.len() || kinds.len() > 32 {
+                    return Err(format!("{func}: give at most 32 kinds, and not fewer than before"));
+                }
+                self.folk.kinds = kinds;
+                return Ok(Value::Nil);
+            }
+            "folk.add" => {
+                let kind = kind_of(&a[1], &self.folk)?;
+                return Ok((self.folk.add(point(0)?, kind) as i64).into());
+            }
+            "folk.scatter" => {
+                let kind = kind_of(&a[0], &self.folk)?;
+                self.folk.scatter(&land, kind, a[1].as_i64().clamp(0, 1_000_000) as usize, a[2].as_i64() as u64, a[3].as_f32(), a[4].as_f32());
+                return Ok(Value::Nil);
+            }
+            "folk.count" => return Ok(list(self.folk.counts())),
+            "folk.kind" => {
+                let p = known(&list([a[0].as_i64()]), &self.folk)?[0];
+                return Ok((self.folk.kind[p as usize] as i64).into());
+            }
+            "folk.units" => return Ok(list(known(&a[0], &self.folk)?.into_iter().map(|p| self.folk.unit_of(p)))),
+            "folk.people" => return Ok(list(a[0].as_list().iter().map(|u| self.folk.person_of(u.as_i64()).map_or(-1, |p| p as i64)))),
+            "folk.stop" => {
+                known(&a[0], &self.folk)?.into_iter().for_each(|p| self.folk.quit(p));
+                return Ok(Value::Nil);
+            }
+            "folk.members" => return Ok(self.folk.groups.get(&(a[0].as_i64() as u32)).map_or(list([0i64; 0]), |g| ids(&g.members))),
+            "folk.events" => {
+                return Ok(list(self.folk.events.iter().map(|e| match e {
+                    Event::Woke(p, to) => map([("event", "woke".into()), ("people", ids(p)), ("to", to.map_or(Value::Nil, |q| Vec3::new(q.x as f32, 0.0, q.y as f32).into()))]),
+                    Event::Slept(p) => map([("event", "slept".into()), ("people", ids(p))]),
+                    Event::Arrived(g, p) => map([("event", "arrived".into()), ("group", (*g as i64).into()), ("people", ids(p))]),
+                    Event::Met(g, p) => map([("event", "met".into()), ("group", (*g as i64).into()), ("people", ids(p))]),
+                })));
+            }
+            _ => {}
+        }
+        w.with_module::<Crowd, _>(|_, crowd| -> CallResult {
+            let at = |p: DVec2| Vec3::new(p.x as f32, crowd.grid.height(p).unwrap_or_else(|| land.relief.base(p)), p.y as f32);
+            Ok(match func {
+                "land.load_now" => {
+                    for (_, c) in self.around(point(0)?, a[1].as_f64().clamp(1.0, 1500.0)) {
+                        if !self.loaded.contains(&c) {
+                            self.load_chunk(crowd, c);
+                        }
+                    }
+                    Value::Nil
+                }
+                "folk.positions" => list(known(&a[0], &self.folk)?.into_iter().map(|p| at(self.folk.place(crowd, p)))),
+                "folk.near" => ids(&self.folk.near(crowd, point(0)?, a[1].as_f64(), a[2].as_i64() as u32, a[3].as_i64().max(0) as usize)),
+                "folk.bands" => list(self.folk.groups.iter().map(|(id, g)| {
+                    let p = if g.near.is_some() { self.folk.place(crowd, g.members[0]) } else { g.place() };
+                    map([("id", (*id as i64).into()), ("kind", (g.kind as i64).into()), ("count", (g.members.len() as i64).into()), ("position", at(p).into()), ("to", at(g.way[g.way.len() - 1]).into()), ("near", g.near.is_some().into())])
+                })),
+                "folk.set_kind" => {
+                    let kind = kind_of(&a[1], &self.folk)?;
+                    let p = known(&list([a[0].as_i64()]), &self.folk)?[0];
+                    self.folk.set_kind(crowd, p, kind);
+                    Value::Nil
+                }
+                "folk.place" => {
+                    let p = known(&list([a[0].as_i64()]), &self.folk)?[0];
+                    self.folk.put(crowd, p, point(1)?);
+                    Value::Nil
+                }
+                "folk.wake" => {
+                    let who = known(&a[0], &self.folk)?;
+                    self.folk.rouse(crowd, &who);
+                    list(who.into_iter().map(|p| self.folk.unit_of(p)))
+                }
+                "folk.send" => {
+                    let who = known(&a[0], &self.folk)?;
+                    (self.folk.send(&land, crowd, &who, point(1)?).unwrap_or(0) as i64).into()
+                }
+                "folk.noise" => (self.folk.noise(&land, crowd, point(0)?, a[1].as_f64(), a[2].as_i64() as u32) as i64).into(),
+                _ => return Err(format!("{func} is not implemented")),
+            })
+        }).ok_or_else(|| format!("{func} needs the crowd module"))?
+    }
+}
+
+impl Module for Lands {
+    fn name(&self) -> &'static str {
+        "land"
+    }
+    fn tick(&mut self, w: &mut World, phase: Phase, dt: f64) {
+        let Some(land) = self.land.clone().filter(|_| phase == Phase::Input && !w.paused) else { return };
+        let tick = w.tick;
+        w.with_module::<Crowd, _>(|_, crowd| {
+            self.stream(crowd, tick);
+            self.folk.tick(&land, crowd, dt);
+        });
+    }
+    fn globals(&self) -> &'static [GlobalDef] {
+        GLOBALS
+    }
+    fn global(&mut self, w: &mut World, func: &str, args: Args) -> CallResult {
+        self.call(w, func, args)
+    }
+    fn placed(&self, w: &World, node: NodeId, _alpha: f32, out: &mut Vec<Placed>) {
+        let n = w.node(node);
+        let (Some(land), true) = (&self.land, n.is(CrowdInstance3D::ID)) else { return };
+        let bits = n.i64(CrowdInstance3D::look);
+        let mut heights = self.heights.borrow_mut();
+        if heights.len() > 60_000 {
+            heights.clear();
+        }
+        self.folk.far(SEEN, |p, at, yaw, speed, walked| {
+            let k = &self.folk.kinds[self.folk.kind[p as usize] as usize];
+            let look = self.folk.look(p);
+            if look.bits & bits == 0 {
+                return;
+            }
+            let y = *heights.entry(((at.x / 2.0).floor() as i32, (at.y / 2.0).floor() as i32)).or_insert_with(|| land.height(at));
+            out.push(Placed { position: Vec3::new(at.x as f32, y, at.y as f32), yaw, scale: look.scale, color: look.color, custom: [walked, speed, k.pose, look.seed], id: -1 - p as i64, pose_age: f32::INFINITY });
+        });
+    }
+    fn made(&self, w: &World, node: NodeId, eye: Vec3, out: &mut Vec<Made>) {
+        let n = w.node(node);
+        let Some(land) = self.land.as_ref().filter(|_| n.is(LandMesh3D::ID)) else { return };
+        self.view.borrow_mut().draw(land, &self.felled, &self.hidden, n.str(LandMesh3D::part), n.f32(LandMesh3D::detail), eye, out);
+    }
+    fn save(&self) -> Vec<u8> {
+        if self.path.is_empty() {
+            return vec![];
+        }
+        bincode::serialize(&Saved { recipe: self.path.clone(), seed: self.seed, loaded: self.loaded.clone(), changes: self.changes.clone(), felled: self.felled.clone(), hidden: self.hidden.clone(), folk: self.folk.save() }).expect("plain data")
+    }
+    fn load(&mut self, w: &World, data: &[u8]) -> Result<(), String> {
+        if data.is_empty() {
+            self.reset(w);
+            return Ok(());
+        }
+        let bad = || "damaged landscape snapshot".to_string();
+        let s: Saved = bincode::deserialize(data).map_err(|_| bad())?;
+        self.open(w, &s.recipe, s.seed)?;
+        self.folk = Folk::load(&s.folk).ok_or_else(bad)?;
+        if self.felled != s.felled {
+            self.view.get_mut().forget_trees(None);
+        }
+        (self.loaded, self.changes, self.felled, self.hidden) = (s.loaded, s.changes, s.felled, s.hidden);
+        Ok(())
+    }
+    fn restored(&mut self, w: &mut World) {
+        w.with_module::<Crowd, _>(|_, crowd| {
+            for c in self.loaded.clone() {
+                self.load_chunk(crowd, c);
+            }
+            self.folk.look_around(crowd);
+        });
+    }
+    fn reset(&mut self, _w: &World) {
+        // The land and the ground made so far may be wanted again.
+        *self = Lands { land: self.land.take(), made: std::mem::take(&mut self.made), uses: self.uses, ..Lands::default() };
+    }
+    fn as_any(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}

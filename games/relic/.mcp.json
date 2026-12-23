@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "mote": {
+      "args": [
+        "mcp",
+        "."
+      ],
+      "command": "mote"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+[CharacterBody2D] Player
+  script = "Player"
+  collision_layer = ["player"]
+  collision_mask = ["world"]
+  [CollisionShape2D] Shape
+    size = [36, 56]
+  [DrawShape2D] Body
+    size = [36, 56]
+    corner_radius = 10
+    color = "#ffb648"

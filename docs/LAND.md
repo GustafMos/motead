@@ -1,0 +1,116 @@
+# Landscapes
+
+`mote-land` makes one seamless landscape of tens of kilometres from a recipe and a seed: mountains worn
+by water, rivers to the sea, woods and fields, places joined by roads and a railway, streets and houses.
+It also keeps everyone who lives there, near or far. Lists and signatures: `mote api topic=globals`,
+`Land.*` and `Folk.*`.
+
+```csharp
+Land.Open("land/region.json", seed: 7);
+Folk.SetKinds([new() { ["team"] = 1, ["speed"] = 0.8, ["wanders"] = 0.3, ["colors"] = greys }]);
+Folk.Scatter(kind: 0, count: 24000);                  // at houses, on roads, in the open
+int me = Folk.Add(at, kind: 0);
+Land.LoadNow(at);
+Land.Watch(Folk.Wake([me]));                          // full detail follows these units
+Folk.Send([me], village);                             // along roads and over bridges
+```
+
+Look at a recipe and a seed from above:
+`cargo run --release -p mote-land --example map -- <recipe.json> <seed> out.png [x z metres]`.
+
+## Height maps
+
+A recipe can take its shape from another program's height map: `"heights": {"file": "alps.png", "low": -20,
+"high": 1400}` beside `size`. The PNG (16-bit grey; 8 bits give steps) lies beside the recipe and covers the whole
+land, its first row at the -z edge; black is `low` metres, white is `high`, and below 0 is the sea. Rivers, roads,
+towns and plants are then made on it as always, and the bands say what grows where. The other way:
+`cargo run --release -p mote-land --example heights -- <recipe.json> <seed> out.png [cells] [x z metres]` writes such a
+picture, and `out.json` with its metres. The picture has the small bumps in it already and the land adds its own again, so
+a land that goes out and comes back is a little rougher; the towns can land in other places.
+
+## What is saved
+
+The recipe's path, the seed, which chunks are loaded, changed cells, felled trees and people. The land
+follows from the first two, so changing the recipe changes the land under a saved game. Its middle is the
+middle of the world; -z is the first band of the recipe. Going 15 km out stays exact enough, see
+"Large worlds" in ENGINE.md; the crowd counts in 64 bits.
+
+## Ground around people
+
+Chunks of 128 m are loaded within `reach` of the watched units and given up 128 m farther out, one per
+tick at most. The camera decides nothing, so a replay is the same whoever looks. The crowd walks on the
+heights and kinds of ground that are drawn (`Crowd.Height`); cells changed with `Crowd.SetCell` stay
+changed when their chunk is gone. Houses are solid boxes: a game that opens one asks `Land.Houses`,
+hides it with `Land.ShowHouse(id, false)`, draws its own and replaces the cells. Rocks wider than 1.6 m
+are walked around like trees; all other plants and stones are only drawn.
+
+## People
+
+Everyone has one record for ever; nobody is made or removed by coming near. A person is in one state:
+
+| State | Moves | Costs |
+|---|---|---|
+| at rest | not | 13 bytes in a saved game |
+| in a group on the way | the group walks its route as a column | one step per group and tick |
+| in full detail | as a unit of the crowd | see CROWD.md |
+
+- `reach` minus 90 m is where people wake, `reach` minus 20 m where they rest again. A group changes as
+  one, where it stands. In the test that does this 1,000 times nobody moves more than 6 cm in a tick.
+- Those in the other two states are drawn by the same `CrowdInstance3D` nodes, up to 1 km around the
+  watched units, so nobody appears from nothing.
+- `Folk.Scatter(..., inside: true)` puts people into houses. A kind's `looks` gives everybody one of a list
+  of extra look bits, for clothes.
+- `Folk.Noise` brings those far away in groups. Groups of a kind that meet become one, up to 300 people.
+  Groups that meet another team far from everybody are reported by `Folk.Events` ("met"); what happens
+  then is the game's decision.
+- Units in full detail belong to scripts. Call `Folk.Stop` before giving the units of a group orders.
+
+## Drawing
+
+`LandMesh3D` nodes draw `ground`, `water`, `houses` (with bridges and rails), `trees` (with bushes),
+`plants` and `rocks`, each with its own material. Plants are drawn up to 290 m away and shrink one by one
+before that; give that node `cast_shadow = false`. Squares get larger with the distance; one is made per picture and the coarser one stays until
+then. `detail` sets how far fine ones reach: 2 on a computer, 1 for phones. The shader gets measures:
+
+| Part | `uv` | `color` | `custom.x` |
+|---|---|---|---|
+| ground | metres to the edge of the road; kind of road 0 track, 1 road, 2 rails, or below 0 how wet | stony up to 0.5, paved up to 1; woods; crop (sixths); edge of the field at 0.5, a sixteenth per metre | metres between points |
+| ground with more than 4 m between points | share of road; minus the share of water | the same | |
+| water | depth; metres from the bank | | metres between points |
+| houses | metres along the wall from its middle, metres above the floor | color; kind: 0 wall, 0.2 wall with the door, 0.4 roof, 0.6 flat, 0.8 stone, 1 metal and wood | |
+| trees | across and along a bunch of leaves | color; kind: 0 stem, 0.25 needles, 0.5 leaves, far away 0.75 pointed, 1 round | |
+
+Where the middle of a road runs through a square of ground, `uv.x` is metres from that middle plus a hundred
+for each tenth of a metre of half its width: `to_road` in `ground.wgsl` reads both. Otherwise narrow tracks zigzag.
+
+`Land.Sketch(corner, metres, cells)` gives rows of letters for a map: roads, water, woods, fields, paving.
+
+## Rules of a game in it
+
+Found useful in a whole game: rules count on flat ground and
+heights are added only where something is drawn; the game's lists hold what is near its people, and `Folk.Events()`
+says who came ("woke", with `to` when they were on the way somewhere) and went ("slept"); houses are asked for by
+square with `Land.Houses`, and cells written over a house are kept by the engine. `Folk.Place` moves somebody at
+once, the kind's `size` makes people differ in height, and a house's `color` is that of its walls. Every second it
+counts all people, so nobody is ever lost unnoticed.
+
+Each wants a shader of the game's own. What grows where follows from the ground: tall
+grass, flowers and hedges at the edges of fields, reeds and willows (`"wet": true` in the recipe) at water,
+ferns in woods, gravel and boulders where it is stony. The same plants, rocks and trees as single files:
+`cargo run --release -p mote-land --example plants -- <recipe.json> <folder>`.
+
+## Measured
+
+Four cores without a graphics card, 30 km, 30,000 people, somebody who moves 7 m/s through a city and out:
+0.07 ms in the middle tick, 99 % under 3 ms, the slowest 4 ms, at most 2,900 units at once
+(`--example people`). Snapshot 420 to 810 KB in under 1 ms; going back takes about 60 ms. Making the land
+takes 0.7 s, the first picture 3 s, a later one 3 ms, with single ones up to 30 ms while new country comes
+into view. The speed of a graphics card and of a phone has not been measured: with `detail` 2 a picture
+has 1 to 3.5 million triangles.
+
+## Not there yet
+
+- Models for houses and trees near the camera. They are made from the recipe's sizes and colors.
+- Rooms, trains, boats, weather. Rails end in tunnels at the first and last station.
+- With `msaa`, Mesa's software renderer leaves single dots between triangles on slopes; without it the same
+  ground is closed. Not yet looked at on a graphics card.

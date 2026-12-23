@@ -1,0 +1,19 @@
+#score {
+  position: absolute;
+  left: 24px;
+  top: 20px;
+  font-size: 32px;
+  font-weight: 700;
+  color: #ffe066;
+}
+#won {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, 0);
+  padding: 16px 28px;
+  font-size: 28px;
+  color: #ffffff;
+  background: #10142699;
+  border-radius: 12px;
+}

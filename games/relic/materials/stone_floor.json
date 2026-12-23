@@ -1,0 +1,1 @@
+{"albedo": "#c4b493", "shader": "shaders/stone.wgsl", "params": {"course": 0.8, "moss": 0.5}}

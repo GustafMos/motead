@@ -1,0 +1,16 @@
+[package]
+name = "mote-text"
+description = "Fonts, shaping, wrapping and the glyph atlas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mote-core = { path = "../mote-core" }
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
+swash = "0.2"
+unicode-script = "0.5"
+
+[dev-dependencies]
+png = "0.18"

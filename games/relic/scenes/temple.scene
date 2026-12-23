@@ -1,0 +1,358 @@
+[StaticBody3D] Temple
+  script = "Temple"
+  groups = ["interact"]
+  collision_layer = ["world"]
+  [CollisionShape3D] Step0Shape
+    position = [0, 0.17, 0.0]
+    size = [16.0, 0.35, 15.0]
+  [MeshInstance3D] Step0
+    position = [0, 0.17, 0.0]
+    size = [16.0, 0.35, 15.0]
+    material = "materials/stone.json"
+  [CollisionShape3D] Step1Shape
+    position = [0, 0.52, -0.1]
+    size = [14.8, 0.35, 13.8]
+  [MeshInstance3D] Step1
+    position = [0, 0.52, -0.1]
+    size = [14.8, 0.35, 13.8]
+    material = "materials/stone.json"
+  [CollisionShape3D] Step2Shape
+    position = [0, 0.87, -0.2]
+    size = [13.6, 0.35, 12.6]
+  [MeshInstance3D] Step2
+    position = [0, 0.87, -0.2]
+    size = [13.6, 0.35, 12.6]
+    material = "materials/stone.json"
+  [CollisionShape3D] WallLShape
+    position = [-5, 3.55, -1]
+    size = [0.9, 5, 9]
+  [MeshInstance3D] WallL
+    position = [-5, 3.55, -1]
+    size = [0.9, 5, 9]
+    material = "materials/stone.json"
+  [CollisionShape3D] WallRShape
+    position = [5, 3.55, -1]
+    size = [0.9, 5, 9]
+  [MeshInstance3D] WallR
+    position = [5, 3.55, -1]
+    size = [0.9, 5, 9]
+    material = "materials/stone.json"
+  [CollisionShape3D] WallBShape
+    position = [0, 3.55, -5.5]
+    size = [10.9, 5, 0.9]
+  [MeshInstance3D] WallB
+    position = [0, 3.55, -5.5]
+    size = [10.9, 5, 0.9]
+    material = "materials/stone.json"
+  [CollisionShape3D] FrontLShape
+    position = [-3.6, 3.55, 3]
+    size = [3.6, 5, 0.9]
+  [MeshInstance3D] FrontL
+    position = [-3.6, 3.55, 3]
+    size = [3.6, 5, 0.9]
+    material = "materials/stone.json"
+  [CollisionShape3D] FrontRShape
+    position = [3.6, 3.55, 3]
+    size = [3.6, 5, 0.9]
+  [MeshInstance3D] FrontR
+    position = [3.6, 3.55, 3]
+    size = [3.6, 5, 0.9]
+    material = "materials/stone.json"
+  [CollisionShape3D] OverShape
+    position = [0, 5.25, 3]
+    size = [3.6, 1.6, 0.9]
+  [MeshInstance3D] Over
+    position = [0, 5.25, 3]
+    size = [3.6, 1.6, 0.9]
+    material = "materials/stone.json"
+  [CollisionShape3D] RoofShape
+    position = [0, 6.35, -0.2]
+    size = [12.6, 0.6, 12.6]
+  [MeshInstance3D] Roof
+    position = [0, 6.35, -0.2]
+    size = [12.6, 0.6, 12.6]
+    material = "materials/stone.json"
+  [MeshInstance3D] Tier
+    position = [0, 7.05, -1]
+    size = [9.4, 0.9, 8.6]
+    material = "materials/stone.json"
+  [MeshInstance3D] Tier2
+    position = [0, 7.95, -1]
+    size = [6, 0.9, 5.4]
+    material = "materials/stone.json"
+  [MeshInstance3D] Spire
+    mesh = "cone"
+    position = [0, 9.450000000000001, -1]
+    size = [2.2, 2.2, 2.2]
+    segments = 4
+    material = "materials/bronze.json"
+  [StaticBody3D] Column0
+    position = [-5.4, 1.05, 5.2]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      shape = "cylinder"
+      radius = 0.44000000000000006
+      height = 5.05
+      position = [0, 2.525, 0]
+    [MeshInstance3D] Foot
+      position = [0, 0.15, 0]
+      size = [1.1199999999999999, 0.3, 1.1199999999999999]
+      material = "materials/stone.json"
+    [MeshInstance3D] Shaft
+      mesh = "cylinder"
+      position = [0, 2.525, 0]
+      size = [0.8, 4.55, 0.8]
+      segments = 10
+      material = "materials/stone.json"
+    [MeshInstance3D] Cap
+      position = [0, 4.8999999999999995, 0]
+      size = [1.1199999999999999, 0.3, 1.1199999999999999]
+      material = "materials/stone.json"
+  [StaticBody3D] Column1
+    position = [-2.6, 1.05, 5.2]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      shape = "cylinder"
+      radius = 0.44000000000000006
+      height = 5.05
+      position = [0, 2.525, 0]
+    [MeshInstance3D] Foot
+      position = [0, 0.15, 0]
+      size = [1.1199999999999999, 0.3, 1.1199999999999999]
+      material = "materials/stone.json"
+    [MeshInstance3D] Shaft
+      mesh = "cylinder"
+      position = [0, 2.525, 0]
+      size = [0.8, 4.55, 0.8]
+      segments = 10
+      material = "materials/stone.json"
+    [MeshInstance3D] Cap
+      position = [0, 4.8999999999999995, 0]
+      size = [1.1199999999999999, 0.3, 1.1199999999999999]
+      material = "materials/stone.json"
+  [StaticBody3D] Column2
+    position = [2.6, 1.05, 5.2]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      shape = "cylinder"
+      radius = 0.44000000000000006
+      height = 5.05
+      position = [0, 2.525, 0]
+    [MeshInstance3D] Foot
+      position = [0, 0.15, 0]
+      size = [1.1199999999999999, 0.3, 1.1199999999999999]
+      material = "materials/stone.json"
+    [MeshInstance3D] Shaft
+      mesh = "cylinder"
+      position = [0, 2.525, 0]
+      size = [0.8, 4.55, 0.8]
+      segments = 10
+      material = "materials/stone.json"
+    [MeshInstance3D] Cap
+      position = [0, 4.8999999999999995, 0]
+      size = [1.1199999999999999, 0.3, 1.1199999999999999]
+      material = "materials/stone.json"
+  [StaticBody3D] Column3
+    position = [5.4, 1.05, 5.2]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      shape = "cylinder"
+      radius = 0.44000000000000006
+      height = 5.05
+      position = [0, 2.525, 0]
+    [MeshInstance3D] Foot
+      position = [0, 0.15, 0]
+      size = [1.1199999999999999, 0.3, 1.1199999999999999]
+      material = "materials/stone.json"
+    [MeshInstance3D] Shaft
+      mesh = "cylinder"
+      position = [0, 2.525, 0]
+      size = [0.8, 4.55, 0.8]
+      segments = 10
+      material = "materials/stone.json"
+    [MeshInstance3D] Cap
+      position = [0, 4.8999999999999995, 0]
+      size = [1.1199999999999999, 0.3, 1.1199999999999999]
+      material = "materials/stone.json"
+  [AnimatableBody3D] DoorL
+    position = [-0.9, 2.75, 3]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [1.8, 3.4, 0.5]
+    [MeshInstance3D] Leaf
+      size = [1.78, 3.4, 0.5]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Trim
+      position = [0, 1.2, 0]
+      size = [1.5, 0.12, 0.56]
+      material = "materials/bronze.json"
+    [MeshInstance3D] Trim2
+      position = [0, -1.2, 0]
+      size = [1.5, 0.12, 0.56]
+      material = "materials/bronze.json"
+  [AnimatableBody3D] DoorR
+    position = [0.9, 2.75, 3]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [1.8, 3.4, 0.5]
+    [MeshInstance3D] Leaf
+      size = [1.78, 3.4, 0.5]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Trim
+      position = [0, 1.2, 0]
+      size = [1.5, 0.12, 0.56]
+      material = "materials/bronze.json"
+    [MeshInstance3D] Trim2
+      position = [0, -1.2, 0]
+      size = [1.5, 0.12, 0.56]
+      material = "materials/bronze.json"
+  [MeshInstance3D] SocketTide
+    mesh = "sphere"
+    position = [-1.15, 5.25, 3.46]
+    size = [0.86, 0.86, 0.16]
+    segments = 20
+    material = "materials/bronze.json"
+  [MeshInstance3D] GemTide
+    mesh = "sphere"
+    position = [-1.15, 5.25, 3.54]
+    size = [0.5, 0.5, 0.2]
+    segments = 6
+    material = "materials/dormant.json"
+  [MeshInstance3D] SocketSun
+    mesh = "sphere"
+    position = [0.0, 5.25, 3.46]
+    size = [0.86, 0.86, 0.16]
+    segments = 20
+    material = "materials/bronze.json"
+  [MeshInstance3D] GemSun
+    mesh = "sphere"
+    position = [0.0, 5.25, 3.54]
+    size = [0.5, 0.5, 0.2]
+    segments = 6
+    material = "materials/dormant.json"
+  [MeshInstance3D] SocketThunder
+    mesh = "sphere"
+    position = [1.15, 5.25, 3.46]
+    size = [0.86, 0.86, 0.16]
+    segments = 20
+    material = "materials/bronze.json"
+  [MeshInstance3D] GemThunder
+    mesh = "sphere"
+    position = [1.15, 5.25, 3.54]
+    size = [0.5, 0.5, 0.2]
+    segments = 6
+    material = "materials/dormant.json"
+  [Area3D] Inside
+    position = [0, 2.05, -2.4]
+    collision_layer = ["items"]
+    collision_mask = ["player"]
+    on body_entered -> ...OnInside
+    [CollisionShape3D] Shape
+      size = [6, 2, 3]
+  [MeshInstance3D] Altar
+    position = [0, 1.55, -3.4]
+    size = [1.6, 1, 1.2]
+    material = "materials/stone.json"
+  [MeshInstance3D] Heart
+    mesh = "sphere"
+    position = [0, 2.95, -3.4]
+    size = [0.8, 1.1, 0.8]
+    segments = 5
+    material = {"albedo": "#e8ffff", "emission": "#bff8ff", "emission_energy": 2.5}
+  [OmniLight3D] HeartLight
+    position = [0, 3.25, -2.4]
+    light_color = "#aef4ff"
+    light_energy = 4
+    omni_range = 9
+  [MeshInstance3D] Pillar
+    mesh = "cylinder"
+    position = [0, 39.05, -1]
+    size = [2.4, 60, 2.4]
+    segments = 24
+    material = {"albedo": "#000000", "emission": "#bff8ff", "emission_energy": 1.4, "transparency": "add", "shader": "shaders/beam.wgsl"}
+    visible = false
+    cast_shadow = false
+  [Particles3D] DoorDust
+    emitting = false
+    one_shot = true
+    position = [0, 1.35, 3.4]
+    amount = 50
+    lifetime = 1.6
+    emission_shape = "box"
+    emission_extents = [1.8, 0.2, 0.3]
+    spread = 60
+    initial_velocity = [0.5, 2]
+    particle_size = [0.3, 0.9]
+    scale_end = 2
+    colors = ["#d8c8a6aa", "#d8c8a600"]
+    texture = "art/puff.png"
+    gravity = [0, 0.4, 0]
+    cast_shadow = false
+  [Node3D] TorchL
+    position = [-3.9, 1.05, 5.4]
+    script = "Torch"
+    [MeshInstance3D] Post
+      mesh = "cylinder"
+      position = [0, 0.75, 0]
+      size = [0.14, 1.5, 0.14]
+      segments = 7
+      material = "materials/wood.json"
+    [MeshInstance3D] Bowl
+      mesh = "sphere"
+      position = [0, 1.55, 0]
+      size = [0.44, 0.26, 0.44]
+      segments = 8
+      material = "materials/bronze.json"
+    [OmniLight3D] Light
+      position = [0, 2.0, 0]
+      light_color = "#ff9a48"
+      light_energy = 2
+      omni_range = 9
+    [Particles3D] Flame
+      position = [0, 1.66, 0]
+      amount = 16
+      lifetime = 0.6
+      spread = 12
+      initial_velocity = [0.6, 1.2]
+      gravity = [0, 1, 0]
+      emission_shape = "sphere"
+      emission_extents = [0.1, 0.05, 0.1]
+      particle_size = [0.16, 0.32]
+      scale_end = 0.1
+      colors = ["#ffe9a0", "#ff9a48cc", "#e0401800"]
+      additive = true
+      texture = "art/spark.png"
+  [Node3D] TorchR
+    position = [3.9, 1.05, 5.4]
+    script = "Torch"
+    [MeshInstance3D] Post
+      mesh = "cylinder"
+      position = [0, 0.75, 0]
+      size = [0.14, 1.5, 0.14]
+      segments = 7
+      material = "materials/wood.json"
+    [MeshInstance3D] Bowl
+      mesh = "sphere"
+      position = [0, 1.55, 0]
+      size = [0.44, 0.26, 0.44]
+      segments = 8
+      material = "materials/bronze.json"
+    [OmniLight3D] Light
+      position = [0, 2.0, 0]
+      light_color = "#ff9a48"
+      light_energy = 2
+      omni_range = 9
+    [Particles3D] Flame
+      position = [0, 1.66, 0]
+      amount = 16
+      lifetime = 0.6
+      spread = 12
+      initial_velocity = [0.6, 1.2]
+      gravity = [0, 1, 0]
+      emission_shape = "sphere"
+      emission_extents = [0.1, 0.05, 0.1]
+      particle_size = [0.16, 0.32]
+      scale_end = 0.1
+      colors = ["#ffe9a0", "#ff9a48cc", "#e0401800"]
+      additive = true
+      texture = "art/spark.png"

@@ -1,0 +1,46 @@
+test "pause stops the world, options stay, keys can be changed"
+until Game.State == "Title" max 30
+play click #play; wait 30
+play pause 2; wait 10
+expect paused && ui("#resume").visible
+track t = Guardians/Hill.position.x
+play wait 30
+expect t.changes == 0
+play click #options; wait 5; click #bind_jump; wait 3; key:J 2; wait 5
+expect ui("#bind_jump b").text == "J"
+play click #back; wait 5; click #resume; wait 20
+expect !paused && Player.is_on_floor()
+play key:J 8
+expect Player.velocity.y > 2
+play wait 60; pause 2; wait 5; click #options; wait 3; click #reset_keys; wait 3
+expect ui("#bind_jump b").text == "Space"
+
+test "the menu works with a gamepad alone"
+until Game.State == "Title" max 30
+expect Game/Menu.focused == "play"
+play stick left 0,1 4; wait 8; stick left 0,1 4; wait 8; pad:south 2; wait 10
+expect ui("#music").visible && Game/Menu.focused == "music"
+play stick left 1,0 4; wait 6
+expect Game/Menu.data.music >= 75
+play pad:start 2; wait 6; pad:south 2; wait 60
+expect Game.State == "Play"
+play stick left 0,-1 30; pad:south 6
+expect Player.velocity.y > 1
+
+test "a found relic is saved and the title continues from there"
+until Game.State == "Title" max 30
+play click #play; wait 20
+set Weights/Gate.position = [0, 4.3, -5.3]
+set Player.position = [-46, 5.2, 8]
+play forward until Game.Relics.length == 1
+play wait 160
+set Player.position = [0, 5.2, 24]
+play wait 5; pause 2; wait 5; click #leave; wait 10
+expect Game.State == "Title" && ui("#continue").visible && Game.Relics.length == 0
+allow "the mesh has no triangles"
+play click #continue; wait 20
+expect Game.State == "Play" && Game.Relics.length == 1 && distance(Player, [-46, 5, 6]) < 4
+play wait 60
+set Player.position = [-30, 6, 22]
+play wait 60
+expect Player.is_on_floor() && Player.position.y > 3.4

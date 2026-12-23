@@ -1,0 +1,106 @@
+# Live playtests
+
+Start with `mote play` in the project and press F1 when you want to talk to Claude. You play in the window, say what you think, and Claude changes
+the game while it runs. Everything is noted in `playtests/<date>/`.
+
+- Until you press F1 the game has all keys, nothing is shown and nothing is written. Claude starts, and uses tokens,
+  only when you send the first message. A chat that you close without saying, marking or changing anything leaves no notes.
+- `mote play` has the chat when the `claude` program is installed and the game does not use F1 itself. `mote play --no-chat`
+  leaves it out.
+- `mote play --playtest` is for a session that you planned: all keys below work from the start, notes begin at once, and Claude
+  gets ready when you open the chat. Without the `claude` program it still takes notes.
+
+## For the player
+
+| Key | |
+|---|---|
+| F1, or ` , or Select+North on a gamepad | Open or close the chat. The game stands still while it is open. |
+| F2 | Mark this moment: picture and exact state. F2 again within 4 seconds adds a line of text. |
+| F3 | Inspect: click something to see what it is. It goes along with your next message. Click again for the object around it. |
+| F4 | Back 5 seconds; hold it to go further. |
+| F5 | Again from the last mark, or from the start of the scene. All changes stay in force. |
+| Esc | Close whatever is open. |
+
+- To speak, open the chat and dictate: Win+H on Windows, the microphone key or Control twice on
+  a Mac. Dictated text arrives like typed text.
+- Sending lets the game go on; tick "Stay paused after sending" to read the answer first. Answers
+  appear at the top right.
+- Every change is told in a few words, such as "Jump power 420 → 520". In the chat, **Undo** takes
+  it back, **Keep** accepts it and saves values that were only set live, and **Try from the mark** puts
+  you back at the marked problem with the change in force.
+- Claude sees with each message: the picture, where you are, what you point at, the input of the
+  last ten seconds, recent events, errors and changes.
+- Claude is the `claude` program on this computer with its own login. It may read and change files of
+  this project and use the running game; it has no shell and no web. If it is missing or not signed in, the
+  chat says what to do, and the message waits. Closing the window ends it, after up to 20 seconds in
+  which it writes the summary.
+
+## What is written
+
+| File | |
+|---|---|
+| `notes.md` | Summary, open points, bugs, wishes, how it felt, decisions, changes with diffs, marks with pictures, numbers, errors, timeline. Current within a second. |
+| `replay.json` | Input, edits and file changes. `mote replay load playtests/<date>/replay.json` opens the session at any tick, with the files as they were then; `verify` checks that it still runs the same. |
+| `takes/` | What was played before going back in time. |
+| `session.jsonl`, `shots/` | Every entry with its tick; pictures. |
+
+Noticed without being told: lost lives and restarts, time per scene, three or more failures at one
+place, twenty seconds without input, hammering on a button, stutter and errors. A lost life is a signal
+of the player such as `died`, a signal such as `game_over`, a restart of the scene, a removed player node, or a
+jump back to the start. The player is the node in group `player`, else the one called Player or Hero, else the
+only character body.
+
+## For Claude
+
+The window starts a `claude` of its own
+(`crates/mote-agent/src/playtest/prompt.md` is its role). Any other agent can take its place:
+
+1. `playtest` op=wait returns the next message with its `<moment>` and picture, or says after `timeout`
+   seconds that there is none. Whoever waits gets the messages instead of the window's own `claude`.
+2. Change files, or `edit` the running game with `save`. Small and quick first.
+3. `playtest` op=say with one or two sentences, then op=wait again. `working: true` keeps the
+   indicator on.
+
+Errors within three seconds after a change come back by themselves as a message from `<game>`. op=undo
+takes a set of changes back, op=retry returns the player to a mark, op=note keeps bugs, wishes,
+feelings, decisions and open points (`done` with the id settles one), op=status shows it all, and op=report
+reads earlier sessions. The marks are also named `mark-1` and so on for `time`.
+
+The overlay is a small world of its own, so the game's state, snapshots and replays never contain it.
+Held keys are released when the chat opens and restored when it closes.
+
+## In a page on claude.ai
+
+`mote export web --talk` adds a Talk button to the page of a game (`crates/mote-player/web/talk.js`). Only the owner of
+the page sees it; for all other visitors, and on other hosts, nothing is shown, asked or written.
+
+- The button or F1 opens the chat and the game stands still. F2 or **Speak** takes dictation in Chrome, Edge and
+  the desktop app; two seconds of silence send it. Firefox, Safari and phones give pages no words, so there the
+  button says how the system dictates into the field.
+- Claude (Opus) is asked on the owner's own account and sees the picture, the state and the speed of the game. It reads values,
+  changes properties and script fields at once, calls methods and keeps notes. It has no files: a change lasts
+  until the page is loaded again, and code is for the developers. **Undo** takes a change back.
+- `talk.md` in the project tells Claude what the game is and which fields matter. Lines `show: <expression>` name values
+  that go along with every message. The text is part of the page, so everybody can read it.
+- Every test is a document `playtests/<date>` in the page's database: `lines` (what was said, with the moment), `notes`,
+  `changes`, `errors`, `hitches`, `device`, `engine`, and `frames`, every ten seconds: pictures a second, time between two
+  pictures and time inside the engine (median and 95%), detail level, size.
+- **Hand over notes** puts a comment on the page that wakes the Claude session which watches it. Developers answer with
+  a document `{text, at}` (`at` in milliseconds) in the collection `answers`; it appears in the game.
+
+The page must declare, before it is published with the talk:
+
+```json
+{"sample": {"images": true}, "user": {}, "dictation": {}, "tts": {}, "comments": {}, "db": {"rules": [{"path": "", "read": "owner", "write": "owner"}]}}
+```
+
+Such a release has the agent tools inside, which any visitor could reach with the browser's
+developer tools. Leave `--talk` out where that matters, as in a game with rankings.
+
+## Limits
+
+- This chat is for the window. In browsers it has no pictures, no `claude` of its own, and its notes stay in
+  memory; a page on claude.ai has the talk below instead.
+- Undo cannot reverse called methods, emitted signals, freed or moved nodes, or files that are not text; the answer
+  says what stays. A change that a later one builds on has to wait for that one to be undone.
+- F2 reads the picture back from the graphics card, which can cost one frame.

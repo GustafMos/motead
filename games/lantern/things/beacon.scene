@@ -1,0 +1,47 @@
+[Area2D] Beacon
+  script = "Beacon"
+  groups = ["beacon"]
+  collision_layer = ["things"]
+  collision_mask = ["player"]
+  on body_entered -> .OnBodyEntered
+  [CollisionShape2D] Shape
+    position = [0, -40]
+    size = [70, 80]
+  [Sprite2D] Tower
+    texture = "art/beacon.png"
+    position = [0, -192]
+  [Sprite2D] Halo
+    position = [0, -275]
+    texture = "art/glow.png"
+    modulate = "#ffb45c00"
+    scale = [1, 1]
+    blend_mode = "add"
+    unshaded = true
+    z_index = 70
+  [Sprite2D] Fire
+    position = [0, -285]
+    texture = "art/ember.png"
+    scale = [0, 0]
+    unshaded = true
+  [PointLight2D] Light
+    shadow_enabled = true
+    shadow_filter_smooth = 16
+    groups = ["glow"]
+    falloff = 1.5
+    position = [0, -275]
+    color = "#ffb060"
+    energy = 1.25
+    radius = 1
+    enabled = false
+  [Particles2D] Sparks
+    position = [0, -285]
+    emitting = false
+    amount = 60
+    lifetime = 1.8
+    spread = 70
+    initial_velocity = [40, 160]
+    gravity = [0, -30]
+    particle_size = [2, 6]
+    colors = ["#fff6da", "#ffb454", "#ff602000"]
+    unshaded = true
+    z_index = 71

@@ -1,0 +1,37 @@
+name = "Relic"
+version = "0.1.0"
+id = "com.example.relic"
+description = "A small island, three old machines, three relics and a temple that has been shut for a long time."
+main_scene = "main.scene"
+
+[window]
+width = 1280
+height = 720
+icon = "art/icon.png"
+
+[physics]
+layers = ["world", "player", "stones", "guardians", "items"]
+
+[audio]
+master_volume_db = -2
+[audio.buses.Music]
+volume_db = -9
+[audio.buses.Ambient]
+volume_db = -8
+[audio.buses.SFX]
+reverb = 0.12
+
+[input]
+left = ["key:A", "key:ArrowLeft", "axis:left_x-"]
+right = ["key:D", "key:ArrowRight", "axis:left_x+"]
+forward = ["key:W", "key:ArrowUp", "axis:left_y-"]
+back = ["key:S", "key:ArrowDown", "axis:left_y+"]
+look_left = ["axis:right_x-"]
+look_right = ["axis:right_x+"]
+look_up = ["axis:right_y-"]
+look_down = ["axis:right_y+"]
+jump = ["key:Space", "pad:south"]
+interact = ["key:E", "pad:west"]
+sprint = ["key:ShiftLeft", "pad:r1"]
+throw = ["key:Q", "pad:north"]
+pause = ["key:Escape", "key:P", "pad:start"]

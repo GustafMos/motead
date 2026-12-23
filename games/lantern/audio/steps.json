@@ -1,0 +1,36 @@
+{
+ "tempo": 84,
+ "steps": 2,
+ "volume": 0.5,
+ "instruments": {
+  "pluck": {
+   "preset": "pluck",
+   "volume": 0.26,
+   "pan": -0.3,
+   "echo": [
+    0.18,
+    0.3
+   ]
+  },
+  "kick": {
+   "preset": "kick",
+   "freq": 90,
+   "volume": 0.35
+  },
+  "tick": {
+   "preset": "hihat",
+   "volume": 0.09,
+   "pan": 0.3
+  }
+ },
+ "patterns": {
+  "a": {
+   "kick": "x . . . x . . .",
+   "tick": ". . x . . . x x?",
+   "pluck": "D3 A3 D4 A3 F3 A3 D4 A3 | A#2 F3 A#3 F3 D3 F3 A#3 F3 | F3 C4 F4 C4 A3 C4 F4 C4 | C3 G3 C4 G3 E3 G3 C4 G3 | D3 A3 D4 A3 F3 A3 D4 A3 | G2 D3 G3 D3 A#2 D3 G3 D3 | A#2 F3 A#3 F3 D3 F3 A#3 F3 | A2 E3 A3 E3 C#3 E3 A3 E3"
+  }
+ },
+ "order": [
+  "a"
+ ]
+}

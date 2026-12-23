@@ -1,0 +1,11 @@
+<div class="root {{theme}} {{inert}}">
+  <div id="win" class="win {{state}} {{folded ? 'folded' : ''}}" style="left:{{x}}px; top:{{y}}px; width:{{w}}px; height:{{h}}px">
+    <div class="bar">
+      <img class="wicon" src="art/icons/{{icon}}.svg">
+      <div class="wtitle">{{heading}}</div>
+      <button id="fold" class="chrome {{folded ? 'turned' : ''}}"><img src="art/icons/fold.svg"></button>
+      <button id="close" class="chrome" data-if="!fixed"><img src="art/icons/close.svg"></button>
+    </div>
+    <div class="body" style="height:{{bh}}px"><slot></slot></div>
+  </div>
+</div>

@@ -1,0 +1,72 @@
+@font-face { font-family: Caladea; src: url("fonts/Caladea-Regular.ttf") }
+@font-face { font-family: Caladea; src: url("fonts/Caladea-Bold.ttf") }
+@font-face { font-family: Caladea; src: url("fonts/Caladea-Italic.ttf") }
+
+:root {
+  --night: #0f201c; --moss: #234238; --stem: #6f9f68; --paper: #f1e7cd; --ink: #2b2a22; --clay: #b9633f; --seed: #e6b04a;
+  font: 18px Caladea; color: var(--paper);
+  background: radial-gradient(circle 900px at 24% 40%, #24473c, #142b25 55%, var(--night));
+}
+#back, #tree, #shelf { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; pointer-events: none; }
+#back { fill: none; stroke: #ffffff0d; stroke-width: 1.5; }
+
+/* The tree */
+.stem { fill: none; stroke: #35574b; stroke-linecap: round; stroke-dasharray: 2 9; }
+.stem.near { stroke: #7c9a78; }
+.grown { fill: none; stroke: var(--stem); stroke-linecap: round; stroke-dasharray: 400; stroke-dashoffset: 400; transition: stroke-dashoffset 0.9s ease-out; }
+.grown.known { stroke-dashoffset: 0; }
+.leaf { fill: var(--stem); opacity: 0; transition: opacity 0.4s 0.6s; }
+.leaf.known { opacity: 1; }
+.knot { position: absolute; padding: 0; border: 3px solid var(--c); border-radius: 50%; background: var(--night); color: var(--paper); font-size: 20px; font-weight: 700; transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1.6), background 0.3s; }
+.knot:hover, .knot:focus { transform: scale(1.14); outline: 2px solid var(--paper); outline-offset: 4px; }
+.knot.far { border: 2px dashed #55756a; color: #8fa89c; background: #17302a; }
+.knot.near { border-style: dashed; }
+.knot.known { background: var(--c); box-shadow: 0 0 28px color-mix(in srgb, var(--c) 45%, transparent), inset 0 -6px 10px #00000030; }
+.knot .icon { width: 60%; height: 60%; vertical-align: baseline; }
+.name { position: absolute; font-size: 16px; font-style: italic; color: #a9bfae; white-space: nowrap; }
+.name.known, .name.open { color: var(--paper); }
+
+/* The shelf */
+.pot { position: absolute; width: 124px; height: 224px; background: none; border: none; padding: 0; outline: none; }
+.pot .plant { position: absolute; left: 0; top: 0; width: 124px; height: 165px; }
+.clay { position: absolute; left: 14px; bottom: 0; width: 96px; height: 72px; clip-path: polygon(0 0, 100% 0, 100% 24%, 93% 24%, 80% 100%, 20% 100%, 7% 24%, 0 24%); background: linear-gradient(100deg, #d98255, var(--clay) 45%, #7e3f28); transition: filter 0.2s; }
+.pot:hover .clay, .pot:focus .clay { filter: brightness(1.2); }
+.pot:focus::after { content: ""; position: absolute; left: 22px; right: 22px; bottom: -12px; height: 3px; border-radius: 2px; background: var(--paper); }
+.pot:drop-ready .clay { animation: call 0.7s infinite alternate ease-in-out; }
+.pot:drop-over .clay { animation: none; filter: brightness(1.45); }
+#wall, .asked { z-index: 6; }
+.ripe .plant { filter: drop-shadow(0 0 10px #ffe9a080); }
+@keyframes call { to { filter: brightness(1.35); } }
+
+/* The hand */
+.card { position: absolute; left: 580px; top: 540px; width: 128px; height: 186px; padding: 10px; text-align: center; color: var(--ink); background: var(--paper); border: none; border-radius: 10px;
+  transform-origin: 50% 100%; transform: translate(calc(var(--at) * 104px), calc(var(--drop) * 1px)) rotate(calc(var(--at) * 7deg)); transition: transform 0.2s ease-out; box-shadow: 0 6px 18px #00000070, inset 0 0 0 5px var(--paper), inset 0 0 0 6px var(--c); }
+.card:hover, .card:focus { outline: none; z-index: 5; transform: translate(calc(var(--at) * 104px), -42px) rotate(calc(var(--at) * 2deg)) scale(1.06); }
+.card:dragging { transform: translate(calc(var(--at) * 104px), -10px) rotate(-3deg) scale(0.74); filter: drop-shadow(0 18px 14px #00000070); }
+.card .plant { width: 76px; height: 96px; }
+.card b { display: block; }
+.wants { display: flex; justify-content: center; gap: 5px; margin-top: 5px; }
+.icon { width: 18px; height: 18px; }
+
+/* The note */
+#wall { position: absolute; left: 880px; top: 26px; width: 360px; height: 230px; perspective: 700px; }
+#note { position: absolute; left: 30px; top: 14px; width: 300px; height: 190px; padding: 22px 26px; color: var(--ink); background: linear-gradient(115deg, #fbf3dd, var(--paper) 60%, #d9caa4); transform: rotateY(-24deg) rotateX(8deg) rotate(2deg);
+  clip-path: polygon(0 0, 88% 0, 100% 16%, 100% 100%, 3% 97%); }
+#note h2 { font-size: 27px; margin: 0 0 8px; }
+#note p { margin: 0; line-height: 1.35; }
+#note small { position: absolute; left: 26px; bottom: 20px; font-size: 16px; font-style: italic; color: #8c4427; }
+#purse { position: absolute; left: 800px; top: 48px; width: 84px; height: 84px; border-radius: 50%; display: grid; place-content: center; text-align: center; font-size: 34px; font-weight: 700; line-height: 1; color: var(--ink); background: radial-gradient(circle at 35% 30%, #ffd98a, var(--seed) 60%, #b97f26); transform: rotate(-9deg); }
+#purse span { font-size: 15px; font-weight: 400; }
+
+/* The ring */
+#away { position: absolute; z-index: 5; inset: 0; background: #0a1613b0; animation: fade 0.15s; }
+#ring { position: absolute; z-index: 7; width: 320px; height: 320px; animation: open 0.2s cubic-bezier(0.2, 0, 0, 1.4); }
+#ring svg { position: absolute; inset: 0; width: 320px; height: 320px; overflow: visible; }
+.tool { fill: #1d3a31; stroke: #1d3a31; stroke-width: 6; transition: fill 0.12s, stroke 0.12s; }
+.tool.wanted { fill: #2f5a48; stroke: #2f5a48; }
+.tool:hover, .tool:focus { fill: #a8522f; stroke: #a8522f; outline: none; }
+#ring .icon { width: 30px; height: 30px; inset: auto; pointer-events: none; }
+#ring .word { position: absolute; width: 90px; text-align: center; font-size: 15px; pointer-events: none; }
+@keyframes open { from { opacity: 0; transform: scale(0.6) rotate(-30deg); } }
+@keyframes fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #ring, #away { animation: none; } .card, .knot, .grown { transition: none; } }

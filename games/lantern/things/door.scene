@@ -1,0 +1,29 @@
+[Area2D] Door
+  script = "Door"
+  groups = ["door"]
+  collision_layer = ["things"]
+  collision_mask = ["player"]
+  on body_entered -> .OnBodyEntered
+  [CollisionShape2D] Shape
+    position = [6, -30]
+    size = [22, 60]
+  [Sprite2D] Look
+    texture = "art/door.png"
+    scale = [0.55, 0.55]
+    position = [0, -52]
+  [Sprite2D] Halo
+    texture = "art/glow.png"
+    position = [6, -40]
+    scale = [0.7, 0.7]
+    modulate = "#8fd0ff50"
+    blend_mode = "add"
+    unshaded = true
+  [PointLight2D] Light
+    shadow_enabled = true
+    shadow_filter_smooth = 16
+    groups = ["glow"]
+    falloff = 1.5
+    position = [0, -50]
+    color = "#8fc8ff"
+    energy = 0.9
+    radius = 170

@@ -1,0 +1,182 @@
+// Made by tools/make_routes.py
+test "the whole journey, from the title to the temple"
+until Game.State == "Title" max 30
+play click #play
+until Player.is_on_floor() max 120
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > -51.85
+play aim 646.5,0 16
+play forward until Player.position.x * 0.9990 + Player.position.z * 0.0454 > 6.50; wait 10
+expect Player.TargetPrompt == "Talk to Ona"
+play interact 2
+until Game.State == "Talk" max 10
+play (wait 12; interact 2; wait 4) x6
+until ui("#choice-2").visible max 400
+play click #choice-2; wait 5
+expect Game.State == "Play" && Game.Met
+play aim -1119.5,0 27
+play forward+sprint until Player.position.x * -0.9255 + Player.position.z * -0.3786 > -19.18
+play aim 658.5,0 16
+play forward+sprint until Player.position.x * 0.4472 + Player.position.z * -0.8944 > -33.79
+play aim -306.6,0 7
+play forward+sprint until Player.position.x * -0.2983 + Player.position.z * -0.9545 > -23.16; wait 10
+play aim -435.2,0 10
+play forward+sprint until Player.position.x * -0.9839 + Player.position.z * -0.1789 > 17.82
+play aim -71.9,0 4
+play forward+sprint until Player.position.x * -1.0000 + Player.position.z * 0.0000 > 41.75; wait 10
+play aim 46.8,0 4
+play forward until Player.position.x * -0.9932 + Player.position.z * -0.1168 > 47.68
+play aim 581.5,0 14
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > -12.25; wait 10
+expect Weights/PlateTwo.Weight == 2
+play aim 1256.6,0 31
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > 13.75
+play aim -293.1,0 7
+play forward until Player.position.x * 0.6690 + Player.position.z * 0.7433 > -16.90
+play aim -335.2,0 8
+play forward until Player.position.x * 1.0000 + Player.position.z * 0.0000 > -41.25
+play aim -628.3,0 15
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > -12.25; wait 10
+expect Weights/PlateThree.Weight == 2
+play aim 1256.6,0 31
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > 14.25
+play aim 406.3,0 10
+play forward until Player.position.x * -0.8499 + Player.position.z * 0.5269 > 48.12; wait 10
+expect Player.TargetPrompt == "Hold to drag"
+play press interact; wait 3
+play aim 1089.2,0 27
+play forward until Player.position.x * 0.5623 + Player.position.z * -0.8269 > -34.42; wait 10
+play release interact; wait 6
+expect Weights/PlateThree.Weight == 3
+until Weights.Solved max 60
+play wait 130
+play aim -1023.4,0 25
+play forward until Player.position.x * -0.9247 + Player.position.z * 0.3807 > 47.62
+play aim 784.6,0 19
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > -6.25; wait 10
+until count("relics") == 2 && Game.Relics.length > 0 max 120
+play aim 1256.6,0 31
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > 13.75
+play aim -628.3,0 15
+play forward until Player.position.x * 1.0000 + Player.position.z * 0.0000 > -35.85
+play aim -628.3,0 15
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > -0.75
+play aim -534.0,0 13
+play forward until Player.position.x * -0.9723 + Player.position.z * -0.2337 > 44.94; wait 10
+play aim 348.5,0 8
+play forward+sprint until Player.position.x * -0.4472 + Player.position.z * -0.8944 > 35.53
+play aim 292.0,0 7
+play forward+sprint until Player.position.x * 0.2631 + Player.position.z * -0.9648 > 22.38
+play aim 438.1,0 10
+play forward+sprint until Player.position.x * 0.9782 + Player.position.z * -0.2079 > -21.41
+play aim 43.9,0 4
+play forward+sprint until Player.position.x * 0.9950 + Player.position.z * -0.0995 > -20.15; wait 10
+play aim -866.3,0 21
+play forward until Player.position.x * -0.6402 + Player.position.z * -0.7682 > 48.97; wait 10
+expect Player.TargetPrompt == "Turn the mirror"
+play (interact 2; wait 24) x2
+expect Mirrors.Bounces >= 2
+play aim 445.2,0 11
+play forward until Player.position.x * 0.4061 + Player.position.z * -0.9138 > 31.88
+play aim -167.3,0 4
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > 51.35; wait 10
+play (interact 2; wait 24) x3
+play aim -90.7,0 4
+play forward until Player.position.x * -0.2249 + Player.position.z * -0.9744 > 58.18
+play aim -546.1,0 13
+play forward until Player.position.x * -0.9998 + Player.position.z * 0.0213 > 32.99
+play aim -563.1,0 14
+play forward until Player.position.x * -0.1414 + Player.position.z * 0.9899 > -47.43; wait 10
+play (interact 2; wait 24) x2
+until Mirrors.Solved max 120
+play wait 130
+play aim -165.1,0 4
+play forward until Player.position.x * 0.2676 + Player.position.z * 0.9635 > -56.46
+play aim -376.4,0 9
+play forward until Player.position.x * 0.9363 + Player.position.z * 0.3511 > -46.35; wait 10
+play wait 30
+play aim 817.1,0 20
+play forward until Player.position.x * -0.7385 + Player.position.z * 0.6743 > -6.53
+play aim -801.2,0 20
+play forward until Player.position.x * 0.9216 + Player.position.z * 0.3881 > -38.67; wait 10
+play aim 110.5,0 4
+play forward+sprint until Player.position.x * 0.7809 + Player.position.z * 0.6247 > -32.42
+play aim -158.6,0 4
+play forward+sprint until Player.position.x * 0.9615 + Player.position.z * 0.2747 > -8.49
+play aim -144.6,0 4
+play forward+sprint until Player.position.x * 0.9965 + Player.position.z * -0.0830 > 26.32
+play aim -195.3,0 4
+play forward+sprint until Player.position.x * 0.8412 + Player.position.z * -0.5408 > 53.89
+play aim 228.5,0 5
+play forward+sprint until Player.position.x * 1.0000 + Player.position.z * 0.0000 > 49.75; wait 10
+play aim 207.7,0 5
+play forward until Player.position.x * 0.8682 + Player.position.z * 0.4961 > 30.88
+play aim 163.3,0 4
+play forward until Player.position.x * 0.6000 + Player.position.z * 0.8000 > 9.35
+play aim 257.4,0 6
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > -19.65
+play aim 628.3,0 15
+play forward until Player.position.x * -1.0000 + Player.position.z * 0.0000 > -59.85; wait 10
+expect Player.TargetPrompt == "Turn the upper vane"
+play interact 2; wait 50
+play aim 863.5,0 21
+play forward until Player.position.x * 0.5547 + Player.position.z * -0.8321 > 49.67
+play aim -235.2,0 5
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > 32.75
+play aim -257.4,0 6
+play forward until Player.position.x * -0.6000 + Player.position.z * -0.8000 > -4.85
+play aim -370.9,0 9
+play forward until Player.position.x * -1.0000 + Player.position.z * 0.0000 > -43.25
+play aim -427.2,0 10
+play forward until Player.position.x * -0.4819 + Player.position.z * 0.8762 > -48.83
+play aim -201.1,0 5
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > -4.85; wait 10
+expect Player.TargetPrompt == "Turn the lower vane"
+play interact 2; wait 50
+play aim 1256.6,0 31
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > 32.75
+play aim 201.1,0 5
+play forward until Player.position.x * 0.4819 + Player.position.z * -0.8762 > 52.89
+play aim 427.2,0 10
+play forward until Player.position.x * 1.0000 + Player.position.z * 0.0000 > 49.75
+play aim 628.3,0 15
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > -32.85; wait 10
+expect Player.TargetPrompt == "Shove the boulder"
+play interact 2
+until BoulderCourt.Solved max 900
+play aim 1256.6,0 31
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > 35.75
+play aim -628.3,0 15
+play forward until Player.position.x * -1.0000 + Player.position.z * 0.0000 > -43.25
+play aim -393.1,0 9
+play forward until Player.position.x * -0.5547 + Player.position.z * 0.8321 > -50.45
+play aim -235.2,0 5
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > 3.75
+play aim -474.3,0 11
+play forward until Player.position.x * 0.9267 + Player.position.z * 0.3757 > 47.23
+play aim 474.3,0 11
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > 12.75; wait 10
+play wait 40
+expect Game.Relics.length == 3
+play aim 1256.6,0 31
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > -7.25
+play aim -675.7,0 16
+play forward until Player.position.x * -0.9930 + Player.position.z * 0.1182 > -39.02; wait 10
+play aim -493.5,0 12
+play forward+sprint until Player.position.x * -0.2169 + Player.position.z * 0.9762 > 8.10
+play aim 429.5,0 10
+play forward+sprint until Player.position.x * -0.9615 + Player.position.z * 0.2747 > -17.56
+play aim 61.6,0 4
+play forward+sprint until Player.position.x * -0.9923 + Player.position.z * 0.1240 > 2.73
+play aim 678.1,0 16
+play forward+sprint until Player.position.x * 0.0000 + Player.position.z * -1.0000 > -10.25
+play forward+sprint until Player.position.x * 0.0000 + Player.position.z * -1.0000 > 5.75; wait 10
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > 11.35; wait 10
+expect Player.TargetPrompt == "Set the relics into the door"
+play interact 2; wait 280
+expect Temple.Open
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > 17.35; wait 10
+until Game.State == "Won" max 60
+until ui("#again").visible max 200
+expect Player.Hearts > 0
+play click #again; wait 5
+expect Game.State == "Title"

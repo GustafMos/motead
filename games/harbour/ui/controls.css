@@ -1,0 +1,6 @@
+/* Buttons and focus, for every layer that has controls. */
+button { font-family: Caladea, serif; font-size: 1rem; color: var(--ink); background: var(--paper2); border: 0.1rem solid var(--edge); border-radius: 0.5rem; padding: 0.3rem 0.8rem; cursor: pointer; transition: background 0.12s, transform 0.12s; }
+button:hover { background: var(--glow); }
+button:active { transform: translate(0, 0.1rem) scale(0.97); }
+button:disabled { opacity: 0.45; cursor: default; }
+:focus { outline: 0.2rem solid var(--accent); outline-offset: 0.12rem; }

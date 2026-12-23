@@ -1,0 +1,13 @@
+[UILayer] Hud
+  script = "Hud"
+  document = "ui/hud.html"
+  data = {"oil": 100, "embers": 0, "ember_total": 0, "hint": [], "toast": "", "title": "", "veil": true, "lost": "", "cold": 0, "pulse_oil": "", "pulse_embers": ""}
+  [UILayer] Pause
+    script = "Pause"
+    process_mode = "always"
+    layer = 20
+    visible = false
+    document = "ui/pause.html"
+    focus = "resume"
+    on clicked -> .OnClicked
+    on focus_changed -> .OnFocusChanged

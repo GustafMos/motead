@@ -1,0 +1,56 @@
+[Area2D] Lamp
+  script = "Lamp"
+  groups = ["lamps"]
+  collision_layer = ["things"]
+  collision_mask = ["player"]
+  on body_entered -> .OnBodyEntered
+  [CollisionShape2D] Shape
+    position = [0, -48]
+    size = [44, 96]
+  [Sprite2D] Post
+    texture = "art/lamp.png"
+    scale = [0.5, 0.5]
+    position = [0, -48]
+  [Sprite2D] Fire
+    texture = "art/lamp_fire.png"
+    scale = [0.5, 0.5]
+    position = [0, -48]
+    modulate = "#ffffff00"
+    unshaded = true
+  [Sprite2D] Halo
+    texture = "art/glow.png"
+    position = [0, -73]
+    scale = [1.1, 1.1]
+    modulate = "#ffb45c00"
+    blend_mode = "add"
+    unshaded = true
+  [PointLight2D] Light
+    shadow_enabled = true
+    shadow_filter_smooth = 16
+    groups = ["glow"]
+    falloff = 1.5
+    position = [0, -73]
+    color = "#ffa34e"
+    energy = 1.35
+    radius = 1
+    enabled = false
+  [Particles2D] Sparks
+    position = [0, -76]
+    emitting = false
+    one_shot = true
+    explosiveness = 0.9
+    amount = 26
+    lifetime = 1
+    spread = 180
+    initial_velocity = [30, 130]
+    gravity = [0, 60]
+    particle_size = [2, 5]
+    colors = ["#fff0c0", "#ffa048", "#ff602000"]
+    unshaded = true
+  [AudioStreamPlayer2D] Hum
+    position = [0, -73]
+    synth = {"wave": "noise", "attack": 0.4, "hold": 1.6, "decay": 0.6, "low_pass": 420, "volume": 0.25, "overlap": 0.5}
+    looping = true
+    max_distance = 420
+    volume_db = -14
+    bus = "SFX"

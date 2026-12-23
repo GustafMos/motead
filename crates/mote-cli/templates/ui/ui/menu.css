@@ -1,0 +1,45 @@
+:root {
+  --accent: #ffb648;
+  font-size: 22px;
+  color: #e8eaf2;
+}
+.page {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+h1 {
+  font-size: 64px;
+  margin-bottom: 20px;
+}
+button {
+  width: 340px;
+  padding: 14px;
+  text-align: center;
+  color: inherit;
+  background: #ffffff14;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  transition: background 0.15s;
+}
+button:hover,
+button:focus {
+  color: #1a1206;
+  background: var(--accent);
+  outline: none;
+}
+button:disabled {
+  opacity: 0.4;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.row input {
+  width: 260px;
+}

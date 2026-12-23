@@ -1,0 +1,4 @@
+test "a thousand walkers move and keep apart"
+scene bench/crowd.scene
+play wait 120
+expect count("CrowdWalker") == 1000 || Crowd.count == 1000

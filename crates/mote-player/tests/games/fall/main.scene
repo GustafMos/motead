@@ -1,0 +1,55 @@
+[Node3D] World
+  [WorldEnvironment] Env
+    environment = {"background": "gradient", "bloom_intensity": 0.2}
+  [DirectionalLight3D] Sun
+    rotation_degrees = [-50, 30, 0]
+    shadow_enabled = true
+  [StaticBody3D] Floor
+    position = [0, -0.5, 0]
+    [CollisionShape3D] Shape
+      size = [40, 1, 40]
+    [MeshInstance3D] Mesh
+      size = [40, 1, 40]
+      material = {"albedo": "#4c6b57", "roughness": 0.9}
+  [crate.scene] Crate1
+    position = [-0.70, 1.0, -4.0]
+    rotation_degrees = [0, 0, 0]
+  [crate.scene] Crate2
+    position = [0.00, 2.1, -3.7]
+    rotation_degrees = [17, 31, 7]
+  [crate.scene] Crate3
+    position = [0.70, 3.2, -4.0]
+    rotation_degrees = [34, 62, 14]
+  [crate.scene] Crate4
+    position = [-0.70, 4.3, -3.7]
+    rotation_degrees = [51, 93, 21]
+  [crate.scene] Crate5
+    position = [0.00, 5.4, -4.0]
+    rotation_degrees = [68, 124, 28]
+  [crate.scene] Crate6
+    position = [0.70, 6.5, -3.7]
+    rotation_degrees = [85, 155, 35]
+  [crate.scene] Crate7
+    position = [-0.70, 7.6, -4.0]
+    rotation_degrees = [102, 186, 42]
+  [crate.scene] Crate8
+    position = [0.00, 8.7, -3.7]
+    rotation_degrees = [119, 217, 49]
+  [crate.scene] Crate9
+    position = [0.70, 9.8, -4.0]
+    rotation_degrees = [136, 248, 56]
+  [crate.scene] Crate10
+    position = [-0.70, 10.9, -3.7]
+    rotation_degrees = [153, 279, 63]
+  [crate.scene] Crate11
+    position = [0.00, 12.0, -4.0]
+    rotation_degrees = [170, 310, 70]
+  [crate.scene] Crate12
+    position = [0.70, 13.1, -3.7]
+    rotation_degrees = [187, 341, 77]
+  [Camera3D] Camera
+    position = [0, 4, 6]
+    rotation_degrees = [-20, 0, 0]
+  [UILayer] Hud
+    document = "ui/hud.html"
+    data = {"pushed": 12}

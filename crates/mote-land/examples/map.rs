@@ -1,0 +1,63 @@
+//! Draw a land from above: `cargo run --release -p mote-land --example map -- <recipe.json> <seed> <out.png> [x z metres]`.
+
+use mote_core::glam::DVec2;
+use mote_land::ground::{For, Land};
+use mote_land::recipe::Recipe;
+use std::time::Instant;
+
+fn main() {
+    let a: Vec<String> = std::env::args().skip(1).collect();
+    let mut r = Recipe::parse(&std::fs::read_to_string(&a[0]).expect("the recipe")).unwrap_or_else(|e| panic!("{e}"));
+    let folder = std::path::Path::new(&a[0]).parent().expect("a file").to_path_buf();
+    r.load(|f| std::fs::read(folder.join(f)).ok()).unwrap_or_else(|e| panic!("{e}"));
+    let t = Instant::now();
+    let l = Land::new(r, a[1].parse().expect("a seed"));
+    let n = &l.network;
+    println!("{:.2} s, {} rivers, {} places, {} houses, {:.0} km of roads, {:.0} km of rails", t.elapsed().as_secs_f32(), l.relief.rivers.len(), n.sites.len(), l.houses.len(), n.roads.iter().map(|r| r.length).sum::<f32>() / 1000.0, n.rails.len() as f32 * 0.015);
+    let v: Vec<f64> = a[3..].iter().map(|x| x.parse().expect("a number")).collect();
+    let (at, across) = if v.len() == 3 { (DVec2::new(v[0], v[1]), v[2]) } else { (DVec2::ZERO, l.half() * 2.0) };
+    if v.is_empty() {
+        for s in n.sites.iter().filter(|s| s.radius > 160.0) {
+            println!("  {} {} at {:.0} {:.0}, {}{}", l.recipe.places[s.place].kind, s.name, s.at.x, s.at.y, l.recipe.bands[s.band].name, if n.stations.iter().any(|t| std::ptr::eq(&n.sites[t.0], s)) { ", station" } else { "" });
+        }
+    }
+    const SIZE: usize = 1400;
+    let step = across / SIZE as f64;
+    let t = Instant::now();
+    let s = l.surface(at - across / 2.0, step, SIZE, For::Sight);
+    println!("{:.2} us for each point", t.elapsed().as_secs_f64() * 1e6 / (SIZE * SIZE) as f64);
+    let mut img = image::RgbImage::new(SIZE as u32, SIZE as u32);
+    for i in 0..SIZE * SIZE {
+        let h = s.height[i];
+        let up = if i > SIZE { s.height[i - SIZE - 1] } else { h };
+        let light = ((up - h) / step as f32 * -1.1 + 0.8).clamp(0.2, 1.3);
+        let k = (h / 1700.0).clamp(0.0, 1.0);
+        let mut c = [110.0 + 100.0 * k, 135.0 + 50.0 * k, 75.0 + 110.0 * k];
+        if s.crop[i] > 0.0 && s.hedge[i] > 0.0 {
+            c = [150.0 + 70.0 * s.crop[i], 150.0 + 30.0 * s.crop[i], 80.0];
+        }
+        let w = s.woods[i];
+        c = [c[0] * (1.0 - w) + 45.0 * w, c[1] * (1.0 - w) + 75.0 * w, c[2] * (1.0 - w) + 45.0 * w];
+        if s.paved[i] > 0.5 {
+            c = [150.0, 145.0, 135.0];
+        }
+        if s.road[i] < step as f32 * 0.5 {
+            c = [[190.0, 160.0, 110.0], [235.0, 215.0, 160.0], [30.0, 30.0, 30.0]][s.road_kind[i] as usize];
+        }
+        if h < 0.0 || h < s.water[i] || s.river[i] < step as f32 * 0.3 {
+            c = [60.0, 95.0, 130.0];
+        }
+        img.put_pixel((i % SIZE) as u32, (i / SIZE) as u32, image::Rgb(c.map(|c| (c * light) as u8)));
+    }
+    for h in &l.houses {
+        let (lo, hi) = ((h.at - h.half - s.at) / step, (h.at + h.half - s.at) / step);
+        for y in lo.y.max(0.0) as usize..(hi.y.max(-1.0) + 1.0) as usize {
+            for x in lo.x.max(0.0) as usize..(hi.x.max(-1.0) + 1.0) as usize {
+                if x < SIZE && y < SIZE {
+                    img.put_pixel(x as u32, y as u32, image::Rgb([165, 70, 50]));
+                }
+            }
+        }
+    }
+    img.save(&a[2]).unwrap();
+}

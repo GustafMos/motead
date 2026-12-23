@@ -1,0 +1,21 @@
+[package]
+name = "mote-link"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Connects a project to other programs: files they make, and their MCP servers"
+
+[dependencies]
+mote-core = { path = "../mote-core" }
+mote-runtime = { path = "../mote-runtime" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = "0.9"
+base64 = "0.22"
+miniz_oxide = { version = "0.9", features = ["with-alloc"] }
+
+# The test is its own stand-in for other programs, so it runs on every system.
+[[test]]
+name = "link"
+harness = false

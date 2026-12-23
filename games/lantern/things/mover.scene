@@ -1,0 +1,10 @@
+[AnimatableBody2D] Mover
+  script = "Mover"
+  collision_layer = ["world"]
+  [CollisionShape2D] Shape
+    position = [0, 7]
+    size = [96, 14]
+  [Sprite2D] Look
+    position = [0, 9]
+    texture = "art/mover3.png"
+    scale = [0.5, 0.5]

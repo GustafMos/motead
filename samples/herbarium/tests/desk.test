@@ -1,0 +1,58 @@
+test "a card dragged onto a pot is planted, and one dropped beside it returns"
+play wait 5; move 640,620; press mouse:left; wait 2; move 922,440; wait 3
+expect ui("#seed-2").visible && Desk._pots[1] == -1
+play release mouse:left; wait 20
+expect Desk._pots[1] == 2 && ui_all(".card").length == 4 && event("Desk.dropped") == 1
+play drag 560,620 300,300 10; wait 20
+expect Desk._pots[0] == -1 && Desk._pots[2] == -1 && ui_all(".card").length == 4
+// A full pot takes no second card.
+play drag 560,620 922,440 10; wait 5
+expect Desk._pots[1] == 2 && ui_all(".card").length == 4
+
+test "Escape gives a drag up"
+play wait 5; move 640,620; press mouse:left; wait 2; move 922,440; wait 3; Escape 2; release mouse:left; wait 5
+expect Desk._pots[1] == -1 && ui_all(".card").length == 5
+
+test "the ring opens around the pot and its petals are where they are seen"
+play wait 5; click #seed-1; wait 5; click #pot-0 right; wait 20
+expect ui("#ring").visible && ui("#tool-sun").visible
+// Inside the ring is the pot, and no petal.
+play click 752,390; wait 20
+expect !ui("#ring") && Desk._grown[0] == 0
+play click #pot-0; wait 20; click 752,277; wait 5
+expect Desk._grown[0] == 1 && !ui("#ring")
+
+test "care in the right order, harvest, and a branch grows"
+play wait 5; click #seed-0; wait 5
+play click #pot-0; wait 4; click #tool-water; wait 4
+expect Desk._grown[0] == 0
+play click #pot-0; wait 4; click #tool-sun; wait 4; click #pot-0; wait 4; click #tool-water; wait 4; click #pot-0; wait 4; click #tool-sun; wait 4
+expect Desk._grown[0] == 3
+play click #pot-0; wait 4; click #tool-harvest; wait 4
+expect Desk.Points == 2 && ui_all(".card").length == 5
+play click #knot-6; wait 4
+expect Desk._known.length == 1
+play click #knot-1; wait 4
+expect Desk._known.length == 2 && Desk.Points == 1
+
+test "keys alone: around the ring and through the tree"
+play wait 5
+call Desk.grab_focus("#seed-3")
+play wait 2; Enter 2; wait 4
+expect Desk._pots[0] == 3
+call Desk.grab_focus("#pot-0")
+play wait 2; Enter 2; wait 20
+expect Desk.focused == "tool-water"
+play ArrowRight 2; wait 2
+expect Desk.focused == "tool-sun"
+play ArrowLeft 2; wait 2; ArrowLeft 2; wait 2
+expect Desk.focused == "tool-lift"
+play Escape 2; wait 4
+expect !ui("#ring") && Desk.focused == "pot-0"
+call Desk.grab_focus("#knot-0")
+play wait 2; ArrowUp 2; wait 2
+expect Desk.focused == "knot-1"
+play ArrowRight 2; wait 2; ArrowDown 2; wait 2; ArrowUp 2; wait 2
+expect Desk.focused == "knot-1"
+play Enter 2; wait 4
+expect Desk.Points == 0

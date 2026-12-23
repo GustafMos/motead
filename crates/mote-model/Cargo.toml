@@ -1,0 +1,15 @@
+[package]
+name = "mote-model"
+description = "glTF loading, primitive meshes and skeletal animation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mote-core = { path = "../mote-core" }
+serde_json = { workspace = true }
+bytemuck = { version = "1", features = ["derive"] }
+gltf = { version = "1.4", default-features = false, features = ["utils", "names", "KHR_materials_emissive_strength", "KHR_materials_ior", "KHR_materials_specular", "KHR_materials_transmission", "KHR_materials_volume", "KHR_materials_unlit", "KHR_texture_transform"] }
+miniz_oxide = { version = "0.9", features = ["with-alloc"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }

@@ -1,0 +1,18 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/controls.css">
+<style>
+  .place { position: absolute; width: 8.6rem; transform-origin: 50% 140%; animation: deal 0.3s ease-out backwards; pointer-events: none; }
+  .place:hover, .place:focus-within { z-index: 5; }
+  @keyframes deal { from { transform: translate(0, 14rem) rotate(0deg); opacity: 0; } }
+  .plan { pointer-events: auto; position: relative; width: 8.6rem; height: 12.4rem; padding: 0.4rem; display: flex; flex-direction: column; align-items: center; background: var(--paper); border-radius: 0.7rem; box-shadow: 0 0.3rem 0.9rem var(--shade); text-align: center; }
+  .plan:hover, .plan:focus { transform: translate(0, -2.6rem) scale(1.1); background: var(--paper); }
+  .plan.off { background: var(--deep); color: var(--soft); }
+  .plan .art { width: 6.6rem; height: 4.9rem; object-fit: contain; }
+  .plan b { font-size: 1.05rem; } .plan .say { font-size: 0.85rem; line-height: 1.1; color: var(--soft); flex: 1; }
+  .cost { display: flex; gap: 0.2rem; align-items: center; font-weight: 700; font-size: 0.95rem; } .cost img { width: 1.4rem; height: 1.4rem; }
+</style>
+<div class="root {{theme}} {{inert}}">
+  <div class="place" data-for="c in cards" style="left:{{c.x}}px; top:{{c.y}}px; transform:rotate({{c.a}}deg); animation-delay:{{c.wait}}ms">
+    <button id="plan-{{c.i}}" class="plan {{c.off ? 'off' : ''}}"><img class="art" src="art/{{c.img}}.png"><b>{{c.n}}</b><span class="say">{{c.say}}</span><span class="cost num"><img src="art/timber.png">{{c.timber}} <img src="art/coin.png">{{c.coin}}</span></button>
+  </div>
+</div>

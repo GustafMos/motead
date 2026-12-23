@@ -1,0 +1,19 @@
+[package]
+name = "mote-kit"
+description = "Houses, rubble and people from a small text description, as glTF"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+glam = { version = "0.33", features = ["libm"] }
+libm = "0.2"
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[dev-dependencies]
+mote-core = { path = "../mote-core" }
+mote-model = { path = "../mote-model" }

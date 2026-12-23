@@ -1,0 +1,17 @@
+[package]
+name = "mote-audio"
+description = "Audio mixer, buses, positional sound and synthesised effects"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mote-core = { path = "../mote-core" }
+serde_json = { workspace = true }
+symphonia = { version = "0.5", default-features = false, features = ["ogg", "vorbis", "wav", "pcm", "mp3", "flac"] }
+libm = "0.2"
+cpal = { version = "0.18", optional = true }
+
+[features]
+device = ["dep:cpal"]

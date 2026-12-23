@@ -1,0 +1,45 @@
+[CharacterBody2D] Shade
+  script = "Shade"
+  groups = ["foes"]
+  collision_layer = []
+  collision_mask = ["world"]
+  z_index = 12
+  [CollisionShape2D] Shape
+    size = [30, 40]
+  [Node2D] Body
+    [AnimatedSprite2D] Sprite
+      position = [0, -6]
+      scale = [0.5, 0.5]
+      autoplay = "sway"
+      sprite_frames = {"sway": {"texture": "art/shade.png", "hframes": 6, "fps": 8}}
+    [Sprite2D] Eyes
+      position = [0, -6]
+      texture = "art/shade_eyes.png"
+      scale = [0.5, 0.5]
+      unshaded = true
+  [Particles2D] Smoke
+    position = [0, 14]
+    amount = 14
+    lifetime = 0.9
+    emission_shape = "rect"
+    emission_extents = [14, 4]
+    initial_velocity = [6, 26]
+    gravity = [0, -30]
+    particle_size = [5, 12]
+    scale_end = 0.2
+    colors = ["#0a0c1acc", "#0a0c1a00"]
+  [Particles2D] Burn
+    amount = 30
+    emitting = false
+    lifetime = 0.6
+    emission_shape = "rect"
+    emission_extents = [13, 18]
+    initial_velocity = [20, 70]
+    gravity = [0, -80]
+    particle_size = [2, 5]
+    colors = ["#fff0c0", "#ff8a3c", "#ff602000"]
+    unshaded = true
+  [AudioStreamPlayer2D] Voice
+    bus = "SFX"
+    max_distance = 520
+    synth = {"wave": "saw", "freq": 92, "freq_end": 60, "attack": 0.12, "hold": 0.1, "decay": 0.5, "low_pass": 500, "vibrato": [11, 0.05], "volume": 0.45}

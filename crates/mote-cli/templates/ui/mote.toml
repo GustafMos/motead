@@ -1,0 +1,12 @@
+name = "{TITLE}"
+version = "0.1.0"
+id = "com.example.{ID}"
+description = "A menu with settings and a small clicking game."
+main_scene = "main.scene"
+
+[window]
+width = 1280
+height = 720
+
+[render]
+clear_color = "#12141c"

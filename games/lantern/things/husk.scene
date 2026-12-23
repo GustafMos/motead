@@ -1,0 +1,43 @@
+[CharacterBody2D] Husk
+  script = "Husk"
+  groups = ["foes"]
+  collision_layer = []
+  collision_mask = ["world"]
+  z_index = 9
+  [CollisionShape2D] Shape
+    size = [32, 42]
+  [AnimatedSprite2D] Sprite
+    position = [0, -5]
+    scale = [0.5, 0.5]
+    autoplay = "walk"
+    sprite_frames = {"walk": {"texture": "art/husk.png", "hframes": 5, "frames": [0, 1, 2, 3], "fps": 6}, "stone": {"texture": "art/husk.png", "hframes": 5, "frames": [4], "fps": 1}}
+  [Node2D] Eyes
+    position = [0, -9]
+    [DrawShape2D] Left
+      shape = "circle"
+      position = [-6.5, 0]
+      size = [4, 3]
+      color = "#ff9d5c"
+      unshaded = true
+    [DrawShape2D] Right
+      shape = "circle"
+      position = [4.5, 0]
+      size = [4, 3]
+      color = "#ff9d5c"
+      unshaded = true
+  [Particles2D] Chips
+    emitting = false
+    one_shot = true
+    explosiveness = 1
+    amount = 12
+    lifetime = 0.5
+    emission_shape = "rect"
+    emission_extents = [14, 18]
+    initial_velocity = [15, 60]
+    gravity = [0, 260]
+    particle_size = [2, 5]
+    colors = ["#b9c6dc", "#77839b00"]
+  [AudioStreamPlayer2D] Voice
+    bus = "SFX"
+    max_distance = 520
+    synth = {"wave": "noise", "attack": 0.002, "hold": 0.03, "decay": 0.16, "low_pass": 900, "low_pass_end": 200, "volume": 0.6, "layers": [{"wave": "sine", "freq": 120, "freq_end": 60, "decay": 0.12}]}

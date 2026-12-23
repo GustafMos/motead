@@ -1,0 +1,18 @@
+test "dying goes back to the last lamp"
+scene levels/level2.scene
+play right until Player.position.x > 660
+play right until Player.Dead
+expect Hud.data.lost == "The water put out the flame."
+play wait 60
+play wait 45
+expect !Player.Dead && Player.position.x < 300 && Hud.data.lost == ""
+
+test "an ember taken after the lamp is back after dying"
+scene levels/level1.scene
+play right 125; right+jump 14; right 20; right+jump 14; right 20
+expect Level.Embers == 1 && Things/Lamp1.Lit
+set Player.position = [820, 640]
+until Player.Dead max 60
+until !Player.Dead max 200
+play wait 30
+expect Level.Embers == 0 && Things/Lamp1.Lit && !Things/Ember1._taken && Player.position.x < 400

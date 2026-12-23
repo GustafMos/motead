@@ -1,0 +1,287 @@
+[Node3D] BoulderCourt
+  script = "BoulderCourt"
+  [MeshInstance3D] Paving
+    position = [0, 0.02, 2.5]
+    size = [15, 0.1, 11]
+    material = "materials/stone_floor.json"
+  [StaticBody3D] BackL
+    position = [-6.2, 1.5, 4.5]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [5.6, 3.2, 1]
+    [MeshInstance3D] Mesh
+      size = [5.6, 3.2, 1]
+      material = "materials/stone.json"
+  [StaticBody3D] BackR
+    position = [4.4, 1.5, 4.5]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [7.6, 3.2, 1]
+    [MeshInstance3D] Mesh
+      size = [7.6, 3.2, 1]
+      material = "materials/stone.json"
+  [StaticBody3D] Lintel
+    position = [-1.6, 3.4, 4.5]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [3.2, 0.7, 1.2]
+    [MeshInstance3D] Mesh
+      size = [3.2, 0.7, 1.2]
+      material = "materials/stone.json"
+  [StaticBody3D] Cracked
+    position = [-1.6, 1.45, 4.5]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [3.4, 3.1, 0.8]
+    [MeshInstance3D] Block00
+      position = [-1.06, -1.13, 0.05373929844712193]
+      rotation_degrees = [0, -2.660691793639148, -1.6605120193643135]
+      size = [1.05, 0.74, 0.7729654835022799]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Block01
+      position = [0.0, -1.13, 0.02831639868822279]
+      rotation_degrees = [0, 1.0183824086413251, -0.7674541696434232]
+      size = [1.05, 0.74, 0.7536798205007119]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Block02
+      position = [1.06, -1.13, 0.012816208036900548]
+      rotation_degrees = [0, 0.48722410267201877, -1.3664685189807777]
+      size = [1.05, 0.74, 0.716951066508554]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Block10
+      position = [-1.06, -0.3699999999999999, -0.012776181575355434]
+      rotation_degrees = [0, 1.3380724874247951, 1.9792782517989709]
+      size = [1.05, 0.74, 0.688907142446603]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Block11
+      position = [0.0, -0.3699999999999999, 0.005301245691518505]
+      rotation_degrees = [0, -0.3308748676448783, -0.9270370334026876]
+      size = [1.05, 0.74, 0.771903275694919]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Block12
+      position = [1.06, -0.3699999999999999, -0.05670661714910172]
+      rotation_degrees = [0, -0.21063682741612766, -0.7261394885852903]
+      size = [1.05, 0.74, 0.6257478927028572]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Block20
+      position = [-1.06, 0.3900000000000001, 0.047014734939394495]
+      rotation_degrees = [0, 0.15451661487616963, 0.24204144410599548]
+      size = [1.05, 0.74, 0.6808023875041138]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Block21
+      position = [0.0, 0.3900000000000001, -0.05713703050310613]
+      rotation_degrees = [0, -1.0491424274330399, -1.4532104280541334]
+      size = [1.05, 0.74, 0.65777974513841]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Block22
+      position = [1.06, 0.3900000000000001, 0.059842028183106244]
+      rotation_degrees = [0, 1.0468781840752204, -1.2726260127074225]
+      size = [1.05, 0.74, 0.7016358153339521]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Block30
+      position = [-1.06, 1.1500000000000004, 0.03561119057059674]
+      rotation_degrees = [0, 1.4064101513638665, 1.6263745995902439]
+      size = [1.05, 0.74, 0.7629714458532781]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Block31
+      position = [0.0, 1.1500000000000004, 0.03476971649541159]
+      rotation_degrees = [0, -0.8772781329503792, 1.9239062922885064]
+      size = [1.05, 0.74, 0.7420616774132913]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Block32
+      position = [1.06, 1.1500000000000004, -0.040657841603517736]
+      rotation_degrees = [0, 1.5240244299112327, 0.8606035929498139]
+      size = [1.05, 0.74, 0.7739041500637162]
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Crack0
+      position = [-0.3, 0.3, -0.42]
+      rotation_degrees = [0, 0, 35]
+      size = [0.05, 1.5, 0.05]
+      material = "materials/ember.json"
+    [MeshInstance3D] Crack1
+      position = [0.5, -0.3, -0.42]
+      rotation_degrees = [0, 0, -28]
+      size = [0.05, 1.2, 0.05]
+      material = "materials/ember.json"
+    [MeshInstance3D] Crack2
+      position = [-0.7, -0.6, -0.42]
+      rotation_degrees = [0, 0, 60]
+      size = [0.05, 0.8, 0.05]
+      material = "materials/ember.json"
+    [MeshInstance3D] Crack3
+      position = [0.35, 0.8, -0.42]
+      rotation_degrees = [0, 0, 75]
+      size = [0.05, 0.7, 0.05]
+      material = "materials/ember.json"
+  [Area3D] Trigger
+    position = [-1.6, 1.2, 3.4]
+    collision_layer = ["items"]
+    collision_mask = ["stones"]
+    on body_entered -> ...OnHit
+    [CollisionShape3D] Shape
+      size = [2.9, 2, 1.6]
+  [StaticBody3D] NicheL
+    position = [-3.6, 1.4, 6.9]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [0.6, 3, 4]
+    [MeshInstance3D] Mesh
+      size = [0.6, 3, 4]
+      material = "materials/stone.json"
+  [StaticBody3D] NicheR
+    position = [0.4, 1.4, 6.9]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [0.6, 3, 4]
+    [MeshInstance3D] Mesh
+      size = [0.6, 3, 4]
+      material = "materials/stone.json"
+  [StaticBody3D] NicheBack
+    position = [-1.6, 1.4, 9.0]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [4.6, 3, 0.6]
+    [MeshInstance3D] Mesh
+      size = [4.6, 3, 0.6]
+      material = "materials/stone.json"
+  [MeshInstance3D] Plinth
+    position = [-1.6, 0.3, 7.4]
+    size = [0.8, 0.5, 0.8]
+    material = "materials/stone.json"
+  [scenes/relic.scene] Relic
+    position = [-1.6, 0.55, 7.4]
+    relic_id = "thunder"
+    title = "Relic of Thunder"
+  [Particles3D] Burst
+    emitting = false
+    one_shot = true
+    explosiveness = 1
+    position = [-1.6, 1.4, 4.4]
+    amount = 70
+    lifetime = 1.4
+    emission_shape = "box"
+    emission_extents = [1.4, 1.2, 0.4]
+    spread = 80
+    initial_velocity = [1, 5]
+    damping = 2
+    particle_size = [0.4, 1.1]
+    scale_end = 2
+    colors = ["#d8c8a6cc", "#d8c8a600"]
+    texture = "art/puff.png"
+    gravity = [0, 0.4, 0]
+    cast_shadow = false
+  [StaticBody3D] Pillar0
+    position = [-8.5, 0, -0.5]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      shape = "cylinder"
+      radius = 0.385
+      height = 2.8
+      position = [0, 1.4, 0]
+    [MeshInstance3D] Foot
+      position = [0, 0.15, 0]
+      size = [0.9799999999999999, 0.3, 0.9799999999999999]
+      material = "materials/stone.json"
+    [MeshInstance3D] Shaft
+      mesh = "cylinder"
+      position = [0, 1.4, 0]
+      size = [0.7, 2.3, 0.7]
+      segments = 10
+      material = "materials/stone.json"
+    [MeshInstance3D] Break
+      mesh = "cone"
+      position = [0.06, 2.5999999999999996, 0]
+      rotation_degrees = [0, 20, 8]
+      size = [0.5599999999999999, 0.35, 0.5599999999999999]
+      segments = 5
+      material = "materials/stone.json"
+  [StaticBody3D] Pillar1
+    position = [8.5, 0, -0.5]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      shape = "cylinder"
+      radius = 0.385
+      height = 3.4
+      position = [0, 1.7, 0]
+    [MeshInstance3D] Foot
+      position = [0, 0.15, 0]
+      size = [0.9799999999999999, 0.3, 0.9799999999999999]
+      material = "materials/stone.json"
+    [MeshInstance3D] Shaft
+      mesh = "cylinder"
+      position = [0, 1.7, 0]
+      size = [0.7, 2.9, 0.7]
+      segments = 10
+      material = "materials/stone.json"
+    [MeshInstance3D] Cap
+      position = [0, 3.25, 0]
+      size = [0.9799999999999999, 0.3, 0.9799999999999999]
+      material = "materials/stone.json"
+  [Node3D] TorchR
+    position = [1.6, 0, 3.2]
+    script = "Torch"
+    [MeshInstance3D] Post
+      mesh = "cylinder"
+      position = [0, 0.75, 0]
+      size = [0.14, 1.5, 0.14]
+      segments = 7
+      material = "materials/wood.json"
+    [MeshInstance3D] Bowl
+      mesh = "sphere"
+      position = [0, 1.55, 0]
+      size = [0.44, 0.26, 0.44]
+      segments = 8
+      material = "materials/bronze.json"
+    [OmniLight3D] Light
+      position = [0, 2.0, 0]
+      light_color = "#ff9a48"
+      light_energy = 2
+      omni_range = 9
+    [Particles3D] Flame
+      position = [0, 1.66, 0]
+      amount = 16
+      lifetime = 0.6
+      spread = 12
+      initial_velocity = [0.6, 1.2]
+      gravity = [0, 1, 0]
+      emission_shape = "sphere"
+      emission_extents = [0.1, 0.05, 0.1]
+      particle_size = [0.16, 0.32]
+      scale_end = 0.1
+      colors = ["#ffe9a0", "#ff9a48cc", "#e0401800"]
+      additive = true
+      texture = "art/spark.png"
+  [Node3D] TorchL
+    position = [-4.6, 0, 3.2]
+    script = "Torch"
+    [MeshInstance3D] Post
+      mesh = "cylinder"
+      position = [0, 0.75, 0]
+      size = [0.14, 1.5, 0.14]
+      segments = 7
+      material = "materials/wood.json"
+    [MeshInstance3D] Bowl
+      mesh = "sphere"
+      position = [0, 1.55, 0]
+      size = [0.44, 0.26, 0.44]
+      segments = 8
+      material = "materials/bronze.json"
+    [OmniLight3D] Light
+      position = [0, 2.0, 0]
+      light_color = "#ff9a48"
+      light_energy = 2
+      omni_range = 9
+    [Particles3D] Flame
+      position = [0, 1.66, 0]
+      amount = 16
+      lifetime = 0.6
+      spread = 12
+      initial_velocity = [0.6, 1.2]
+      gravity = [0, 1, 0]
+      emission_shape = "sphere"
+      emission_extents = [0.1, 0.05, 0.1]
+      particle_size = [0.16, 0.32]
+      scale_end = 0.1
+      colors = ["#ffe9a0", "#ff9a48cc", "#e0401800"]
+      additive = true
+      texture = "art/spark.png"

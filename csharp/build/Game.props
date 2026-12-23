@@ -1,0 +1,57 @@
+<!-- Settings of every Mote game. MoteTarget: empty for development (CoreCLR), `native` or `web`. -->
+<Project>
+  <PropertyGroup>
+    <MoteKind>$(MoteTarget)</MoteKind>
+    <MoteKind Condition="'$(MoteKind)' == ''">dev</MoteKind>
+    <!-- Each target has its own obj folder: they restore different packages. -->
+    <BaseIntermediateOutputPath>$(MSBuildProjectDirectory)/.mote/obj/$(MoteKind)/</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildProjectDirectory)/.mote/bin/</BaseOutputPath>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" Condition="'$(MoteTarget)' != 'web'" />
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk.WebAssembly" Condition="'$(MoteTarget)' == 'web'" />
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <Deterministic>true</Deterministic>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- 1591: missing docs. 0109: `new` on SignalName. 8618: fields set in _Ready are fine. -->
+    <NoWarn>$(NoWarn);CS1591;CS0109;CS8618;CS0649</NoWarn>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(MoteTarget)' == ''">
+    <OutputType>Library</OutputType>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <DebugType>portable</DebugType>
+    <!-- Optimised also in development: scripts run every tick. -->
+    <Optimize>true</Optimize>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <GenerateDependencyFile>true</GenerateDependencyFile>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MoteTarget)' == 'native'">
+    <OutputType>Library</OutputType>
+    <PublishAot>true</PublishAot>
+    <NativeLib Condition="'$(NativeLib)' == ''">Shared</NativeLib>
+    <StripSymbols>true</StripSymbols>
+    <OptimizationPreference>Speed</OptimizationPreference>
+    <UseSystemResourceKeys>false</UseSystemResourceKeys>
+    <StackTraceSupport>true</StackTraceSupport>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MoteTarget)' == 'web'">
+    <OutputType>Exe</OutputType>
+    <PublishTrimmed>true</PublishTrimmed>
+    <WasmEnableThreads>false</WasmEnableThreads>
+    <OverrideHtmlAssetPlaceholders>false</OverrideHtmlAssetPlaceholders>
+    <!-- Fixed names, so that the engine's page can load them. -->
+    <WasmFingerprintAssets>false</WasmFingerprintAssets>
+    <CompressionEnabled>false</CompressionEnabled>
+  </PropertyGroup>
+</Project>

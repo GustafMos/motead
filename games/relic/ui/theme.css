@@ -1,0 +1,13 @@
+:root {
+  --ink: #1d2a33;
+  --paper: #fff4dc;
+  --sand: #ecd9ae;
+  --sun: #ffc35a;
+  --tide: #2fe0b8;
+  --ember: #ff6a3a;
+  --night: #13232ce6;
+  --line: #fff4dc38;
+  font-size: 18px;
+  color: var(--paper);
+}
+.key { display: inline-block; min-width: 28px; text-align: center; padding: 1px 8px; border-radius: 6px; background: var(--paper); color: var(--ink); font-weight: 700; font-size: 0.85rem; }

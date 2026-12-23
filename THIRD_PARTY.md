@@ -1,0 +1,33 @@
+# Works by others
+
+## In this repository
+
+| Work | Where | Licence |
+|---|---|---|
+| Inter 4.0, a part of its characters, by the Inter Project Authors | `crates/mote-text/fonts` | [SIL Open Font License 1.1](crates/mote-text/fonts/Inter-LICENSE.txt) |
+| JetBrains Mono 2.304, a part of its characters, by the JetBrains Mono Project Authors | `crates/mote-text/fonts` | [SIL Open Font License 1.1](crates/mote-text/fonts/JetBrainsMono-LICENSE.txt) |
+| Mote Symbols: a part of DejaVu Sans 2.37, renamed as its licence asks | `crates/mote-text/fonts` | [Bitstream Vera and Arev](crates/mote-text/fonts/MoteSymbols-LICENSE.txt) |
+| Caladea, by Huerta Tipográfica | `games/harbour`, `samples/herbarium` | [SIL Open Font License 1.1](games/harbour/fonts/LICENSE-Caladea.txt) |
+| Bodies of people: base mesh, shapes, skeleton and weights by the [MakeHuman community](https://static.makehumancommunity.org/) | `crates/mote-kit/data/people.bin` | CC0 1.0 |
+| Shapes of faces by Mika Suominen, from the community's asset packs | the same file | CC0 1.0 |
+
+Both were taken as collected in [Anny](https://pypi.org/project/anny/) 0.6.2 by Naver, whose program is not used here.
+The curve for bright light in `crates/mote-render/src/shaders/post.wgsl` is Krzysztof Narkowicz's fit of ACES.
+Pictures, models and sound of the games and tests are made by programs in this repository.
+
+## Optional, not in this repository
+
+The [Universal Animation Library](https://quaternius.itch.io/universal-animation-library) and the
+[Universal Animation Library 2](https://quaternius.itch.io/universal-animation-library-2) by
+[Quaternius](https://quaternius.com), CC0 1.0. Users get them from the author.
+
+## Libraries
+
+Cargo fetches these when the engine is built; they are not in this repository.
+
+- **In games:** [crates/mote-player/licenses.txt](crates/mote-player/licenses.txt) has every library and font that a game
+  made with the engine can contain, with licences and sources. Each release gets it as `licenses.txt`, together with
+  the notices of .NET and of the packs it uses. Leave the file with your game. `scripts/licenses.py` renews it.
+- **Only in the tools:** `cargo metadata` lists the rest with their licences. All are free to use in commercial work.
+
+`symphonia` (MPL-2.0) is used unchanged; who changes its files has to publish those files.

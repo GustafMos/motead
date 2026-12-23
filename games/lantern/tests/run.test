@@ -1,0 +1,77 @@
+// Each level is finished by keys alone, from its first step to its door.
+
+test "level 1 from start to door"
+scene levels/level1.scene
+never Player.Dead
+play wait 5; right 125; right+jump 14; right 20; right+jump 14
+play right until Player.position.x > 780; right+jump 14; right until Player.position.x > 1006; right+jump 24
+play right until Player.position.x > 1395; right+jump 5
+play right until Player.position.x > 1760
+expect Things/Lamp2.Lit && Level.Embers == 2
+// The shade gives way to the light and burns in the corner.
+play right until Player.position.x > 2335; right+jump 14; right until Player.position.x > 2430; right+jump 14; right until Player.position.x > 2660
+expect !exists(Things/Shade1)
+track oil = Player.Oil
+play flare 1; wait 80
+expect !exists(Things/Shade2) && oil.start - oil.end > 12
+play right until Player.position.x > 3240; right+jump 16; right until Player.is_on_floor()
+play right until Player.position.x > 3352; right+jump 16; right until Player.is_on_floor()
+play right until Player.position.x > 3480; right+jump 18; right until Player.is_on_floor()
+play right until Player.position.x > 3580; right+jump 18; right until Player.is_on_floor()
+play right until Level.Ending
+until scene == "levels/level2.scene" max 90
+
+test "level 2 from start to door"
+scene levels/level2.scene
+never Player.Dead
+// Past the moths with the lantern closed: they stay where they are.
+play right until Player.position.x > 200; press shutter; right until Player.position.x > 660; release shutter
+expect Things/Moth1.State == "rest" && Things/Moth2.State == "rest"
+play wait until Things/Mover1.position.x < 800; right until Player.position.x > 694; right+jump 14; right until Player.is_on_floor() && Player.position.x > Things/Mover1.position.x - 10
+play wait until Things/Mover1.position.x > 1030; right until Player.position.x > Things/Mover1.position.x + 36; right+jump 16; right until Player.is_on_floor() && Player.position.x > 1190
+play wait until Things/Mover2.position.x < 1345; right until Player.position.x > 1228; right+jump 10; right until Player.position.x > 1318; wait until Player.is_on_floor()
+play wait until Things/Mover2.position.x > 1542; right until Player.position.x > Things/Mover2.position.x + 36; right+jump 16; right until Player.position.x > 1760
+expect Things/Lamp2.Lit
+// Up the shaft from wall to wall.
+play right until Player.position.x > 1970; right+jump 22; right until Player.velocity.y > -60; right+jump 12; left+jump 10; wait 1
+play right+jump 16; right until Player.is_on_floor() && Player.position.y < 230
+play right until Player.position.x > 2475; wait until Player.is_on_floor()
+// Over the husk, lure it to the wall, turn it to stone, and use it as a step.
+play right until Player.position.x > 2790; right+jump 24; right until Player.position.x > 3218
+play press shutter; wait until Things/Husk1.position.x > 3150; release shutter; wait 5
+expect Things/Husk1.Stone
+play jump+left until Player.position.x < 3178; right 8; wait until Player.is_on_floor(); wait 6
+expect Player.position.y < 840
+play right until Player.position.x > 3164; jump+right 24; right until Player.is_on_floor() && Player.position.y < 800
+play right until Player.position.x > 3550; wait until Things/Mover3.position.y > 750; right until Player.position.x > 3606; right+jump 12; right until Player.position.x > 3680; wait until Player.is_on_floor()
+play wait until Things/Mover3.position.y < 552; right until Player.position.x > 3732; right+jump 24; right until Player.position.x > 3860; wait until Player.is_on_floor()
+play wait until Things/Mover4.position.x > 4100; right until Player.position.x > Things/Mover4.position.x + 34; right+jump 16; right until Level.Ending
+until scene == "levels/level3.scene" max 90
+
+test "level 3: outrun the Dark and light the beacon"
+scene levels/level3.scene
+never Player.Dead
+track gap = Things/Dark1.Gap
+play right until Player.position.x > 475; right+jump 12; right until Player.position.x > 1138; right+jump 20
+expect Things/Dark1.Awake && Level.Chase == 1
+play right until Player.position.x > 1330; right+jump 20; right until Player.position.x > 1476; right+jump 16
+play right until Player.position.x > 1738; right+jump 12; right until Player.position.x > 1800; right+flare 1
+play right until Player.position.x > 2050; right+jump 14; right until Player.is_on_floor() && Player.position.x > 2070
+play right until Player.position.x > 2100; right+jump 16; right until Player.is_on_floor() && Player.position.x > 2140
+play right until Player.position.x > 2302; right+jump 24; right until Player.position.x > 2700
+play right until Player.position.x > 3000; right+jump 20; right until Player.position.x > 3160; right+jump 20; right until Player.position.x > 3300; right+jump 14
+play right until Player.position.x > 3580; right+jump 22; right until Player.velocity.y > -60; right+jump 12; left+jump 10; wait 1
+play right+jump 18; right until Player.is_on_floor() && Player.position.y < 380
+play right until Player.position.x > 3780; right+jump 14; right until Player.position.x > 3935; right+jump 18
+play right until Player.position.x > 4112; right+jump 20; right until Player.position.x > 4390
+play right until Player.position.x > 4462; right+jump 20; right until Player.position.x > 4654; right+jump 20
+play right until Player.position.x > 4820; right+jump 18; right until Player.position.x > 4920; right+jump 18; right until Things/Beacon1.Lit
+until scene == "win.scene" max 400
+play wait 5
+expect ui("#embers").text != ""
+
+test "standing still in level 3 is the end"
+scene levels/level3.scene
+play right until Player.position.x > 475; right+jump 12; right until Things/Dark1.Awake
+until Player.Dead max 400
+expect Hud.data.lost == "The Dark caught you."

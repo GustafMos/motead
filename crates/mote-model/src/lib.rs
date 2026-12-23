@@ -1,0 +1,300 @@
+#![forbid(unsafe_code)]
+//! 3D models: loads glTF files, builds primitive and custom meshes, samples skeletal poses, and
+//! runs the animation state of `Model3D` nodes. Needs no GPU; `mote-render` draws the results.
+//!
+//! Files are parsed once per thread and shared; call [`invalidate`] when one changes.
+
+pub mod crowd;
+pub mod extra;
+pub mod human;
+mod load;
+mod material;
+mod mesh;
+mod module;
+pub mod moves;
+mod pose;
+pub mod save;
+
+pub use bytemuck;
+pub use extra::{Chunk, Extra, Level};
+pub use load::file_key;
+pub use material::{params, to_linear, Material, Param, Transparency};
+pub use mesh::{color_or_white, instance_transform, primitive, Mesh, Morph, SkinVertex, Vertex};
+pub use module::{anim_state, bone_of, Models};
+pub use pose::{AnimState, Animation, Channel, Curve, Pose, Trs};
+
+use glam::{Mat4, Vec3};
+use mote_core::world::{MeshRef, TriMesh};
+use mote_core::{glam, nodes, AssetSource, NodeId, Value, World};
+use serde_json::json;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::{Rc, Weak};
+use std::sync::{Arc, Mutex};
+
+/// Decoded picture: sRGB, straight alpha, rows from the top.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl Image {
+    /// PNG, JPEG or WebP.
+    pub fn decode(bytes: &[u8]) -> Result<Image, String> {
+        let i = image::load_from_memory(bytes).map_err(|e| e.to_string())?.into_rgba8();
+        Ok(Image { width: i.width(), height: i.height(), rgba: i.into_raw() })
+    }
+}
+
+/// Triangles that share a material.
+#[derive(Clone, Debug)]
+pub struct Part {
+    pub mesh: Arc<Mesh>,
+    pub material: Arc<Material>,
+}
+
+pub struct NamedMesh {
+    pub name: String,
+    pub parts: Vec<Part>,
+    /// Morph weights at rest.
+    pub weights: Vec<f32>,
+}
+
+pub struct ModelNode {
+    pub name: String,
+    pub parent: Option<usize>,
+    pub rest: Trs,
+    pub mesh: Option<usize>,
+    pub skin: Option<usize>,
+}
+
+pub struct Skin {
+    pub joints: Vec<usize>,
+    pub inverse: Vec<Mat4>,
+}
+
+pub struct Model {
+    pub path: String,
+    pub meshes: Vec<NamedMesh>,
+    pub nodes: Vec<ModelNode>,
+    /// Nodes of the default scene, parents first.
+    pub order: Vec<usize>,
+    pub skins: Vec<Skin>,
+    pub animations: Vec<Arc<Animation>>,
+    /// The bones of a person, or what is missing to be one.
+    pub human: Result<human::Human, String>,
+    /// Moves from packs that a person can use, and those already made for this skeleton.
+    pub library: Arc<moves::Library>,
+    baked: Mutex<HashMap<String, Arc<Animation>>>,
+    pub materials: Vec<Arc<Material>>,
+    pub images: Vec<Arc<Image>>,
+    /// Bounds in the rest pose.
+    pub min: Vec3,
+    pub max: Vec3,
+    /// The rest pose as static geometry, one part per material.
+    pub flat: Vec<Part>,
+}
+
+type Loaded = (Weak<dyn AssetSource>, Result<Arc<Model>, String>);
+
+thread_local! {
+    static MODELS: RefCell<HashMap<String, Loaded>> = Default::default();
+    static LIBRARY: RefCell<Option<(Weak<dyn AssetSource>, Arc<moves::Library>)>> = Default::default();
+    static PRIMITIVES: RefCell<HashMap<(String, [u32; 3], u32), Arc<Mesh>>> = Default::default();
+}
+
+/// Parsed model file, from the cache when possible. Failures are cached too.
+pub fn load(assets: &Rc<dyn AssetSource>, path: &str) -> Result<Arc<Model>, String> {
+    MODELS.with_borrow_mut(|c| {
+        if let Some((src, m)) = c.get(path) {
+            if src.ptr_eq(&Rc::downgrade(assets)) {
+                return m.clone();
+            }
+        }
+        let m = load::load(&**assets, path, true).map(|m| Arc::new(Model { library: library(assets), ..m }));
+        c.insert(path.into(), (Rc::downgrade(assets), m.clone()));
+        m
+    })
+}
+
+/// A model without the cache and without what was worked out for it before, for tools.
+pub fn parse(assets: &dyn AssetSource, path: &str) -> Result<Model, String> {
+    load::load(assets, path, false)
+}
+
+/// The moves of all packs of a game.
+pub fn library(assets: &Rc<dyn AssetSource>) -> Arc<moves::Library> {
+    LIBRARY.with_borrow_mut(|l| match l {
+        Some((src, l)) if src.ptr_eq(&Rc::downgrade(assets)) => l.clone(),
+        _ => {
+            let new = Arc::new(moves::Library::open(&**assets));
+            *l = Some((Rc::downgrade(assets), new.clone()));
+            new
+        }
+    })
+}
+
+/// Forget a changed file, or everything when `path` is empty.
+pub fn invalidate(path: &str) {
+    if path.is_empty() || path.starts_with("packs/") {
+        LIBRARY.take();
+        MODELS.take();
+        return;
+    }
+    // A `.gltf` also depends on the files beside it, so any change there drops it.
+    let dir = path.rfind('/').map_or("", |i| &path[..=i]);
+    MODELS.with_borrow_mut(|c| c.retain(|k, _| k != path && !(k.ends_with(".gltf") && k.starts_with(dir))));
+}
+
+/// Split `models/a.glb#Mesh` into file and mesh name.
+fn split(path: &str) -> (&str, Option<&str>) {
+    path.split_once('#').map_or((path, None), |(f, m)| (f, Some(m)))
+}
+
+impl Model {
+    /// Parts of one mesh by mesh or node name, or of the whole model.
+    pub fn parts(&self, name: Option<&str>) -> Result<&[Part], String> {
+        let Some(name) = name else { return Ok(&self.flat) };
+        let by_node = || self.nodes.iter().find(|n| n.name == name).and_then(|n| n.mesh);
+        let mesh = self.meshes.iter().position(|m| m.name == name).or_else(by_node);
+        mesh.map(|m| &self.meshes[m].parts[..]).ok_or_else(|| format!("{} has no mesh `{name}`. Meshes: {}", self.path, self.meshes.iter().map(|m| &*m.name).collect::<Vec<_>>().join(", ")))
+    }
+
+    /// What the file contains, for agents: sizes, meshes, animations, materials and problems.
+    pub fn describe(&self) -> serde_json::Value {
+        let v = |v: Vec3| json!(v.to_array().map(|x| (x as f64 * 1e4).round() / 1e4));
+        let size = self.max - self.min;
+        let mut notes = Vec::new();
+        if size.max_element() > 100.0 {
+            notes.push(format!("The model is {:.0} m large; it may be in centimetres. Use a scale of 0.01.", size.max_element()));
+        } else if size.max_element() < 0.05 {
+            notes.push(format!("The model is only {:.4} m large.", size.max_element()));
+        }
+        if self.flat.is_empty() {
+            notes.push("The default scene contains no triangles.".into());
+        }
+        let tree = |i: &usize| {
+            let n = &self.nodes[*i];
+            json!({"name": n.name, "parent": n.parent.map(|p| &self.nodes[p].name), "mesh": n.mesh.map(|m| &self.meshes[m].name)})
+        };
+        json!({
+            "file": self.path,
+            "bounds": {"min": v(self.min), "max": v(self.max), "size": v(size)},
+            "triangles": self.flat.iter().map(|p| p.mesh.indices.len() / 3).sum::<usize>(),
+            "animations": self.animations.iter().map(|a| json!({"name": a.name, "seconds": (a.length as f64 * 1e3).round() / 1e3})).collect::<Vec<_>>(),
+            "person": match &self.human {
+                Ok(h) => json!({"leg": (h.leg as f64 * 1e3).round() / 1e3, "moves_from_packs": self.library.names().count()}),
+                Err(missing) => json!(format!("no; bones not found: {missing}")),
+            },
+            "meshes": self.meshes.iter().map(|m| {
+                let bound = |f: fn(Vec3, Vec3) -> Vec3, g: fn(&Mesh) -> Vec3| m.parts.iter().map(|p| g(&p.mesh)).reduce(f).unwrap_or_default();
+                let (lo, hi) = (bound(Vec3::min, |m| m.min), bound(Vec3::max, |m| m.max));
+                json!({
+                    "name": m.name, "use_as": format!("{}#{}", self.path, m.name), "min": v(lo), "max": v(hi),
+                    "triangles": m.parts.iter().map(|p| p.mesh.indices.len() / 3).sum::<usize>(),
+                    "triangles_far_away": m.parts.iter().map(|p| p.mesh.least() / 3).sum::<usize>(),
+                    "vertices": m.parts.iter().map(|p| p.mesh.vertices.len()).sum::<usize>(),
+                    "materials": m.parts.iter().map(|p| &p.material.name).collect::<Vec<_>>(),
+                    "skinned": m.parts.iter().any(|p| !p.mesh.skin.is_empty()),
+                    "morph_targets": m.parts.first().map_or(0, |p| p.mesh.morphs.len()),
+                })
+            }).collect::<Vec<_>>(),
+            "materials": self.materials.iter().map(|m| json!({"name": m.name, "albedo": m.albedo.to_array(), "albedo_texture": &*m.albedo_texture, "metallic": m.metallic, "roughness": m.roughness})).collect::<Vec<_>>(),
+            "images": self.images.iter().map(|i| [i.width, i.height]).collect::<Vec<_>>(),
+            "nodes": self.order.iter().map(tree).collect::<Vec<_>>(),
+            "joints": self.skins.iter().map(|s| s.joints.len()).collect::<Vec<_>>(),
+            "notes": notes,
+        })
+    }
+}
+
+/// Meshes and own materials of a `MeshInstance3D` or `MultiMeshInstance3D`. The node's
+/// `material` property is not applied here.
+pub fn node_parts(w: &World, id: NodeId) -> Result<Vec<Part>, String> {
+    use nodes::MeshInstance3D as M;
+    let n = w.node(id);
+    let one = |mesh| Ok(vec![Part { mesh, material: default_material() }]);
+    match n.str(M::mesh) {
+        "file" => {
+            let (file, mesh) = split(n.str(M::mesh_file));
+            if file.is_empty() {
+                return Err("mesh is `file` but mesh_file is empty".into());
+            }
+            Ok(load(&w.assets, file)?.parts(mesh)?.to_vec())
+        }
+        "custom" => one(Arc::new(Mesh::from_value(&w.resource(id, M::custom)?)?)),
+        kind => {
+            let (size, seg) = (n.vec3(M::size), n.i64(M::segments) as u32);
+            let key = (kind.to_string(), size.to_array().map(f32::to_bits), seg);
+            one(PRIMITIVES.with_borrow_mut(|c| {
+                // Tweened sizes would otherwise pile up.
+                if c.len() > 512 {
+                    c.clear();
+                }
+                c.entry(key).or_insert_with(|| Arc::new(primitive(kind, size, seg))).clone()
+            }))
+        }
+    }
+}
+
+fn default_material() -> Arc<Material> {
+    thread_local!(static M: Arc<Material> = Default::default());
+    M.with(Arc::clone)
+}
+
+/// For `World::mesh_loader`: triangles in the node's or file's local space.
+pub fn mesh_loader(w: &World, r: MeshRef) -> Result<TriMesh, String> {
+    let parts = match r {
+        MeshRef::File(p) => {
+            let (file, mesh) = split(p);
+            load(&w.assets, file)?.parts(mesh)?.to_vec()
+        }
+        MeshRef::Node(id) => {
+            let n = w.get_node(id).ok_or("the node no longer exists")?;
+            if n.is(nodes::Model3D::ID) {
+                load(&w.assets, n.str(nodes::Model3D::model))?.flat.clone()
+            } else if n.is(nodes::MeshInstance3D::ID) {
+                node_parts(w, id)?
+            } else {
+                return Err(format!("{} is a {}, not a MeshInstance3D or Model3D", w.path_of(id), n.node_type().name()));
+            }
+        }
+    };
+    let mut out = TriMesh::default();
+    let mut add = |m: Mat4| {
+        for p in &parts {
+            let base = out.positions.len() as u32;
+            out.positions.extend(p.mesh.vertices.iter().map(|v| m.transform_point3(v.position.into())));
+            out.indices.extend(p.mesh.indices.iter().map(|i| i + base));
+        }
+    };
+    match r {
+        MeshRef::Node(id) if w.node(id).is(nodes::MultiMeshInstance3D::ID) => {
+            w.node(id).v(nodes::MultiMeshInstance3D::instances).as_list().iter().for_each(|v| add(instance_transform(v)));
+        }
+        _ => add(Mat4::IDENTITY),
+    }
+    if out.indices.is_empty() {
+        return Err("the mesh has no triangles".into());
+    }
+    // Vertices of simpler versions would change shapes, and nothing that is only for the eye may do so.
+    let mut used = vec![false; out.positions.len()];
+    out.indices.iter().for_each(|i| used[*i as usize] = true);
+    let mut n = 0;
+    let new: Vec<u32> = used.iter().map(|u| { n += *u as u32; n.wrapping_sub(1) }).collect();
+    out.indices.iter_mut().for_each(|i| *i = new[*i as usize]);
+    let mut u = used.iter();
+    out.positions.retain(|_| *u.next().expect("one each"));
+    Ok(out)
+}
+
+/// The node's `material` property when it is set.
+pub fn node_material(w: &World, id: NodeId) -> Result<Option<Material>, String> {
+    let v = w.resource(id, nodes::GeometryInstance3D::material)?;
+    match &v {
+        Value::Map(m) if !m.is_empty() => Material::from_value(&v).map(Some),
+        _ => Ok(None),
+    }
+}

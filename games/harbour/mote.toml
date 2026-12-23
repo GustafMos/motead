@@ -1,0 +1,37 @@
+name = "harbour"
+version = "1.0.0"
+id = "com.example.harbour"
+description = "Run a harbour town for ten days: names, needs, weather, choices. Nearly everything is interface."
+main_scene = "main.scene"
+
+[window]
+width = 1280
+height = 720
+stretch = "expand"
+icon = "art/icon.png"
+
+[render]
+clear_color = "#2b6a78"
+
+[audio]
+master_volume_db = -2
+[audio.buses.Music]
+volume_db = -10
+[audio.buses.SFX]
+volume_db = -4
+reverb = 0.12
+[audio.buses.UI]
+volume_db = -4
+
+[input]
+pan_left = ["key:A", "axis:right_x-"]
+pan_right = ["key:D", "axis:right_x+"]
+pan_up = ["key:W", "axis:right_y-"]
+pan_down = ["key:S", "axis:right_y+"]
+next_panel = ["key:E", "pad:r1"]
+prev_panel = ["key:Q", "pad:l1"]
+hold_time = ["key:P", "pad:north"]
+faster = ["key:F", "pad:r2"]
+zoom_in = ["key:X"]
+zoom_out = ["key:Z", "pad:l2"]
+menu = ["key:F10", "pad:start"]

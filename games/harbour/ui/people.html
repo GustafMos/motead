@@ -1,0 +1,25 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/controls.css">
+<link rel="stylesheet" href="ui/win.css">
+<style>
+  .tools { position: absolute; left: 0.8rem; right: 0.8rem; top: 0.6rem; height: 2.2rem; display: flex; gap: 0.6rem; align-items: center; }
+  #find { flex: 1; width: 6rem; height: 2.1rem; padding: 0.2rem 0.7rem; font-family: Caladea; font-size: 1rem; color: var(--ink); background: var(--paper2); border: 0.1rem solid var(--edge); border-radius: 1rem; } #find::placeholder { color: var(--soft); }
+  select { height: 2.1rem; font-family: Caladea; font-size: 1rem; color: var(--ink); background: var(--paper2); border: 0.1rem solid var(--edge); border-radius: 0.4rem; padding: 0.2rem 0.6rem; } select::options { background: var(--paper); color: var(--ink); border: 0.1rem solid var(--edge); }
+  .heads { position: absolute; left: 0.8rem; right: 1.6rem; top: 3.3rem; height: 2.2rem; display: flex; align-items: center; } .heads button { border: 0; background: transparent; padding: 0.2rem 0.3rem; font-weight: 700; text-align: left; border-radius: 0.3rem; white-space: nowrap; } .heads button:hover { background: var(--glow); }
+  .c1 { flex: 1; } .c2 { width: 3.6rem; } .c3 { width: 7rem; } .c4 { width: 6.5rem; } .heads .c1 { margin-left: 2.4rem; }
+  .list { position: absolute; left: 0.8rem; right: 0.8rem; top: 5.7rem; overflow-y: auto; scrollbar-width: thin; border-top: 0.1rem solid var(--line); }
+  .row { display: flex; align-items: center; padding: 0 0.3rem; cursor: pointer; } .row.odd { background: var(--paper2); } .row:hover { background: var(--glow); } .row:focus { outline-offset: -0.2rem; background: var(--glow); }
+  .row img { width: 2rem; height: 2rem; border-radius: 50%; margin-right: 0.5rem; border: 0.08rem solid var(--edge); } .row div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meter { display: flex; align-items: center; gap: 0.4rem; } .track { width: 3.6rem; height: 0.6rem; background: var(--deep); border-radius: 0.3rem; } .track div { height: 100%; border-radius: 0.3rem; } .track .good { background: var(--good); } .track .mid { background: var(--mid); } .track .bad { background: var(--bad); }
+  .none { padding: 2rem; text-align: center; color: var(--soft); font-style: italic; } .count { white-space: nowrap; color: var(--soft); font-size: 0.9rem; }
+</style>
+<component src="ui/win.part">
+  <div class="tools"><input id="find" type="text" placeholder="{{t.find}}" maxlength="20"><select id="filter" value="{{filter}}"><option value="all">{{t.all}}</option><option value="unhappy">{{t.unhappy}}</option><option value="idle">{{t.idle}}</option><option value="sick">{{t.sick}}</option><option value="homeless">{{t.homeless}}</option><option value="at">{{t.here}}</option></select><span class="count num">{{count}}</span></div>
+  <div class="heads"><button id="sort-name" class="c1">{{t.name}} {{s_name}}</button><button id="sort-age" class="c2">{{t.age}} {{s_age}}</button><button id="sort-job" class="c3">{{t.work}} {{s_job}}</button><button id="sort-mood" class="c4">{{t.mood}} {{s_mood}}</button></div>
+  <div id="list" class="list" style="height:{{lh}}px">
+    <div style="height:{{before}}px"></div>
+    <div class="row {{p.odd ? 'odd' : ''}}" id="row-{{p.id}}" tabindex="0" data-for="p in rows" style="height:{{rowh}}px"><img src="art/faces/{{p.face}}.png"><div class="c1">{{p.name}}</div><div class="c2 num">{{p.age}}</div><div class="c3 {{p.sick ? 'bad' : ''}}">{{p.sick ? t.sick : p.job}}</div><div class="c4 meter"><div class="track"><div class="{{p.tone}}" style="width:{{p.mood}}%"></div></div><span class="num {{p.tone}}">{{p.mood}}</span></div></div>
+    <div style="height:{{after}}px"></div>
+    <div class="none" data-if="empty">{{t.nobody}}</div>
+  </div>
+</component>

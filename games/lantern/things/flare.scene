@@ -1,0 +1,37 @@
+[Node2D] Flare
+  script = "Flare"
+  z_index = 30
+  [DrawShape2D] Ring
+    shape = "ring"
+    size = [20, 20]
+    param = 96
+    z_index = 25
+    color = "#ffd68a"
+    unshaded = true
+    blend_mode = "add"
+  [Sprite2D] Flash
+    texture = "art/glow.png"
+    modulate = "#ffc888a0"
+    z_index = 25
+    blend_mode = "add"
+    unshaded = true
+  [PointLight2D] Light
+    shadow_enabled = true
+    shadow_filter_smooth = 16
+    groups = ["glow"]
+    falloff = 1.5
+    color = "#ffb464"
+    energy = 2
+    radius = 380
+  [Particles2D] Sparks
+    one_shot = true
+    explosiveness = 1
+    amount = 40
+    lifetime = 0.7
+    spread = 180
+    initial_velocity = [90, 330]
+    gravity = [0, 60]
+    damping = 220
+    particle_size = [2, 5]
+    colors = ["#fff6da", "#ffb454", "#ff602000"]
+    unshaded = true

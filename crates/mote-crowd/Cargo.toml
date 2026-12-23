@@ -1,0 +1,13 @@
+[package]
+name = "mote-crowd"
+description = "Thousands of walking units: shared paths, avoidance, sight and neighbour queries"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mote-core = { path = "../mote-core" }
+serde = { workspace = true }
+bincode = "1"
+libm = "0.2"

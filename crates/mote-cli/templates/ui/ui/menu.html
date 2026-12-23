@@ -1,0 +1,19 @@
+<link rel="stylesheet" href="ui/menu.css">
+<div class="page" data-if="page == 'menu'">
+  <h1>{TITLE}</h1>
+  <button id="play">Play</button>
+  <button id="settings">Settings</button>
+  <button id="quit">Quit</button>
+</div>
+<div class="page" data-if="page == 'settings'">
+  <h1>Settings</h1>
+  <div class="row"><label for="volume">Volume</label><input id="volume" type="range" min="0" max="100" step="5" value="{{volume}}"><span>{{volume}}%</span></div>
+  <button id="back">Back</button>
+</div>
+<div class="page" data-if="page == 'play'">
+  <h1 id="points">{{points}}</h1>
+  <button id="work">Work</button>
+  <button id="buy" disabled="{{points < price}}">Hire a hand for {{price}}</button>
+  <p id="hands">{{hands}} at work</p>
+  <button id="back">Back</button>
+</div>

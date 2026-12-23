@@ -1,0 +1,16 @@
+[Node2D] Dark
+  script = "Dark"
+  z_index = 60
+  doc = "The chase of level 3: a wall of darkness that follows from the left."
+  [DrawShape2D] Mass
+    position = [-700, 432]
+    size = [1500, 1000]
+    unshaded = true
+    shader = {"shader": "shaders/dark.wgsl", "params": {"reach": 80, "rim": "#5b2a7a", "strength": 1}}
+  [Node2D] Eyes
+  [AudioStreamPlayer2D] Roar
+    bus = "SFX"
+    looping = true
+    max_distance = 900
+    position = [0, 400]
+    synth = {"wave": "noise", "attack": 0.5, "hold": 1.4, "decay": 0.8, "low_pass": 260, "drive": 0.4, "volume": 0.8, "overlap": 0.7, "layers": [{"wave": "saw", "freq": 38, "attack": 0.5, "hold": 1.4, "decay": 0.8, "low_pass": 180, "vibrato": [5, 0.04], "volume": 0.6}]}

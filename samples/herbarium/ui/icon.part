@@ -1,0 +1,8 @@
+<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="{{ink}}" stroke-width="2" stroke-linecap="round">
+  <path data-if="of == 'water'" fill="{{ink}}" d="M12 3 C15 8 18 11 18 15 A6 6 0 0 1 6 15 C6 11 9 8 12 3 Z"/>
+  <g data-if="of == 'sun'"><circle cx="12" cy="12" r="4" fill="{{ink}}"/><path data-for="i in 8" d="M12 5 L12 2" transform="rotate({{i * 45}} 12 12)"/></g>
+  <path data-if="of == 'feed'" fill="{{ink}}" d="M3 19 C6 19 7 9 12 9 C17 9 18 19 21 19 Z M12 5 L12 4 M7 7 L6 6 M17 7 L18 6"/>
+  <path data-if="of == 'harvest'" d="M4 10 L20 10 L17 20 L7 20 Z M7 10 C7 2 17 2 17 10"/>
+  <path data-if="of == 'lift'" d="M12 15 L12 3 M7 8 L12 3 L17 8 M5 20 L19 20"/>
+  <path data-if="of == 'leaf'" d="M12 21 L12 9 M12 15 C5 15 3 10 3 6 C8 6 12 9 12 15 M12 12 C12 6 16 3 21 3 C21 8 18 12 12 12"/>
+</svg>

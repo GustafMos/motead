@@ -1,0 +1,23 @@
+name = "Coin Run"
+version = "1.2.0"
+id = "dev.mote.coinrun"
+description = "Test game for mote-player: 2D, tiles, C#, interface, sound. Collect all coins."
+main_scene = "main.scene"
+
+[window]
+width = 640
+height = 360
+stretch = "keep"
+icon = "art/icon.png"
+
+[render]
+texture_filter = "nearest"
+
+[input]
+left = ["key:A", "key:ArrowLeft", "pad:left", "axis:left_x-"]
+right = ["key:D", "key:ArrowRight", "pad:right", "axis:left_x+"]
+jump = ["key:Space", "mouse:left", "pad:south"]
+pause = ["key:Escape", "pad:start"]
+
+[export]
+exclude = ["art/sources/*"]

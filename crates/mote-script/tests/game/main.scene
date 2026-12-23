@@ -1,0 +1,20 @@
+[Node2D] Level
+  script = "Level"
+  [Node2D] Hero
+    script = "Hero"
+    position = [10, 20]
+    max_health = 50
+    mode = "run"
+    target = "../Goal"
+    tint = "#ff0000"
+    points = [[1, 2], [3, 4]]
+    on died -> ../Goal.hide
+    on hurt -> ../Counter.OnHurt
+    [Node2D] Hand
+    [Timer] Clock
+      wait_time = 0.25
+      autostart = true
+  [Node2D] Goal
+    position = [100, 0]
+  [Node] Counter
+    script = "Counter"

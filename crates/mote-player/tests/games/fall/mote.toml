@@ -1,0 +1,11 @@
+name = "Fall"
+version = "0.1.0"
+id = "dev.mote.fall"
+description = "Test game for mote-player without scripts, so it can be exported for other systems: crates fall in 3D."
+main_scene = "main.scene"
+
+[window]
+width = 640
+height = 360
+stretch = "keep"
+icon = "icon.png"

@@ -1,0 +1,12 @@
+<svg class="plant" viewBox="-60 -160 120 160">
+  <g transform="scale({{0.4 + grown * 0.2}})" stroke="#5f8f5c" fill="none" stroke-width="3" stroke-linecap="round">
+    <path d="M0 0 C-7 -40 7 -80 0 -{{seed == 2 ? 140 : 118}}"/>
+    <g data-if="seed != 2" fill="#5f8f5c" stroke="none"><path d="M-2 -22 C-14 -44 -34 -46 -44 -40 C-36 -24 -18 -16 -2 -22 Z"/><path d="M0 -40 C8 -62 26 -66 38 -62 C32 -46 16 -36 0 -40 Z"/></g>
+    <g data-if="seed == 2" stroke="{{color}}" stroke-width="5"><path data-for="i in 8" d="M0 -{{14 + i * 16}} q {{26 - i * 2.4}} -16 {{46 - i * 5}} -2 M0 -{{14 + i * 16}} q -{{26 - i * 2.4}} -16 -{{46 - i * 5}} -2"/></g>
+    <g data-if="grown < 3 && seed != 2" fill="{{color}}" stroke="none"><ellipse cx="0" cy="-122" rx="7" ry="11"/></g>
+    <g data-if="grown == 3 && seed == 0" stroke="none"><circle cx="-16" cy="-122" r="19" fill="#b93d2b"/><circle cx="16" cy="-122" r="19" fill="#c94733"/><circle cx="0" cy="-134" r="20" fill="{{color}}"/><circle cx="0" cy="-114" r="17" fill="#ee6a4e"/><circle cx="0" cy="-122" r="7" fill="#2a1a1a"/></g>
+    <g data-if="grown == 3 && seed == 1" stroke="none" fill="{{color}}"><path data-for="i in 7" transform="translate(0 {{-58 - i * 11}}) scale({{(1 - i * 0.1) * (i % 2 * 2 - 1)}} {{1 - i * 0.1}}) rotate(-38)" d="M-3 0 C2 -5 8 -3 9 4 C10 12 13 17 16 22 C10 27 -2 27 -8 22 C-5 16 -6 6 -3 0 Z"/></g>
+    <g data-if="grown == 3 && seed == 3" stroke="none"><g stroke="{{color}}" stroke-width="4"><path data-for="i in 9" d="M0 -120 L0 -152" transform="rotate({{i * 14 - 56}} 0 -112)"/></g><ellipse cx="0" cy="-112" rx="14" ry="15" fill="#4f7d56"/></g>
+    <g data-if="grown == 3 && seed == 4" stroke="#a9a483" stroke-width="1.5" fill="{{color}}"><ellipse data-for="i in 7" cx="{{(i % 2 * 2 - 1) * (20 - i * 2)}}" cy="{{-58 - i * 13}}" rx="{{15 - i}}" ry="{{12 - i * 0.8}}"/></g>
+  </g>
+</svg>

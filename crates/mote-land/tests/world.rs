@@ -1,0 +1,317 @@
+use mote_core::glam::Vec3;
+use mote_core::{MemoryAssets, Settings, Value, World};
+use mote_crowd::Crowd;
+use mote_land::Lands;
+use std::rc::Rc;
+
+/// A small land, so that tests start quickly.
+const RECIPE: &str = r##"{
+  "size": 8000,
+  "bands": [
+    {"name": "hills", "at": 0.2, "height": 300, "relief": 200, "woods": 0.4, "fields": 0.6, "trees": [["spruce", 1]], "names": ["Upper", "Lower", "Inner"]},
+    {"name": "plain", "at": 0.7, "height": 60, "relief": 15, "rough": 0.5, "woods": 0.1, "fields": 0.9, "trees": [["spruce", 1]], "names": ["East", "West", "North"]}
+  ],
+  "houses": [{"name": "cottage", "width": 9, "depth": 7, "height": 4}],
+  "trees": [{"name": "spruce", "height": 15, "width": 5, "color": "#2f4a2e"}],
+  "places": [{"kind": "village", "count": 8, "layout": "along", "radius": 130, "people": 150, "apart": 900, "houses": [["cottage", 1]]}]
+}"##;
+
+fn world() -> World {
+    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n"), ("land.json", RECIPE)]);
+    let mut w = World::new(Settings::default(), Rc::new(files));
+    w.add_module(Box::new(Lands::new()));
+    w.add_module(Box::new(Crowd::new()));
+    w.start().unwrap();
+    call(&mut w, "land.open", &["land.json".into(), 7.into()]);
+    let kind = |team: i64, speed: f64| Value::from_json(&serde_json::json!({"team": team, "speed": speed, "colors": ["#ffffff", "#808080"]}));
+    call(&mut w, "folk.set_kinds", &[vec![kind(1, 1.4), kind(2, 0.8)].into()]);
+    w
+}
+fn call(w: &mut World, f: &str, a: &[Value]) -> Value {
+    w.call_global(f, a).unwrap_or_else(|e| panic!("{e}"))
+}
+fn field(v: &Value, k: &str) -> Value {
+    v.field(k).clone()
+}
+fn villages(w: &mut World) -> Vec<Vec3> {
+    call(w, "land.places", &["village".into()]).as_list().iter().map(|p| field(p, "position").as_vec3()).collect()
+}
+fn positions(w: &mut World, who: &Value) -> Vec<Vec3> {
+    call(w, "folk.positions", &[who.clone()]).as_list().iter().map(|p| p.as_vec3()).collect()
+}
+/// Somebody around whom the world runs in full detail.
+fn watcher(w: &mut World, at: Vec3, reach: f64) -> Value {
+    call(w, "land.load_now", &[at.into(), 100.0.into()]);
+    let u = call(w, "crowd.add", &[at.into(), 0.into()]);
+    call(w, "land.watch", &[vec![u.clone()].into(), reach.into()]);
+    u
+}
+fn flat(a: Vec3, b: Vec3) -> f32 {
+    ((a.x - b.x).powi(2) + (a.z - b.z).powi(2)).sqrt()
+}
+
+#[test]
+fn a_band_goes_in_and_out_of_detail_a_thousand_times_and_stays_the_same() {
+    let mut w = world();
+    let v = villages(&mut w);
+    let (a, b) = (v[0], *v[1..].iter().min_by(|p, q| flat(**p, v[0]).total_cmp(&flat(**q, v[0]))).unwrap());
+    let who: Value = (0..23).map(|i| call(&mut w, "folk.add", &[(a + Vec3::new((i % 5) as f32 * 1.3, 0.0, (i / 5) as f32 * 1.3)).into(), if i < 20 { 0.into() } else { 1.into() }])).collect::<Vec<_>>().into();
+    let far = Vec3::new(-a.x.signum() * 3500.0, 0.0, -a.z.signum() * 3500.0);
+    let u = watcher(&mut w, far, 200.0);
+    let (mut goal, mut changes, mut arrived) = (b, 0, 0);
+    assert_ne!(call(&mut w, "folk.send", &[who.clone(), goal.into()]), Value::Int(0));
+    let mut before = positions(&mut w, &who);
+    let (mut worst, mut near, mut since) = (0.0f32, false, 0);
+    while changes < 1000 || arrived < 2 {
+        w.step(vec![]);
+        since += 1;
+        let now = positions(&mut w, &who);
+        let mut changed = false;
+        for e in call(&mut w, "folk.events", &[]).as_list().iter() {
+            match field(e, "event").as_str() {
+                "woke" | "slept" => {
+                    assert_eq!(field(e, "people").as_list().len(), 23, "a group changes as one");
+                    changed = true;
+                    changes += 1;
+                }
+                "arrived" => {
+                    let far: Vec<f32> = now.iter().map(|p| flat(*p, goal)).filter(|d| *d > 14.0).collect();
+                    assert!(far.len() <= 4, "arrived elsewhere, {far:?} m away");
+                    goal = if goal == b { a } else { b };
+                    arrived += 1;
+                    assert_ne!(call(&mut w, "folk.send", &[who.clone(), goal.into()]), Value::Int(0));
+                }
+                other => panic!("{other}"),
+            }
+        }
+        // Nobody jumps, whether they change or not.
+        let step = now.iter().zip(&before).map(|(p, q)| flat(*p, *q)).fold(0.0, f32::max);
+        worst = worst.max(step);
+        assert!(step < 0.8, "{step} m in one tick, {}", if changed { "at a change" } else { "on the way" });
+        before = now;
+        let units = call(&mut w, "folk.units", &[who.clone()]);
+        let full = units.as_list().iter().filter(|u| u.as_i64() != 0).count();
+        assert!(full == 0 || full == 23);
+        assert_eq!(call(&mut w, "crowd.count", &[]).as_i64(), full as i64 + 1);
+        if (full > 0) != near || since > 2000 {
+            assert!(since <= 2000, "never changed");
+            (near, since) = (full > 0, 0);
+        }
+        if since == 40 {
+            // The watcher jumps away, or to the band.
+            let to = if near { far } else { before[0] + Vec3::new(60.0, 0.0, 0.0) };
+            call(&mut w, "crowd.place", &[u.clone(), to.into()]);
+        }
+    }
+    assert_eq!(call(&mut w, "folk.count", &[]).as_list(), [Value::Int(20), Value::Int(3)]);
+    assert!(arrived >= 1, "they get on: {} m from {goal}, {} m apart, in {} s", flat(before[0], goal), flat(a, b), w.tick / 60);
+    println!("largest step in a tick {worst} m, arrived {arrived} times");
+}
+
+#[test]
+fn going_back_in_time_repeats_exactly() {
+    let mut w = world();
+    call(&mut w, "folk.scatter", &[1.into(), 3000.into()]);
+    call(&mut w, "folk.scatter", &[0.into(), 200.into()]);
+    let v = villages(&mut w);
+    let u = watcher(&mut w, v[2], 250.0);
+    let door = field(&call(&mut w, "land.houses", &[v[2].into(), 100.0.into()]).as_list()[0], "door").as_vec3();
+    call(&mut w, "crowd.set_cell", &[door.into(), "f".into()]);
+    let mut saves = vec![];
+    let mut hashes = vec![];
+    let play = |w: &mut World, t: u64| {
+        if t % 200 == 50 {
+            call(w, "folk.noise", &[v[(t / 200 % 3) as usize].into(), 700.0.into(), 2.into()]);
+        }
+        if t % 300 == 100 {
+            // There and back, so the changed fence is unloaded and loaded again.
+            call(w, "crowd.place", &[u.clone(), v[if t % 600 < 300 { 3 } else { 2 }].into()]);
+        }
+        w.step(vec![]);
+    };
+    for t in 0..1500 {
+        if t % 130 == 0 {
+            saves.push((t, w.save_snapshot()));
+        }
+        play(&mut w, t);
+        hashes.push(w.state_hash());
+    }
+    assert!(call(&mut w, "folk.bands", &[]).as_list().len() > 3);
+    assert_eq!(call(&mut w, "folk.count", &[]).as_list(), [Value::Int(200), Value::Int(3000)]);
+    for (t, s) in saves.into_iter().rev() {
+        w.load_snapshot(&s).unwrap();
+        for k in t..(t + 260).min(1500) {
+            play(&mut w, k);
+            assert_eq!(w.state_hash(), hashes[k as usize], "tick {k} after going back to {t}");
+        }
+    }
+    call(&mut w, "crowd.place", &[u.clone(), v[2].into()]);
+    call(&mut w, "land.load_now", &[v[2].into(), 200.0.into()]);
+    assert_eq!(call(&mut w, "crowd.get_cell", &[door.into()]).as_str(), "f", "changes stay");
+}
+
+#[test]
+fn sounds_gather_the_dead_and_groups_become_one() {
+    let mut w = world();
+    let v = villages(&mut w);
+    let who: Vec<Value> = (0..200).map(|i| {
+        let d = Vec3::new(((i * 37) % 600) as f32 - 300.0, 0.0, ((i * 91) % 600) as f32 - 300.0);
+        call(&mut w, "folk.add", &[(v[0] + d).into(), 1.into()])
+    }).collect();
+    let who: Value = who.into();
+    let mean = |w: &mut World| positions(w, &who).iter().map(|p| flat(*p, v[0])).sum::<f32>() / 200.0;
+    let before = mean(&mut w);
+    let heard = call(&mut w, "folk.noise", &[v[0].into(), 500.0.into(), 2.into()]).as_i64();
+    assert!((80..200).contains(&heard), "{heard}");
+    let groups = call(&mut w, "folk.bands", &[]).as_list().len();
+    for _ in 0..60 * 600 {
+        w.step(vec![]);
+    }
+    let after = mean(&mut w);
+    assert!(after < before * 0.6, "{before} to {after} m");
+    assert!(groups > 20);
+    assert_eq!(call(&mut w, "folk.count", &[]).as_list()[1], Value::Int(200));
+}
+
+#[test]
+fn the_same_place_is_the_same_whoever_asks_and_edges_fit() {
+    use mote_land::ground::{For, Land, CHUNK};
+    let recipe = || mote_land::recipe::Recipe::parse(RECIPE).unwrap();
+    let (a, b) = (Land::new(recipe(), 7), Land::new(recipe(), 7));
+    assert_eq!(a.houses.len(), b.houses.len());
+    assert!(a.houses.len() > 40);
+    for c in [(0, 0), (-9, 12), (20, -25), (-30, -30)] {
+        let (s, t, right) = (a.walked(c), b.walked(c), b.walked((c.0 + 1, c.1)));
+        assert_eq!(s.height, t.height);
+        for z in 0..s.n {
+            assert_eq!(s.height[z * s.n + s.n - 1], right.height[z * s.n]);
+        }
+        assert_eq!(a.trees(c, &s), b.trees(c, &t));
+        // What is drawn far away has the same points.
+        let at = mote_core::glam::DVec2::new(c.0 as f64, c.1 as f64) * CHUNK as f64;
+        let (fine, coarse) = (a.surface(at, 2.0, 65, For::Sight), a.surface(at, 16.0, 9, For::Sight));
+        let half = a.surface(at, 4.0, 33, For::Sight);
+        assert!((0..33 * 33).all(|i| half.height[i] == fine.height[i % 33 * 2 + i / 33 * 2 * 65]));
+        // Farther away the smallest bumps are left out.
+        for i in 0..81 {
+            let d = (coarse.height[i] - fine.height[i % 9 * 8 + i / 9 * 8 * 65]).abs();
+            assert!(d < 1.5, "{d} m at {i} of {c:?}");
+        }
+    }
+    let other = Land::new(recipe(), 8);
+    assert_ne!(other.network.sites[0].at, a.network.sites[0].at);
+}
+
+#[test]
+fn mistakes_are_explained() {
+    let mut w = world();
+    let e = |w: &mut World, f: &str, a: &[Value]| w.call_global(f, a).unwrap_err();
+    assert!(e(&mut w, "land.open", &["none.json".into()]).contains("there is no file none.json"));
+    assert!(e(&mut w, "folk.add", &[Vec3::ZERO.into(), 5.into()]).contains("no kind 5"));
+    assert!(e(&mut w, "folk.positions", &[vec![Value::Int(3)].into()]).contains("no person 3"));
+}
+
+#[test]
+fn drawing_covers_the_land_and_changes_nothing() {
+    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Ground\n  [LandMesh3D] Trees\n    part = \"trees\"\n  [CrowdInstance3D] People\n"), ("land.json", RECIPE)]);
+    let mut w = World::new(Settings::default(), Rc::new(files));
+    w.add_module(Box::new(Lands::new()));
+    w.add_module(Box::new(Crowd::new()));
+    w.start().unwrap();
+    call(&mut w, "land.open", &["land.json".into(), 7.into()]);
+    call(&mut w, "folk.set_kinds", &[vec![Value::from_json(&serde_json::json!({"team": 1, "speed": 1.0}))].into()]);
+    let v = villages(&mut w)[0];
+    for i in 0..30 {
+        call(&mut w, "folk.add", &[(v + Vec3::new(100.0 + i as f32 * 20.0, 0.0, 0.0)).into()]);
+    }
+    watcher(&mut w, v, 300.0);
+    let find = |w: &World, name: &str| w.subtree(w.root).into_iter().find(|n| w.path_of(*n).ends_with(name)).unwrap();
+    let (ground, trees, people) = (find(&w, "Ground"), find(&w, "Trees"), find(&w, "People"));
+    let before = w.state_hash();
+    // While the camera flies, coarse squares stand in for fine ones, but never leave a gap.
+    for i in 0..60 {
+        let eye = v + Vec3::new(i as f32 * 30.0, 80.0, 0.0);
+        let area: f64 = w.made(ground, eye).iter().map(|m| (m.at.custom[0] as f64 * 32.0).powi(2)).sum();
+        assert_eq!(area, 32768.0f64.powi(2), "picture {i}");
+    }
+    assert_eq!(w.state_hash(), before);
+    // Everyone is drawn once, near or far.
+    for _ in 0..200 {
+        assert_eq!(w.placed(people, 1.0).len(), 31);
+        w.step(vec![]);
+    }
+    assert!(call(&mut w, "crowd.count", &[]).as_i64() > 3);
+    // A felled tree is gone from the picture and stays gone.
+    let tree = call(&mut w, "land.trees", &[v.into(), 300.0.into()]).as_list()[0].clone();
+    let at = field(&tree, "position").as_vec3();
+    let stands = |w: &World| w.made(trees, v).iter().any(|m| flat(m.at.position, at) < 0.01);
+    assert!(stands(&w));
+    call(&mut w, "land.remove", &[field(&tree, "id")]);
+    assert!(!stands(&w));
+    let s = w.save_snapshot();
+    w.load_snapshot(&s).unwrap();
+    assert!(!stands(&w));
+}
+
+#[test]
+fn a_game_can_open_a_house() {
+    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Houses\n    part = \"houses\"\n"), ("land.json", RECIPE)]);
+    let mut w = World::new(Settings::default(), Rc::new(files));
+    w.add_module(Box::new(Lands::new()));
+    w.add_module(Box::new(Crowd::new()));
+    w.start().unwrap();
+    call(&mut w, "land.open", &["land.json".into(), 7.into()]);
+    call(&mut w, "folk.set_kinds", &[vec![Value::from_json(&serde_json::json!({"team": 1, "speed": 1.0}))].into()]);
+    // All of them live between walls.
+    call(&mut w, "folk.scatter", &[0.into(), 300.into(), 1.into(), 1.0.into(), 1.0.into()]);
+    let all: Value = (0..300i64).map(Value::from).collect::<Vec<_>>().into();
+    let homes = call(&mut w, "folk.positions", &[all]).as_list().iter().map(|p| p.as_vec3()).collect::<Vec<_>>();
+    for p in &homes {
+        assert!(!call(&mut w, "land.houses", &[(*p).into(), 0.0.into()]).as_list().is_empty(), "{p} is in no house");
+    }
+    let at = homes[0];
+    let house = call(&mut w, "land.houses", &[at.into(), 0.0.into()]).as_list()[0].clone();
+    call(&mut w, "land.load_now", &[at.into(), 200.0.into()]);
+    assert_eq!(call(&mut w, "crowd.get_cell", &[at.into()]).as_str(), "#");
+    let (m, size) = (field(&house, "position").as_vec3(), field(&house, "size").as_vec3());
+    let rows: Vec<Value> = (0..size.z as i32 - 2).map(|_| "1".repeat(size.x as usize - 2).as_str().into()).collect();
+    call(&mut w, "crowd.set_cells", &[(m - Vec3::new(size.x / 2.0 - 1.0, 0.0, size.z / 2.0 - 1.0)).into(), rows.into()]);
+    // Whoever lives there wakes where they are.
+    let unit = call(&mut w, "folk.wake", &[vec![Value::from(0i64)].into()]).as_list()[0].clone();
+    assert!(flat(call(&mut w, "crowd.position", &[unit]).as_vec3(), at) < 0.01);
+    // The point on the floor is as high as the floor.
+    let open = call(&mut w, "crowd.open_point", &[Vec3::new(m.x, 0.0, m.z).into()]).as_vec3();
+    assert!((open.y - m.y).abs() < 0.2, "{open} {m}");
+
+    let node = w.subtree(w.root).into_iter().find(|n| w.path_of(*n).ends_with("Houses")).unwrap();
+    let eye = m + Vec3::new(0.0, 30.0, 0.0);
+    let corners = |w: &World| -> usize { (0..40).map(|_| w.made(node, eye).iter().filter(|p| p.at.custom[0] < 8.5).map(|p| p.mesh.downcast_ref::<mote_model::Mesh>().unwrap().vertices.len()).sum()).last().unwrap() };
+    let before = corners(&w);
+    call(&mut w, "land.show_house", &[field(&house, "id"), false.into()]);
+    let without = corners(&w);
+    assert!(without < before);
+    let s = w.save_snapshot();
+    call(&mut w, "land.show_house", &[field(&house, "id"), true.into()]);
+    assert_eq!(corners(&w), before);
+    w.load_snapshot(&s).unwrap();
+    assert_eq!(corners(&w), without);
+}
+
+#[test]
+fn a_sketch_shows_roads_and_a_placed_person_is_there() {
+    let mut w = world();
+    let at = villages(&mut w)[0];
+    let corner = at - Vec3::new(200.0, 0.0, 200.0);
+    let rows = call(&mut w, "land.sketch", &[corner.into(), 400.0.into(), 50.into()]);
+    let rows: Vec<String> = rows.as_list().iter().map(|r| r.as_str().to_string()).collect();
+    assert!(rows.len() == 50 && rows.iter().all(|r| r.len() == 50), "{rows:?}");
+    assert!(rows.iter().any(|r| r.contains(['-', '='])), "a village lies on a road: {rows:#?}");
+    assert!(w.call_global("land.sketch", &[corner.into(), 400.0.into(), 5000.into()]).is_err());
+
+    let who = call(&mut w, "folk.add", &[at.into(), 0.into()]);
+    let there = at + Vec3::new(900.0, 0.0, 300.0);
+    call(&mut w, "folk.place", &[who.clone(), there.into()]);
+    assert!(flat(positions(&mut w, &vec![who].into())[0], there) < 1.0);
+    let house = call(&mut w, "land.houses", &[at.into(), 300.0.into()]).as_list()[0].clone();
+    assert!(field(&house, "color").as_str().starts_with('#'));
+}

@@ -1,0 +1,10 @@
+:root {
+  --amber: #ffb454;
+  --cream: #ffe9c4;
+  --mist: #a9b8d8;
+  --ink: #0b0e1a;
+  --panel: #101527f0;
+  --line: #ffb45433;
+  font-size: 18px;
+  color: var(--cream);
+}

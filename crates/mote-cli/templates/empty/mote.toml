@@ -1,0 +1,14 @@
+name = "{TITLE}"
+version = "0.1.0"
+id = "com.example.{ID}"
+description = ""
+main_scene = "main.scene"
+
+[window]
+width = 1280
+height = 720
+
+[physics]
+layers = []
+
+[input]

@@ -1,0 +1,57 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/hud.css">
+<div class="hud" data-if="play">
+  <div class="danger {{danger ? 'on' : ''}}"></div>
+
+  <div class="left">
+    <div class="hearts">
+      <div class="heart {{hearts > i ? '' : 'lost'}}" data-for="i in 3"><img src="art/heart.svg" width="30" height="30"></div>
+    </div>
+    <progress class="stamina {{stamina < 100 ? 'on' : ''}}" value="{{stamina}}" max="100"></progress>
+    <div class="objective">{{objective}}</div>
+  </div>
+
+  <div class="compass">
+    <div class="{{c.kind}}" data-for="c in compass" style="left: {{c.x}}px; opacity: {{c.fade}}; color: {{c.color}}">{{c.text}}</div>
+    <div class="needle"></div>
+  </div>
+
+  <div class="right">
+    <div class="map">
+      <img class="land" src="art/map.png" width="440" height="440" style="left: {{map.x}}px; top: {{map.y}}px">
+      <div class="dot {{d.kind}}" data-for="d in dots" style="left: {{d.x}}px; top: {{d.y}}px; background: {{d.color}}"></div>
+      <img class="me" src="art/arrow.svg" width="22" height="22" style="transform: rotate({{map.turn}}deg)">
+    </div>
+    <div class="relics">
+      <img class="relic {{relic_tide ? 'got' : ''}}" id="relic-tide" src="art/relic_tide.svg" width="44" height="44">
+      <img class="relic {{relic_sun ? 'got' : ''}}" id="relic-sun" src="art/relic_sun.svg" width="44" height="44">
+      <img class="relic {{relic_thunder ? 'got' : ''}}" id="relic-thunder" src="art/relic_thunder.svg" width="44" height="44">
+    </div>
+  </div>
+
+  <div class="mark" data-for="m in marks" data-if="!talk" style="left: {{m.x}}px; top: {{m.y}}px">
+    <div class="gem" style="background: {{m.color}}"></div>
+    <div class="label">{{m.label}}</div>
+    <div class="far">{{m.far}}</div>
+  </div>
+
+  <div class="prompt" id="prompt" data-if="prompt" style="left: {{prompt_x}}px; top: {{prompt_y}}px"><span class="key">{{key_interact}}</span> <span>{{prompt}}</span></div>
+  <div class="hidden_note" id="hidden" data-if="hidden">Hidden in the reeds</div>
+  <div class="toast" id="toast" data-if="toast">{{toast}}</div>
+
+  <div class="banner" id="banner" data-if="banner">
+    <div class="title">{{banner.title}}</div>
+    <div class="rule"></div>
+    <div class="sub">{{banner.sub}}</div>
+  </div>
+
+  <div class="talk" id="talk" data-if="talk">
+    <div class="name">{{talk.name}}</div>
+    <div class="text">{{talk.text}}</div>
+    <div class="choices" data-if="talk.choices">
+      <button data-for="c, i in talk.choices" id="choice-{{i}}">{{c}}</button>
+    </div>
+    <div class="more" data-if="talk.more"><span class="key">{{key_interact}}</span></div>
+  </div>
+</div>
+<div class="fade {{fade ? 'on' : ''}}"></div>

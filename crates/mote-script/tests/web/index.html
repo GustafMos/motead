@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<script type="module">
+  import * as scripts from "./mote-script.js";
+  try {
+    const t0 = performance.now();
+    await scripts.startScripts();
+    const loaded = performance.now() - t0;
+    let memory, failure = "";
+    const page = { fail: (p, n) => (failure += new TextDecoder().decode(new Uint8Array(memory.buffer, p, n))) };
+    const { instance } = await WebAssembly.instantiateStreaming(fetch("web_test.wasm"), { "./mote-script.js": scripts, page });
+    const e = instance.exports;
+    memory = e.memory;
+    scripts.connectEngine(e);
+    try { e.check(); } catch (x) { throw new Error(failure || x.stack); }
+    e.bench_start();
+    const rate = {};
+    ["gets", "sets", "calls"].forEach((name, i) => {
+      e.bench(i, 20000);
+      const t = performance.now();
+      e.bench(i, 200000);
+      rate[name] = 200000 / (performance.now() - t) / 1000;
+    });
+    e.bench(3, 30);
+    const t = performance.now();
+    e.bench(3, 60);
+    window.result = { ok: true, loaded, rate, tick: ((performance.now() - t) * 1000) / 60 };
+  } catch (e) {
+    window.result = { error: String(e.stack ?? e) };
+  }
+</script>

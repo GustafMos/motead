@@ -1,0 +1,11 @@
+[UILayer] Menu
+  script = "Menu"
+  document = "ui/menu.html"
+  data = {"page": "menu", "points": 0, "price": 10, "hands": 0, "volume": 80}
+  focus = "play"
+  on clicked -> .OnClicked
+  on changed -> .OnChanged
+  [Timer] Hand
+    wait_time = 0.5
+    autostart = true
+    on timeout -> ...OnHand

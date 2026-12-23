@@ -1,0 +1,783 @@
+//! Reads the 3D part of the node tree: camera, environment, lights, and what to draw.
+
+use crate::canvas::Tx;
+use crate::meshes::{MaterialId, MeshId, Meshes, NodePart};
+use crate::particles::{self, Emitter};
+use crate::scene2d::Viewport;
+use crate::Shared;
+use mote_core::anim::active_camera3;
+use mote_core::glam::camera::rh::proj::directx;
+use mote_core::glam::{Mat4, Vec2, Vec3, Vec4, Vec4Swizzles};
+use mote_core::nodes::*;
+use mote_core::resources::resource_def;
+use mote_core::{NodeId, Value, World};
+use mote_model::{to_linear, AnimState, Transparency};
+use mote_text::{TextEngine, TextStyle};
+use std::ops::Range;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+/// Look from somewhere else than the scene's camera.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FreeCamera3D {
+    /// Looks along -z.
+    pub transform: Mat4,
+    /// Vertical field of view in degrees, or the height of the view in metres.
+    pub fov: f32,
+    pub orthogonal: bool,
+}
+
+/// The camera, and with it everything else that is drawn, is placed relative to `origin`: a corner
+/// of a coarse grid near it. Numbers stay small and exact however far away from the world's middle
+/// the camera is, and near the middle `origin` is 0.
+#[derive(Clone, Copy)]
+pub struct Camera {
+    pub origin: Vec3,
+    pub view: Mat4,
+    /// Depth runs from 1 at the near plane to 0 at the far plane, which keeps it precise.
+    pub view_proj: Mat4,
+    pub pos: Vec3,
+    pub right: Vec3,
+    pub up: Vec3,
+    pub forward: Vec3,
+    pub near: f32,
+    pub far: f32,
+    pub orthogonal: bool,
+    /// Half of the visible width and height at a distance of 1 m (or at any, when orthogonal).
+    pub half: Vec2,
+    /// Picture in the target: x, y, width, height.
+    pub area: Vec4,
+}
+
+impl Camera {
+    pub fn find(w: &World, sh: &Shared, vp: &Viewport, over: Option<FreeCamera3D>) -> Option<Camera> {
+        const GRID: f32 = 1024.0;
+        let origin_of = |x: Mat4| {
+            let o = (x.w_axis.truncate() / GRID).round() * GRID;
+            if o.is_finite() { o } else { Vec3::ZERO }
+        };
+        let (x, origin, fov, orthogonal, near, far) = match over {
+            Some(c) => (Mat4::from_translation(-origin_of(c.transform)) * c.transform, origin_of(c.transform), c.fov, c.orthogonal, 0.05, 4000.0),
+            None => {
+                let id = active_camera3(w)?;
+                let n = w.node(id);
+                let shake = sh.interp.aux(w, id).truncate();
+                let ortho = n.str(Camera3D::projection) == "orthogonal";
+                let origin = origin_of(sh.interp.global3(w, id));
+                (sh.interp.global3_from(w, id, origin) * Mat4::from_translation(shake), origin, if ortho { n.f32(Camera3D::size) } else { n.f32(Camera3D::fov) }, ortho, n.f32(Camera3D::near), n.f32(Camera3D::far))
+            }
+        };
+        let design = Vec2::new(w.settings.window.width as f32, w.settings.window.height as f32);
+        // The field of view belongs to the design height; a taller window shows more.
+        let v = if orthogonal { fov / 2.0 } else { (fov.to_radians() / 2.0).tan() } * vp.size.y / design.y;
+        Some(Camera::new(x, origin, Vec2::new(v * vp.size.x / vp.size.y, v), orthogonal, near, far.max(near * 1.01), (vp.offset, vp.size * vp.scale)))
+    }
+
+    fn new(x: Mat4, origin: Vec3, half: Vec2, orthogonal: bool, near: f32, far: f32, (at, size): (Vec2, Vec2)) -> Camera {
+        let (_, r, pos) = x.to_scale_rotation_translation();
+        let view = Mat4::from_rotation_translation(r, pos).inverse();
+        let proj = if orthogonal { directx::orthographic(-half.x, half.x, -half.y, half.y, far, near) } else { directx::perspective(half.y.atan() * 2.0, half.x / half.y, far, near) };
+        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y) }
+    }
+
+    /// Place in the world.
+    pub fn eye(&self) -> Vec3 {
+        self.origin + self.pos
+    }
+
+    /// Target pixels and distance along the view of a point in the world; `None` behind the camera.
+    pub fn project(&self, p: Vec3) -> Option<(Vec2, f32)> {
+        let p = p - self.origin;
+        let depth = (p - self.pos).dot(self.forward);
+        if !self.orthogonal && depth < self.near {
+            return None;
+        }
+        let c = self.view_proj * p.extend(1.0);
+        let ndc = c.xy() / c.w;
+        Some((self.area.xy() + (ndc * Vec2::new(0.5, -0.5) + 0.5) * self.area.zw(), depth))
+    }
+
+    /// Indices of the simplest version of a chunk that is off by no more than this many target pixels. The direction does not
+    /// matter, so looking around changes nothing.
+    pub fn level(&self, p: &crate::meshes::Piece, center: Vec3, radius: f32, scale: f32, pixels: f32) -> Range<u32> {
+        if p.levels.is_empty() {
+            return p.full.clone();
+        }
+        let d = if self.orthogonal { 1.0 } else { (center.distance(self.pos) - radius).max(self.near) };
+        let metres = pixels * 2.0 * self.half.y * d / self.area.w;
+        p.levels.iter().rev().find(|l| l.0 * scale <= metres).map_or(&p.full, |l| &l.1).clone()
+    }
+
+    /// Target pixels per metre at a point.
+    pub fn pixels_per_metre(&self, p: Vec3) -> f32 {
+        let d = if self.orthogonal { 1.0 } else { (p - self.pos).dot(self.forward).max(self.near) };
+        self.area.w / (2.0 * self.half.y * d)
+    }
+
+    /// Eight corners between two distances: near then far, each counted by x then y.
+    pub fn corners(&self, near: f32, far: f32) -> [Vec3; 8] {
+        std::array::from_fn(|i| {
+            let d = if i < 4 { near } else { far };
+            let s = if self.orthogonal { 1.0 } else { d };
+            let (x, y) = (if i & 1 == 0 { -1.0 } else { 1.0 }, if i & 2 == 0 { -1.0 } else { 1.0 });
+            self.pos + self.forward * d + self.right * (x * self.half.x * s) + self.up * (y * self.half.y * s)
+        })
+    }
+}
+
+/// Planes of a view volume, pointing inwards.
+pub struct Frustum([Vec4; 6]);
+
+impl Frustum {
+    pub fn new(m: Mat4) -> Frustum {
+        let r = |i| m.row(i);
+        let planes = [r(3) + r(0), r(3) - r(0), r(3) + r(1), r(3) - r(1), r(2), r(3) - r(2)];
+        Frustum(planes.map(|p| p / p.xyz().length().max(1e-12)))
+    }
+    pub fn sees(&self, center: Vec3, radius: f32) -> bool {
+        self.0.iter().all(|p| p.xyz().dot(center) + p.w >= -radius)
+    }
+}
+
+/// A checked `environment` resource with linear colors.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Env {
+    /// 0 color, 1 gradient, 2 physical.
+    pub sky: u32,
+    pub color: Vec3,
+    pub top: Vec3,
+    pub horizon: Vec3,
+    pub ground: Vec3,
+    /// Even light from everywhere, instead of the sky's.
+    pub ambient: Option<Vec3>,
+    pub ambient_energy: f32,
+    pub fog_color: Vec3,
+    pub fog_density: f32,
+    pub fog_height: f32,
+    pub fog_height_density: f32,
+    /// 0 none, 1 reinhard, 2 aces, 3 agx.
+    pub tonemap: u32,
+    pub exposure: f32,
+    pub bloom: f32,
+    pub bloom_threshold: f32,
+    pub vignette: f32,
+    pub ssao: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+}
+
+impl Env {
+    /// The scene's `WorldEnvironment`, or a neutral one in the project's clear color.
+    pub fn find(w: &World, sh: &mut Shared) -> (Env, bool) {
+        let node = w.of_type(WorldEnvironment::ID).into_iter().next();
+        let v = node.map(|id| {
+            w.resource(id, WorldEnvironment::environment).unwrap_or_else(|e| {
+                sh.error(id, e);
+                Value::Nil
+            })
+        });
+        let def = resource_def("environment").expect("declared");
+        let value = v.clone().unwrap_or_default();
+        let f = |n: &str| def.field(&value, n);
+        let num = |n: &str| f(n).as_f32();
+        let color = |n: &str| to_linear(f(n).as_vec4()).truncate();
+        let mut option = |n: &str, names: &[&str]| {
+            let s = f(n);
+            names.iter().position(|x| *x == s.as_str()).unwrap_or_else(|| {
+                sh.error(node.unwrap_or_default(), format!("environment: {n} must be one of {}, got \"{}\"", names.join(", "), s.as_str()));
+                1
+            }) as u32
+        };
+        let fog = f("fog_enabled").as_bool();
+        let ambient = color("ambient_color");
+        let mut e = Env {
+            sky: option("background", &["color", "gradient", "physical"]),
+            tonemap: option("tonemap", &["none", "reinhard", "aces", "agx"]),
+            color: color("background_color"),
+            top: color("sky_top"),
+            horizon: color("sky_horizon"),
+            ground: color("ground_color"),
+            ambient: (ambient != Vec3::ZERO).then_some(ambient),
+            ambient_energy: num("ambient_energy"),
+            fog_color: color("fog_color"),
+            fog_density: if fog { num("fog_density").max(0.0) } else { 0.0 },
+            fog_height: num("fog_height"),
+            fog_height_density: if fog { num("fog_height_density").max(0.0) } else { 0.0 },
+            exposure: num("exposure").max(0.0),
+            bloom: num("bloom_intensity").max(0.0),
+            bloom_threshold: num("bloom_threshold").max(0.0),
+            vignette: num("vignette").clamp(0.0, 1.0),
+            ssao: num("ssao_intensity").clamp(0.0, 1.0),
+            contrast: num("contrast").max(0.0),
+            saturation: num("saturation").max(0.0),
+        };
+        if v.is_none() {
+            e.sky = 0;
+            e.color = to_linear(clear_color(w)).truncate();
+            e.ambient = Some(Vec3::new(0.62, 0.66, 0.74));
+        }
+        (e, v.is_some())
+    }
+
+    /// Light value that the tone curve turns into this color. Sky, fog and background are given
+    /// as they should look on screen.
+    pub fn untonemap(&self, want: Vec3) -> Vec3 {
+        if self.tonemap == 0 {
+            return want;
+        }
+        let want = want.clamp(Vec3::splat(1e-4), Vec3::splat(0.96));
+        let mut x = want;
+        for _ in 0..40 {
+            x *= (want / tonemap(x, self.tonemap).max(Vec3::splat(1e-5))).clamp(Vec3::splat(0.25), Vec3::splat(4.0));
+        }
+        x.min(Vec3::splat(12.0))
+    }
+}
+
+pub fn clear_color(w: &World) -> Vec4 {
+    mote_core::value::parse_color(&w.settings.render.clear_color).unwrap_or(Vec4::new(0.3, 0.3, 0.3, 1.0))
+}
+
+/// The curves of post.wgsl.
+fn tonemap(c: Vec3, kind: u32) -> Vec3 {
+    match kind {
+        1 => c * (1.0 + c / 16.0) / (1.0 + c),
+        2 => {
+            let x = c * 0.8;
+            x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14)
+        }
+        3 => {
+            use mote_core::glam::Mat3;
+            let into = Mat3::from_cols_array(&[0.842_479, 0.042_328_242, 0.042_375_655, 0.078_433_6, 0.878_468_64, 0.078_433_6, 0.079_223_745, 0.079_166_13, 0.879_143]);
+            let out = Mat3::from_cols_array(&[1.196_879, -0.052_896_85, -0.052_971_635, -0.098_020_88, 1.151_903_1, -0.098_043_45, -0.099_029_744, -0.098_961_18, 1.151_073_7]);
+            let v = (into * c).max(Vec3::splat(1e-10)).to_array().map(|x| ((x.log2() + 12.47393) / 16.5).clamp(0.0, 1.0));
+            let x = Vec3::from(v.map(|v| { let (v2, v4) = (v * v, v * v * v * v); 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232 }));
+            let l = x.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+            let look = Vec3::splat(l).lerp(Vec3::from(x.max(Vec3::ZERO).to_array().map(|x| x.powf(1.15))), 1.2);
+            to_linear((out * look).clamp(Vec3::ZERO, Vec3::ONE).extend(1.0)).truncate()
+        }
+        _ => c,
+    }
+}
+
+pub struct Sun {
+    /// Towards the light.
+    pub dir: Vec3,
+    pub color: Vec3,
+    pub shadow: Option<f32>,
+}
+
+pub struct Lamp {
+    pub pos: Vec3,
+    pub range: f32,
+    pub color: Vec3,
+    /// Direction, outer and inner half angle of a spot light.
+    pub spot: Option<(Vec3, f32, f32)>,
+    pub shadow: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct MeshInst {
+    /// Rows of the model matrix.
+    pub m: [[f32; 4]; 3],
+    pub albedo: [f32; 4],
+    /// Emission and metallic.
+    pub emission: [f32; 4],
+    pub more: [f32; 4],
+    /// Pick id, first joint texel.
+    pub ids: [u32; 4],
+}
+
+pub struct Draw {
+    pub inst: MeshInst,
+    /// Neighbours drawn together instead of `inst`.
+    pub many: Option<Flock>,
+    pub mesh: MeshId,
+    pub material: MaterialId,
+    pub center: Vec3,
+    pub radius: f32,
+    pub skinned: bool,
+    pub mirrored: bool,
+    pub casts: bool,
+    pub depth: f32,
+    /// Which indices of the mesh.
+    pub part: Range<u32>,
+}
+
+/// Some of the ready instances of a `MultiMeshInstance3D`.
+#[derive(Clone)]
+pub struct Flock {
+    pub insts: Rc<[MeshInst]>,
+    pub range: Range<usize>,
+}
+
+/// What a `MultiMeshInstance3D` draws, kept until it changes. Reading thousands of places from the
+/// node again for each picture would take longer than everything else.
+pub struct Batch {
+    key: (Mat4, Value, Value),
+    parts: Rc<Vec<NodePart>>,
+    flocks: Vec<BatchFlock>,
+}
+
+struct BatchFlock {
+    flock: Flock,
+    part: usize,
+    chunk: usize,
+    center: Vec3,
+    radius: f32,
+    /// Size of the largest instance.
+    scale: f32,
+    mirrored: bool,
+}
+
+/// The same list, without looking into it.
+fn unchanged(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::List(a), Value::List(b)) => Arc::ptr_eq(a, b),
+        (a, b) => a == b,
+    }
+}
+
+fn largest_axis(x: &Mat4) -> f32 {
+    x.x_axis.length().max(x.y_axis.length()).max(x.z_axis.length())
+}
+
+impl Batch {
+    /// `apart`: every instance by itself, for things that are sorted by distance.
+    fn new(x: Mat4, places: &Value, colors: &Value, parts: Rc<Vec<NodePart>>, apart: impl Fn(&NodePart) -> bool) -> Batch {
+        let tints = colors.as_list();
+        let mut all: Vec<(Mat4, Vec4)> = places.as_list().iter().enumerate().map(|(i, v)| (x * mote_model::instance_transform(v), to_linear(mote_model::color_or_white(tints.get(i))))).collect();
+        all.sort_by_key(|(m, _)| m.determinant() < 0.0);
+        let turned = all.partition_point(|(m, _)| m.determinant() >= 0.0);
+        let mut groups = vec![];
+        for (r, mirrored) in [(0..turned, false), (turned..all.len(), true)] {
+            gather(&mut all, r, &mut |r| groups.push((r, mirrored)));
+        }
+        let mut flocks = vec![];
+        for (part, p) in parts.iter().enumerate() {
+            let insts: Rc<[MeshInst]> = all.iter().map(|(m, tint)| MeshInst { m: rows(*m), albedo: (p.albedo * *tint).into(), emission: p.emission.extend(p.metallic).into(), more: [p.roughness, 0.0, 0.0, 0.0], ids: [0; 4] }).collect();
+            for (r, mirrored) in &groups {
+                let singles: Vec<_> = if apart(p) { r.clone().map(|i| i..i + 1).collect() } else { vec![r.clone()] };
+                for r in singles {
+                    for (chunk, c) in p.chunks.iter().enumerate() {
+                        let balls = || all[r.clone()].iter().map(|(m, _)| (m.transform_point3(c.center), c.radius * largest_axis(m)));
+                        let (lo, hi) = balls().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), (at, _)| (lo.min(at), hi.max(at)));
+                        let center = (lo + hi) / 2.0;
+                        flocks.push(BatchFlock {
+                            flock: Flock { insts: insts.clone(), range: r.clone() },
+                            part,
+                            chunk,
+                            center,
+                            radius: balls().map(|(at, radius)| at.distance(center) + radius).fold(0.0, f32::max),
+                            scale: all[r.clone()].iter().map(|(m, _)| largest_axis(m)).fold(0.0, f32::max),
+                            mirrored: *mirrored,
+                        });
+                    }
+                }
+            }
+        }
+        Batch { key: (x, places.clone(), colors.clone()), parts, flocks }
+    }
+}
+
+/// Sort into groups of neighbours: small enough to leave out what is not in view, large enough to
+/// be few.
+fn gather(all: &mut [(Mat4, Vec4)], r: Range<usize>, out: &mut impl FnMut(Range<usize>)) {
+    const MOST: usize = 128;
+    const WIDEST: f32 = 24.0;
+    if r.is_empty() {
+        return;
+    }
+    let (lo, hi) = all[r.clone()].iter().map(|(m, _)| m.w_axis.truncate()).fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
+    let size = hi - lo;
+    if r.len() == 1 || r.len() <= MOST && size.max_element() <= WIDEST || !(size.max_element() > 0.0) {
+        return out(r);
+    }
+    let axis = size.max_position();
+    let middle = r.len() / 2;
+    all[r.clone()].select_nth_unstable_by(middle, |a, b| a.0.w_axis[axis].total_cmp(&b.0.w_axis[axis]));
+    gather(all, r.start..r.start + middle, out);
+    gather(all, r.start + middle..r.end, out);
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct SpriteInst {
+    pub center: [f32; 4],
+    pub right: [f32; 4],
+    pub up: [f32; 4],
+    pub uv: [f32; 4],
+    pub color: [f32; 4],
+    pub info: [u32; 4],
+}
+pub mod sprite_flag {
+    pub const DOT: u32 = 1;
+    pub const LIT: u32 = 2;
+    pub const ADD: u32 = 4;
+}
+
+pub struct SpriteDraw {
+    pub insts: Vec<SpriteInst>,
+    pub tex: Tx,
+    pub depth: f32,
+    pub depth_test: bool,
+    pub casts: bool,
+    pub center: Vec3,
+    pub radius: f32,
+}
+
+pub struct Scene3d {
+    pub cam: Camera,
+    pub env: Env,
+    pub time: f32,
+    pub suns: Vec<Sun>,
+    pub lamps: Vec<Lamp>,
+    pub draws: Vec<Draw>,
+    pub sprites: Vec<SpriteDraw>,
+    /// Three rows per joint.
+    pub joints: Vec<[f32; 4]>,
+}
+
+pub fn rows(m: Mat4) -> [[f32; 4]; 3] {
+    [m.row(0).into(), m.row(1).into(), m.row(2).into()]
+}
+
+pub(crate) struct Walk<'a> {
+    pub w: &'a World,
+    pub sh: &'a mut Shared,
+    pub meshes: &'a mut Meshes,
+    text: &'a mut TextEngine,
+    pub s: Scene3d,
+    /// Where the bones of attachments are in this picture, which may lie between two ticks.
+    bones: HashMap<NodeId, Mat4>,
+}
+
+pub fn collect(w: &World, sh: &mut Shared, meshes: &mut Meshes, text: &mut TextEngine, cam: Camera, env: Env, time: f64) -> Scene3d {
+    let s = Scene3d { cam, env, time: time as f32, suns: vec![], lamps: vec![], draws: vec![], sprites: vec![], joints: vec![] };
+    let mut walk = Walk { w, sh, meshes, text, s, bones: Default::default() };
+    walk.visit(w.root, Mat4::from_translation(-cam.origin), time);
+    let mut s = walk.s;
+    // The first sun has the shadows.
+    s.suns.sort_by_key(|x| x.shadow.is_none());
+    s.suns.truncate(4);
+    s
+}
+
+impl Walk<'_> {
+    fn visit(&mut self, id: NodeId, parent: Mat4, time: f64) {
+        let n = self.w.node(id);
+        let mut x = Mat4::from_translation(-self.s.cam.origin);
+        if n.is(Node3D::ID) {
+            if !n.bool(Node3D::visible) {
+                return;
+            }
+            x = self.bones.remove(&id).unwrap_or_else(|| self.sh.interp.under(self.w, id, &parent));
+            self.node(id, x, time);
+        } else if n.is(CanvasLayer::ID) && !n.bool(CanvasLayer::visible) || n.is(Node2D::ID) && !n.bool(Node2D::visible) {
+            return;
+        }
+        for c in &n.children {
+            self.visit(*c, x, time);
+        }
+    }
+
+    fn node(&mut self, id: NodeId, x: Mat4, time: f64) {
+        let n = self.w.node(id);
+        if n.is(Light3D::ID) {
+            let color = to_linear(n.v(Light3D::light_color).as_vec4()).truncate() * n.f32(Light3D::light_energy);
+            let shadow = n.bool(Light3D::shadow_enabled);
+            let back = x.z_axis.truncate().normalize_or(Vec3::Y);
+            if color == Vec3::ZERO {
+                return;
+            }
+            if n.is(DirectionalLight3D::ID) {
+                self.s.suns.push(Sun { dir: back, color, shadow: shadow.then(|| n.f32(DirectionalLight3D::shadow_max_distance).max(1.0)) });
+                return;
+            }
+            let pos = x.w_axis.truncate();
+            let (range, spot) = if n.is(SpotLight3D::ID) {
+                let outer = n.f32(SpotLight3D::spot_angle).to_radians();
+                (n.f32(SpotLight3D::spot_range), Some((-back, outer, outer * (1.0 - n.f32(SpotLight3D::spot_softness)).min(0.99))))
+            } else if n.is(OmniLight3D::ID) {
+                (n.f32(OmniLight3D::omni_range), None)
+            } else {
+                return;
+            };
+            if Frustum::new(self.s.cam.view_proj).sees(pos, range) {
+                self.s.lamps.push(Lamp { pos, range, color, spot, shadow });
+            }
+            return;
+        }
+        if !n.is(GeometryInstance3D::ID) {
+            return;
+        }
+        let far = n.f32(GeometryInstance3D::visibility_range_end);
+        if far > 0.0 && x.w_axis.truncate().distance(self.s.cam.pos) > far {
+            return;
+        }
+        if n.is(CrowdInstance3D::ID) {
+            self.crowd(id, x, time);
+        } else if n.is(MeshInstance3D::ID) {
+            let parts = self.meshes.of_node(self.w, self.sh, id);
+            if n.is(MultiMeshInstance3D::ID) {
+                self.many(id, parts, x);
+            } else {
+                self.push(id, &parts, x, Vec4::ONE);
+            }
+        } else if n.is(LandMesh3D::ID) {
+            let material = Meshes::own_material(self.w, self.sh, id).unwrap_or_default();
+            // The same few meshes may stand in thousands of places.
+            let mut parts: HashMap<MeshId, [crate::meshes::NodePart; 1]> = HashMap::new();
+            let view = Frustum::new(self.s.cam.view_proj);
+            // Shadows of what stands just outside still fall into the picture.
+            const SHADOW: f32 = 60.0;
+            for m in self.w.made(id, self.s.cam.eye()) {
+                let Ok(mesh) = m.mesh.downcast::<mote_model::Mesh>() else { continue };
+                let at = x * Mat4::from_scale_rotation_translation(Vec3::splat(m.at.scale), mote_core::glam::Quat::from_rotation_y(m.at.yaw), m.at.position);
+                let radius = mesh.min.distance(mesh.max) / 2.0 * m.at.scale;
+                if !view.sees(at.transform_point3((mesh.min + mesh.max) / 2.0), radius + SHADOW) {
+                    continue;
+                }
+                let part = parts.entry(mesh.id).or_insert_with(|| [self.meshes.made(self.w, self.sh, id, &mesh, &material)]).clone();
+                let first = self.s.draws.len();
+                self.push(id, &part, at, to_linear(m.at.color));
+                for d in &mut self.s.draws[first..] {
+                    d.inst.more[1..].copy_from_slice(&m.at.custom[..3]);
+                    d.inst.ids[2] = m.at.custom[3].to_bits();
+                }
+            }
+        } else if n.is(Model3D::ID) {
+            self.model(id, x);
+        } else {
+            self.flat(id, x, time);
+        }
+    }
+
+    fn many(&mut self, id: NodeId, parts: Rc<Vec<NodePart>>, x: Mat4) {
+        let n = self.w.node(id);
+        let (places, colors) = (n.v(MultiMeshInstance3D::instances), n.v(MultiMeshInstance3D::instance_colors));
+        let kept = self.meshes.batches.get(&id).filter(|b| b.key.0 == x && unchanged(&b.key.1, places) && unchanged(&b.key.2, colors) && Rc::ptr_eq(&b.parts, &parts)).cloned();
+        let batch = kept.unwrap_or_else(|| {
+            let meshes = &*self.meshes;
+            let b = Rc::new(Batch::new(x, places, colors, parts, |p| matches!(meshes.material(p.material).transparency, Transparency::Blend | Transparency::Add)));
+            self.meshes.batches.insert(id, b.clone());
+            b
+        });
+        let casts = n.bool(GeometryInstance3D::cast_shadow);
+        let off = self.allowed_error(id);
+        let pick = self.sh.pick_id(id);
+        for f in &batch.flocks {
+            let p = &batch.parts[f.part];
+            let mut inst = f.flock.insts[f.flock.range.start];
+            inst.ids[0] = pick;
+            self.s.draws.push(Draw {
+                inst,
+                many: (f.flock.range.len() > 1).then(|| f.flock.clone()),
+                mesh: p.mesh,
+                material: p.material,
+                center: f.center,
+                radius: f.radius,
+                skinned: false,
+                mirrored: f.mirrored,
+                casts,
+                depth: (f.center - self.s.cam.pos).dot(self.s.cam.forward),
+                part: self.s.cam.level(&p.chunks[f.chunk], f.center, f.radius, f.scale, off),
+            });
+        }
+    }
+
+    /// Pixels by which a simpler version of a node's mesh may be off.
+    fn allowed_error(&self, id: NodeId) -> f32 {
+        let bias = self.w.node(id).f32(GeometryInstance3D::lod_bias);
+        if bias > 0.0 { self.w.settings.render.model_error / bias } else { 0.0 }
+    }
+
+    fn push(&mut self, id: NodeId, parts: &[crate::meshes::NodePart], x: Mat4, tint: Vec4) {
+        let casts = self.w.node(id).bool(GeometryInstance3D::cast_shadow);
+        let off = self.allowed_error(id);
+        let pick = self.sh.pick_id(id);
+        let mirrored = x.determinant() < 0.0;
+        let scale = largest_axis(&x);
+        for (p, c) in parts.iter().flat_map(|p| p.chunks.iter().map(move |c| (p, c))) {
+            let center = x.transform_point3(c.center);
+            self.s.draws.push(Draw {
+                inst: MeshInst { m: rows(x), albedo: (p.albedo * tint).into(), emission: p.emission.extend(p.metallic).into(), more: [p.roughness, 0.0, 0.0, 0.0], ids: [pick, 0, 0, 0] },
+                many: None,
+                mesh: p.mesh,
+                material: p.material,
+                center,
+                radius: c.radius * scale,
+                skinned: false,
+                mirrored,
+                casts,
+                depth: (center - self.s.cam.pos).dot(self.s.cam.forward),
+                part: self.s.cam.level(c, center, c.radius * scale, scale, off),
+            });
+        }
+    }
+
+    fn model(&mut self, id: NodeId, x: Mat4) {
+        let n = self.w.node(id);
+        if n.str(Model3D::model).is_empty() {
+            return;
+        }
+        let Some((model, parts)) = self.meshes.of_model(self.w, self.sh, id, Model3D::model) else { return };
+        let aux = self.sh.interp.aux(self.w, id);
+        let state = AnimState { time: aux.x, previous_time: aux.y, blend: aux.z, ..mote_model::anim_state(self.w, id) };
+        let pose = model.pose(&state);
+        let globals = model.globals(&pose);
+        for c in n.children.iter().filter(|c| self.w.node(**c).is(BoneAttachment3D::ID)) {
+            if let Ok((bone, on)) = mote_model::bone_of(self.w, &model, *c) {
+                self.bones.insert(*c, x * globals[bone] * on);
+            }
+        }
+        let moved = !state.animation.is_empty() || state.blend < 1.0;
+        // Animated limbs reach past the bounds of the rest pose.
+        let (center, radius) = ((model.min + model.max) / 2.0, model.min.distance(model.max) / 2.0 * if moved { 1.6 } else { 1.0 });
+        for node in &model.order {
+            let m = &model.nodes[*node];
+            let Some(mesh) = m.mesh else { continue };
+            let joints = m.skin.map(|s| {
+                let first = self.s.joints.len() as u32;
+                self.s.joints.extend(model.joint_matrices(s, &globals).into_iter().flat_map(rows));
+                first
+            });
+            let mut set = parts[mesh].to_vec();
+            let weights = &pose.weights[*node];
+            if weights.iter().any(|w| *w != 0.0) {
+                for (i, p) in set.iter_mut().enumerate() {
+                    p.mesh = self.meshes.morphed(&self.sh.gpu, id, (*node, i), &model.meshes[mesh].parts[i].mesh, weights);
+                    p.chunks = self.meshes.mesh(p.mesh).chunks.clone();
+                }
+            }
+            let first = self.s.draws.len();
+            // A skin already places its vertices in the model; the node's own transform is ignored then.
+            self.push(id, &set, if joints.is_some() { x } else { x * globals[*node] }, Vec4::ONE);
+            if let Some(j) = joints {
+                let scale = x.x_axis.length().max(x.y_axis.length()).max(x.z_axis.length());
+                let pieces = set.iter().flat_map(|p| p.chunks.iter().map(move |_| p.skinned));
+                for (d, skinned) in self.s.draws[first..].iter_mut().zip(pieces) {
+                    if skinned {
+                        d.skinned = true;
+                        d.inst.ids[1] = j;
+                    }
+                    d.center = x.transform_point3(center);
+                    d.radius = radius * scale;
+                }
+            }
+        }
+    }
+
+    /// Directions of width and height for something that may face the camera.
+    fn facing(&self, x: Mat4, mode: &str) -> (Vec3, Vec3) {
+        let (sx, sy) = (x.x_axis.truncate().length(), x.y_axis.truncate().length());
+        let cam = &self.s.cam;
+        match mode {
+            "enabled" => (cam.right * sx, cam.up * sy),
+            "y" => {
+                let to = if cam.orthogonal { -cam.forward } else { cam.pos - x.w_axis.truncate() };
+                (Vec3::Y.cross(to).normalize_or(cam.right) * sx, Vec3::Y * sy)
+            }
+            _ => (x.x_axis.truncate(), x.y_axis.truncate()),
+        }
+    }
+
+    /// Sprite3D, Label3D and Particles3D.
+    fn flat(&mut self, id: NodeId, x: Mat4, time: f64) {
+        let n = self.w.node(id);
+        let at = x.w_axis.truncate();
+        let pick = self.sh.pick_id(id);
+        // Of the material, only what makes sense for a picture: tint, glow and additive blending.
+        let mat = match mote_model::node_material(self.w, id) {
+            Ok(m) => m,
+            Err(e) => {
+                self.sh.error(id, e);
+                None
+            }
+        };
+        let tint = mat.as_ref().map_or(Vec4::ONE, |m| self.sh.srgb(m.albedo + m.emission.extend(0.0)));
+        let add = mat.as_ref().is_some_and(|m| m.transparency == Transparency::Add);
+        let linear = self.w.settings.render.texture_filter != "nearest";
+        let depth = (at - self.s.cam.pos).dot(self.s.cam.forward);
+        let casts = n.bool(GeometryInstance3D::cast_shadow);
+        let base = if add { sprite_flag::ADD } else { 0 };
+        if n.is(Sprite3D::ID) {
+            use Sprite3D as S;
+            if n.str(S::texture).is_empty() {
+                return;
+            }
+            let tex = self.sh.texture(self.w, id, &n.str(S::texture).into(), false);
+            let (cols, rows) = (n.i64(S::hframes).max(1), n.i64(S::vframes).max(1));
+            let f = n.i64(S::frame).rem_euclid(cols * rows);
+            let cell = Vec2::new(1.0 / cols as f32, 1.0 / rows as f32);
+            let uv = Vec2::new((f % cols) as f32, (f / cols) as f32) * cell;
+            let size = self.sh.textures.get(tex).size * cell * n.f32(S::pixel_size);
+            let (r, u) = self.facing(x, n.str(S::billboard));
+            let inst = SpriteInst {
+                center: at.extend(0.0).into(), right: (r * size.x).extend(0.0).into(), up: (u * size.y).extend(0.0).into(), uv: [uv.x, uv.y, uv.x + cell.x, uv.y + cell.y],
+                color: (n.v(S::modulate).as_vec4() * tint).into(), info: [base | if n.bool(S::shaded) { sprite_flag::LIT } else { 0 }, pick, 0, 0],
+            };
+            let radius = (r * size.x).length().max((u * size.y).length());
+            self.s.sprites.push(SpriteDraw { insts: vec![inst], tex: Tx { id: tex, linear, repeat: false }, depth, depth_test: true, casts, center: at, radius });
+        } else if n.is(Label3D::ID) {
+            use Label3D as L;
+            if depth < self.s.cam.near && !self.s.cam.orthogonal {
+                return;
+            }
+            let style = TextStyle { size: n.f32(L::font_size), align: mote_text::Align::Center, ..Default::default() };
+            let layout = self.text.layout(n.str(L::text), &style, None);
+            let px = n.f32(L::pixel_size);
+            let (r, u) = self.facing(x, n.str(L::billboard));
+            // Rasterise near the size on screen, in steps, so that moving does not redraw glyphs.
+            let want = self.s.cam.pixels_per_metre(at) * px * u.length();
+            let scale = 2f32.powf((want.clamp(0.25, 6.0).log2() * 2.0).ceil() / 2.0);
+            let outline = n.f32(L::outline_size);
+            let passes = [(outline, n.v(L::outline_modulate).as_vec4()), (0.0, n.v(L::modulate).as_vec4())];
+            for (width, color) in &passes[(outline <= 0.0) as usize..] {
+                for q in self.text.glyphs(&layout, scale, *width, 0.0) {
+                    let tex = Tx { id: self.sh.page(q.page, self.text), linear: true, repeat: false };
+                    let c = (Vec2::new(q.rect.x + q.rect.z / 2.0, q.rect.y + q.rect.w / 2.0) - layout.size / 2.0) * px;
+                    let color = if q.color_glyph { Vec4::new(1.0, 1.0, 1.0, color.w) } else { *color * tint };
+                    let inst = SpriteInst { center: (at + r * c.x - u * c.y).extend(0.0).into(), right: (r * q.rect.z * px).extend(0.0).into(), up: (u * q.rect.w * px).extend(0.0).into(), uv: q.uv.into(), color: color.into(), info: [base, pick, 0, 0] };
+                    let test = !n.bool(L::no_depth_test);
+                    match self.s.sprites.last_mut() {
+                        Some(d) if d.tex == tex && d.insts[0].info[1] == pick => d.insts.push(inst),
+                        _ => self.s.sprites.push(SpriteDraw { insts: vec![inst], tex, depth, depth_test: test, casts: false, center: at, radius: layout.size.length() * px * r.length().max(u.length()) }),
+                    }
+                }
+            }
+        } else if n.is(Particles3D::ID) {
+            use Particles3D as P;
+            let textured = !n.str(P::texture).is_empty();
+            let tex = if textured { self.sh.texture(self.w, id, &n.str(P::texture).into(), false) } else { crate::textures::WHITE };
+            let e = Emitter {
+                emitting: n.bool(P::emitting), amount: n.i64(P::amount), lifetime: n.f64(P::lifetime), lifetime_randomness: 0.0, one_shot: n.bool(P::one_shot), explosiveness: n.f64(P::explosiveness),
+                shape: n.str(P::emission_shape), extents: n.vec3(P::emission_extents), direction: n.vec3(P::direction), flat: false, spread: n.f32(P::spread).to_radians(), velocity: n.vec2(P::initial_velocity),
+                gravity: n.vec3(P::gravity), damping: n.f32(P::damping), spin: Vec2::ZERO, size: n.vec2(P::particle_size), scale_end: n.f32(P::scale_end), start: n.f64(P::start_time), seed: id.0 ^ (n.i64(P::restart_count) as u64) << 40,
+            };
+            let colors = particles::colors(n.v(P::colors));
+            let additive = add || n.bool(P::additive);
+            let flags = if additive { sprite_flag::ADD } else { 0 } | if textured { 0 } else { sprite_flag::DOT };
+            let cam = self.s.cam;
+            let empty = Default::default();
+            let mut insts: Vec<(f32, SpriteInst)> = vec![];
+            let (mut lo, mut hi) = (at, at);
+            particles::emit(&e, time, Some(self.sh.interp.emitters.get(&id).unwrap_or(&empty)), x, cam.origin, |p| {
+                let s = p.size * p.scale;
+                (lo, hi) = (lo.min(p.position - s), hi.max(p.position + s));
+                let color = particles::color_at(&colors, p.age) * tint;
+                insts.push(((p.position - cam.pos).dot(cam.forward), SpriteInst { center: p.position.extend(0.0).into(), right: (cam.right * s).extend(0.0).into(), up: (cam.up * s).extend(0.0).into(), uv: [0.0, 0.0, 1.0, 1.0], color: color.into(), info: [flags, pick, 0, 0] }));
+            });
+            if insts.is_empty() {
+                return;
+            }
+            if !additive {
+                insts.sort_by(|a, b| b.0.total_cmp(&a.0));
+            }
+            let center = (lo + hi) / 2.0;
+            self.s.sprites.push(SpriteDraw { insts: insts.into_iter().map(|i| i.1).collect(), tex: Tx { id: tex, linear, repeat: false }, depth: (center - cam.pos).dot(cam.forward), depth_test: true, casts: false, center, radius: lo.distance(hi) / 2.0 });
+        }
+    }
+}

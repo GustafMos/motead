@@ -1,0 +1,100 @@
+[Node3D] Main
+  doc = "The whole game. The node Game holds state and menus and also runs while the rest is paused."
+  [Node3D] Sky
+    script = "DayNight"
+    groups = ["sky"]
+    [WorldEnvironment] Env
+      environment = {"background": "gradient"}
+    [DirectionalLight3D] Sun
+      rotation_degrees = [-40, 35, 0]
+      shadow_enabled = true
+      shadow_max_distance = 70
+  [scenes/island.scene] Island
+  [Marker3D] Start
+    position = [0, 1.9, 61]
+  [scenes/camp.scene] Camp
+    position = [3.5, 1.8, 54]
+  [scenes/weights.scene] Weights
+    position = [-46, 5, 12]
+  [scenes/mirrors.scene] Mirrors
+    position = [-30, 8, -50]
+  [scenes/boulder_run.scene] BoulderRun
+    position = [50, 12.85, -33]
+  [scenes/boulder_court.scene] BoulderCourt
+    position = [50, 4, 6]
+  [scenes/temple.scene] Temple
+    position = [0, 12, -17]
+  [scenes/player.scene] Player
+    position = [0, 1.9, 61]
+    pebble = "scenes/pebble.scene"
+  [scenes/camera_rig.scene] CameraRig
+    groups = ["camera_rig"]
+  [Node3D] Shelters
+    [Node3D] Camp
+      script = "Shelter"
+      groups = ["shelter"]
+      position = [3, 2, 55]
+      half_size = [9, 9]
+    [Node3D] Weights
+      script = "Shelter"
+      groups = ["shelter"]
+      position = [-46, 5, 12]
+      half_size = [9.5, 8.5]
+    [Node3D] Mirrors
+      script = "Shelter"
+      groups = ["shelter"]
+      position = [-30, 8, -50]
+      half_size = [11, 10.5]
+    [Node3D] Boulder
+      script = "Shelter"
+      groups = ["shelter"]
+      position = [51, 8, -10]
+      half_size = [12, 26]
+  [Node3D] Guardians
+    [scenes/guardian.scene] West
+      position = [-34, 5, 14]
+      route = "-34,14 -36,26 -22,20 -33,5"
+    [scenes/guardian.scene] North
+      position = [-30, 8, -36]
+      route = "-30,-36 -16,-42 -18,-56 -40,-34"
+    [scenes/guardian.scene] Hill
+      position = [11, 12, -6]
+      route = "11,-6 -11,-6 -11,-27 11,-27"
+    [scenes/guardian.scene] East
+      position = [37, 4.5, 13]
+      route = "37,13 40,22 28,20 34,8"
+  [Node3D] Ambience
+    [AudioStreamPlayer] Sea
+      synth = {"wave": "noise", "attack": 1.6, "hold": 0.8, "decay": 2.4, "low_pass": 500, "low_pass_end": 260, "volume": 0.35, "overlap": 1.6}
+      looping = true
+      autoplay = true
+      bus = "Ambient"
+    [AudioStreamPlayer] Wind
+      synth = {"wave": "noise", "attack": 2.5, "hold": 1, "decay": 3, "low_pass": 1400, "low_pass_end": 700, "high_pass": 500, "volume": 0.09, "overlap": 2.2}
+      looping = true
+      autoplay = true
+      bus = "Ambient"
+  [UILayer] Hud
+    script = "Hud"
+    groups = ["hud"]
+    document = "ui/hud.html"
+    data = {"play": false, "hearts": 3, "stamina": 100, "objective": "", "danger": false, "hidden": false, "prompt": "", "prompt_x": 0, "prompt_y": 0, "holding": false, "toast": "", "banner": false, "talk": false, "fade": false, "compass": [], "marks": [], "dots": [], "map": {"x": 0, "y": 0, "turn": 0}, "key_interact": "E", "key_throw": "Q", "relic_tide": false, "relic_sun": false, "relic_thunder": false}
+  [Node] Game
+    script = "Game"
+    groups = ["game"]
+    process_mode = "always"
+    [UILayer] Menu
+      document = "ui/menu.html"
+      layer = 20
+      data = {"page": "title", "has_save": false, "paused": false, "time": 0, "falls": 0, "relics": 0, "music": 70, "sfx": 80, "sensitivity": 50, "invert": false, "listening": "", "key_jump": "Space", "key_interact": "E", "key_sprint": "Shift", "key_throw": "Q"}
+    [AudioStreamPlayer] Theme
+      music = "audio/theme.json"
+      looping = true
+      autoplay = true
+      bus = "Music"
+    [AudioStreamPlayer] Drums
+      music = "audio/drums.json"
+      looping = true
+      autoplay = true
+      volume_db = -60
+      bus = "Music"

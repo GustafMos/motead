@@ -1,0 +1,26 @@
+[package]
+name = "mote-agent"
+description = "Command protocol, MCP server, project checks, game tests and live playtests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mote-core = { path = "../mote-core" }
+mote-runtime = { path = "../mote-runtime" }
+mote-render = { path = "../mote-render" }
+mote-model = { path = "../mote-model" }
+mote-text = { path = "../mote-text" }
+mote-ui = { path = "../mote-ui" }
+mote-audio = { path = "../mote-audio" }
+mote-script = { path = "../mote-script" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+mote-link = { path = "../mote-link" }
+mote-import = { path = "../mote-import" }
+mote-packs = { path = "../mote-packs" }
+getrandom = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }

@@ -1,0 +1,51 @@
+[Node2D] Level
+  [TileMapLayer] Map
+    tile_set = {"texture": "art/tiles.png", "tile_size": [32, 32], "tiles": {"wall": {"atlas": [0, 0], "solid": true}, "grass": {"atlas": [1, 0], "solid": true}}, "legend": {"#": "wall", "=": "grass"}}
+    rows = [
+      "####################",
+      "#..................#",
+      "#..................#",
+      "#..................#",
+      "#..................#",
+      "#..................#",
+      "#.........==.......#",
+      "#..................#",
+      "#....==.......==...#",
+      "#..................#",
+      "====================",
+      "####################"]
+  [CharacterBody2D] Player
+    script = "Player"
+    position = [80, 300]
+    [CollisionShape2D] Shape
+      size = [18, 28]
+    [Sprite2D] Body
+      texture = "art/hero.png"
+  [coin.scene] Coin1
+    position = [180, 240]
+  [coin.scene] Coin2
+    position = [340, 176]
+  [coin.scene] Coin3
+    position = [470, 240]
+  [coin.scene] Coin4
+    position = [560, 304]
+  [UILayer] Hud
+    script = "Hud"
+    document = "ui/hud.html"
+    data = {"score": 0, "total": 4, "name": ""}
+    on clicked -> .OnClicked
+  [UILayer] Menu
+    script = "Menu"
+    process_mode = "always"
+    document = "ui/menu.html"
+    data = {"volume": 80}
+    focus = "resume"
+    layer = 20
+    visible = false
+    on clicked -> .OnClicked
+    on changed -> .OnChanged
+  [AudioStreamPlayer] Music
+    music = {"tempo": 120, "steps": 2, "instruments": {"tune": {"preset": "pluck"}, "bass": {"preset": "bass"}}, "patterns": {"a": {"tune": "C4 E4 G4 E4 A3 C4 E4 C4", "bass": "C2 - - - A1 - - -"}}}
+    looping = true
+    autoplay = true
+    bus = "Music"

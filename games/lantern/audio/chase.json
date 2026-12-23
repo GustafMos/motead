@@ -1,0 +1,51 @@
+{
+ "tempo": 168,
+ "steps": 4,
+ "volume": 0.5,
+ "instruments": {
+  "bass": {
+   "preset": "bass",
+   "volume": 0.42,
+   "drive": 0.3
+  },
+  "kick": {
+   "preset": "kick",
+   "volume": 0.6
+  },
+  "snare": {
+   "preset": "snare",
+   "volume": 0.3
+  },
+  "hat": {
+   "preset": "hihat",
+   "volume": 0.14,
+   "pan": 0.2
+  },
+  "lead": {
+   "wave": "saw",
+   "detune": 14,
+   "attack": 0.01,
+   "hold": 0.05,
+   "decay": 0.3,
+   "low_pass": 2400,
+   "volume": 0.2,
+   "echo": [
+    0.18,
+    0.3
+   ]
+  }
+ },
+ "patterns": {
+  "a": {
+   "kick": "x . . . . . x . x . . . . . . .",
+   "snare": ". . . . x . . . . . . . x . . x?",
+   "hat": "x? . x . x? . x . x? . x . x? . x x?",
+   "bass": "D2 . D2 D2 . D2 D3 . D2 . D2 D2 . F2 E2 . | A#1 . A#1 A#1 . A#1 A#2 . A#1 . A#1 A#1 . D2 C2 . | G1 . G1 G1 . G1 G2 . G1 . G1 G1 . A#1 A1 . | A1 . A1 A1 . A1 A2 . A1 . A1 A1 . C#2 E2 .",
+   "lead": "D5 - . D5 F5 - E5 - D5 - - - . . A4 - | A#4 - . A#4 D5 - F5 - D5 - - - . . . . | G4 - . A#4 D5 - G5 - F5 - D5 - A#4 - . . | A4 - . C#5 E5 - G5 - E5 - C#5 - A4 - . ."
+  }
+ },
+ "order": [
+  "a",
+  "a"
+ ]
+}

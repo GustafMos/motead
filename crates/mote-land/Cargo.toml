@@ -1,0 +1,20 @@
+[package]
+name = "mote-land"
+description = "Large landscapes from a recipe and a seed, loaded in chunks, and the people who live there"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mote-core = { path = "../mote-core" }
+mote-crowd = { path = "../mote-crowd" }
+mote-model = { path = "../mote-model" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+bincode = "1"
+libm = "0.2"
+png = "0.18"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }

@@ -1,0 +1,246 @@
+[Node3D] BoulderRun
+  script = "BoulderRun"
+  [Node3D] Deck
+    rotation_degrees = [14.036, 0, 0]
+    [StaticBody3D] Bed
+      position = [0, -0.1, 18.55]
+      collision_layer = ["world"]
+      [CollisionShape3D] Shape
+        size = [12, 0.5, 37.1]
+      [MeshInstance3D] Mesh
+        size = [12, 0.5, 37.1]
+        material = "materials/stone_floor.json"
+    [StaticBody3D] SideL
+      position = [-6.2, 0.5, 18.55]
+      collision_layer = ["world"]
+      [CollisionShape3D] Shape
+        size = [0.6, 1.3, 37.1]
+      [MeshInstance3D] Mesh
+        size = [0.6, 1.3, 37.1]
+        material = "materials/stone.json"
+    [StaticBody3D] SideR
+      position = [6.2, 0.5, 18.55]
+      collision_layer = ["world"]
+      [CollisionShape3D] Shape
+        size = [0.6, 1.3, 37.1]
+      [MeshInstance3D] Mesh
+        size = [0.6, 1.3, 37.1]
+        material = "materials/stone.json"
+    [StaticBody3D] Funnel1
+      position = [-4.0, 0.5, 7.2]
+      collision_layer = ["world"]
+      rotation_degrees = [0, -38, 0]
+      [CollisionShape3D] Shape
+        size = [6, 1, 0.5]
+      [MeshInstance3D] Mesh
+        size = [6, 1, 0.5]
+        material = "materials/stone.json"
+    [StaticBody3D] Funnel2
+      position = [4.0, 0.5, 7.2]
+      collision_layer = ["world"]
+      rotation_degrees = [0, 38, 0]
+      [CollisionShape3D] Shape
+        size = [6, 1, 0.5]
+      [MeshInstance3D] Mesh
+        size = [6, 1, 0.5]
+        material = "materials/stone.json"
+    [StaticBody3D] Middle
+      position = [0, 0.5, 25]
+      collision_layer = ["world"]
+      [CollisionShape3D] Shape
+        size = [0.6, 1.1, 21]
+      [MeshInstance3D] Mesh
+        size = [0.6, 1.1, 21]
+        material = "materials/stone.json"
+    [StaticBody3D] SlotL
+      position = [-3, 0.5, 32.7]
+      collision_layer = ["world"]
+      [CollisionShape3D] Shape
+        size = [0.6, 1.1, 5.5]
+      [MeshInstance3D] Mesh
+        size = [0.6, 1.1, 5.5]
+        material = "materials/stone.json"
+    [StaticBody3D] GuideOut
+      position = [-5.5, 0.5, 24.2]
+      collision_layer = ["world"]
+      rotation_degrees = [0, -35, 0]
+      [CollisionShape3D] Shape
+        size = [2.2, 1, 0.5]
+      [MeshInstance3D] Mesh
+        size = [2.2, 1, 0.5]
+        material = "materials/stone.json"
+    [StaticBody3D] GuideIn
+      position = [-0.4, 0.5, 24.2]
+      collision_layer = ["world"]
+      rotation_degrees = [0, 35, 0]
+      [CollisionShape3D] Shape
+        size = [2.2, 1, 0.5]
+      [MeshInstance3D] Mesh
+        size = [2.2, 1, 0.5]
+        material = "materials/stone.json"
+    [AnimatableBody3D] VaneTop
+      position = [0, 0.55, 14.6]
+      rotation_degrees = [0, 32, 0]
+      collision_layer = ["world"]
+      [CollisionShape3D] Shape
+        size = [0.4, 1, 3.6]
+        position = [0, 0, -1.8]
+      [MeshInstance3D] Blade
+        position = [0, 0, -1.8]
+        size = [0.4, 0.9, 3.6]
+        material = "materials/bronze.json"
+      [MeshInstance3D] Hub
+        mesh = "cylinder"
+        size = [0.8, 1.2, 0.8]
+        segments = 10
+        material = "materials/stone.json"
+      [MeshInstance3D] Line
+        position = [0, 0.48, -1.8]
+        size = [0.12, 0.06, 2.8800000000000003]
+        material = "materials/ember.json"
+    [AnimatableBody3D] VaneLow
+      position = [-3, 0.55, 30]
+      rotation_degrees = [0, -32, 0]
+      collision_layer = ["world"]
+      [CollisionShape3D] Shape
+        size = [0.4, 1, 3.0]
+        position = [0, 0, -1.5]
+      [MeshInstance3D] Blade
+        position = [0, 0, -1.5]
+        size = [0.4, 0.9, 3.0]
+        material = "materials/bronze.json"
+      [MeshInstance3D] Hub
+        mesh = "cylinder"
+        size = [0.8, 1.2, 0.8]
+        segments = 10
+        material = "materials/stone.json"
+      [MeshInstance3D] Line
+        position = [0, 0.48, -1.5]
+        size = [0.12, 0.06, 2.4000000000000004]
+        material = "materials/ember.json"
+  [RigidBody3D] Boulder
+    script = "Boulder"
+    groups = ["interact", "stones"]
+    position = [0, 1.55, 1.9]
+    collision_layer = ["stones"]
+    collision_mask = ["world", "player", "stones", "guardians"]
+    mass = 400
+    freeze = true
+    friction = 0.8
+    angular_damp = 0.12
+    contact_monitor = true
+    continuous_cd = true
+    [CollisionShape3D] Shape
+      shape = "sphere"
+      radius = 1.05
+    [MeshInstance3D] Mesh
+      mesh = "custom"
+      size = [1, 1, 1]
+      segments = 14
+      material = {"roughness": 0.9}
+      custom = "models/boulder.json"
+      scale = [1.06, 1.06, 1.06]
+    [AudioStreamPlayer3D] Rumble
+      synth = {"wave": "noise", "attack": 0.2, "hold": 0.8, "decay": 0.3, "low_pass": 260, "volume": 0.8, "overlap": 0.25}
+      looping = true
+      bus = "SFX"
+      unit_size = 8
+      max_distance = 60
+      volume_db = -60
+    [Particles3D] Dust
+      emitting = false
+      amount = 26
+      lifetime = 0.9
+      position = [0, -0.9, 0]
+      spread = 70
+      initial_velocity = [0.5, 1.6]
+      particle_size = [0.3, 0.7]
+      scale_end = 1.8
+      colors = ["#e8d9b877", "#e8d9b800"]
+      texture = "art/puff.png"
+      gravity = [0, 0.4, 0]
+      cast_shadow = false
+  [StaticBody3D] ChockL
+    position = [-2.1, -0.24, 2.4]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [0.5, 0.5, 0.5]
+    [MeshInstance3D] Mesh
+      size = [0.5, 0.5, 0.5]
+      material = "materials/stone.json"
+  [StaticBody3D] ChockR
+    position = [2.1, -0.24, 2.4]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [0.5, 0.5, 0.5]
+    [MeshInstance3D] Mesh
+      size = [0.5, 0.5, 0.5]
+      material = "materials/stone.json"
+  [StaticBody3D] LeverTop
+    script = "Lever"
+    groups = ["interact"]
+    collision_layer = ["world"]
+    position = [8.2, -3.7, 13.6]
+    prompt = "Turn the upper vane"
+    kind = "vane"
+    target = "../Deck/VaneTop"
+    angles = [32, -32]
+    [CollisionShape3D] Shape
+      shape = "cylinder"
+      radius = 0.35
+      height = 1
+      position = [0, 0.5, 0]
+    [MeshInstance3D] Base
+      mesh = "cylinder"
+      position = [0, 0.45, 0]
+      size = [0.6, 0.9, 0.6]
+      segments = 8
+      material = "materials/stone.json"
+    [Node3D] Arm
+      position = [0, 0.85, 0]
+      [MeshInstance3D] Rod
+        mesh = "cylinder"
+        position = [0, 0.38, 0]
+        size = [0.09, 0.8, 0.09]
+        segments = 8
+        material = "materials/bronze.json"
+      [MeshInstance3D] Knob
+        mesh = "sphere"
+        position = [0, 0.8, 0]
+        size = [0.22, 0.22, 0.22]
+        segments = 14
+        material = "materials/ember.json"
+  [StaticBody3D] LeverLow
+    script = "Lever"
+    groups = ["interact"]
+    collision_layer = ["world"]
+    position = [-7.6, -7.6, 29.0]
+    prompt = "Turn the lower vane"
+    kind = "vane"
+    target = "../Deck/VaneLow"
+    angles = [-32, 32]
+    [CollisionShape3D] Shape
+      shape = "cylinder"
+      radius = 0.35
+      height = 1
+      position = [0, 0.5, 0]
+    [MeshInstance3D] Base
+      mesh = "cylinder"
+      position = [0, 0.45, 0]
+      size = [0.6, 0.9, 0.6]
+      segments = 8
+      material = "materials/stone.json"
+    [Node3D] Arm
+      position = [0, 0.85, 0]
+      [MeshInstance3D] Rod
+        mesh = "cylinder"
+        position = [0, 0.38, 0]
+        size = [0.09, 0.8, 0.09]
+        segments = 8
+        material = "materials/bronze.json"
+      [MeshInstance3D] Knob
+        mesh = "sphere"
+        position = [0, 0.8, 0]
+        size = [0.22, 0.22, 0.22]
+        segments = 14
+        material = "materials/ember.json"

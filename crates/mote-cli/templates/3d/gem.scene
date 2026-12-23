@@ -1,0 +1,13 @@
+[Area3D] Gem
+  script = "Gem"
+  groups = ["gems"]
+  collision_layer = ["items"]
+  collision_mask = ["player"]
+  on body_entered -> .OnBodyEntered
+  [CollisionShape3D] Shape
+    shape = "sphere"
+    radius = 0.5
+  [MeshInstance3D] Mesh
+    rotation_degrees = [45, 0, 35]
+    size = [0.45, 0.45, 0.45]
+    material = {"albedo": "#5ad1ff", "emission": "#1a6f9c", "roughness": 0.2}

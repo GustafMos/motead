@@ -1,0 +1,21 @@
+name = "{TITLE}"
+version = "0.1.0"
+id = "com.example.{ID}"
+description = "A small platformer: collect all coins."
+main_scene = "main.scene"
+
+[window]
+width = 1280
+height = 720
+
+[render]
+clear_color = "#1b2036"
+
+[physics]
+layers = ["world", "player", "items"]
+
+[input]
+left = ["key:A", "key:ArrowLeft", "pad:left", "axis:left_x-"]
+right = ["key:D", "key:ArrowRight", "pad:right", "axis:left_x+"]
+jump = ["key:Space", "key:W", "key:ArrowUp", "pad:south"]
+restart = ["key:R", "pad:start"]

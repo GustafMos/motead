@@ -1,0 +1,17 @@
+name = "Roll"
+version = "0.3.0"
+id = "dev.mote.roll"
+description = "Test game for mote-player: 3D, physics, mouse look, sound. Push the crates."
+main_scene = "main.scene"
+
+[window]
+width = 960
+height = 540
+stretch = "expand"
+
+[input]
+left = ["key:A", "axis:left_x-"]
+right = ["key:D", "axis:left_x+"]
+forward = ["key:W", "axis:left_y-"]
+back = ["key:S", "axis:left_y+"]
+look = ["mouse:right", "pad:north"]

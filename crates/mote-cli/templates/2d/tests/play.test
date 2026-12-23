@@ -1,0 +1,19 @@
+test "walks and stops"
+until Player.is_on_floor() max 60
+play right 30
+expect Player.position.x > 280
+play wait 20
+expect Player.velocity.x == 0
+
+test "jumps high enough for the first ledge"
+until Player.is_on_floor() max 60
+track y = Player.position.y
+play jump 20
+until Player.is_on_floor() max 90
+expect y.start - y.min > 110
+
+test "a coin counts"
+set Player.position = [1060, 600]
+play right 30
+expect count("coins") == 2
+expect ui("#score").text == "1 / 3"

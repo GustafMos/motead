@@ -1,0 +1,13 @@
+[Node] Settings
+  script = "Settings"
+  process_mode = "always"
+  doc = "Options of the player, kept in the user data, and the panel that changes them. Lives through all scenes."
+  [UILayer] Panel
+    layer = 30
+    visible = false
+    document = "ui/options.html"
+    focus = "music"
+    data = {"music": 70, "sfx": 80, "shake": true, "capture": "", "key_jump": "Space", "key_flare": "K", "key_shutter": "Shift"}
+    on clicked -> ../.OnClicked
+    on changed -> ../.OnChanged
+    on focus_changed -> ../.OnFocusChanged

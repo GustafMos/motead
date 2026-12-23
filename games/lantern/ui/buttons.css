@@ -1,0 +1,3 @@
+.menu-button { width: 300px; text-align: left; padding: 11px 20px; font-size: 21px; font-weight: 600; color: var(--mist); background: #ffffff00; border: none; border-left: 3px solid #ffb45400; transition: background 0.15s, color 0.15s, transform 0.15s; }
+.menu-button:hover, .menu-button:focus { color: var(--cream); background: #ffb45424; border-left: 3px solid var(--amber); transform: translate(8px, 0); outline: none; }
+.menu-button:disabled { color: #59658a; }

@@ -1,0 +1,25 @@
+[package]
+name = "mote-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The mote command: projects, checks, tests and MCP server"
+
+[[bin]]
+name = "mote"
+path = "src/main.rs"
+
+[features]
+default = ["player"]
+# Windows and exports. Without it, everything that needs no display works.
+player = ["dep:mote-player"]
+
+[dependencies]
+mote-agent = { path = "../mote-agent" }
+mote-packs = { path = "../mote-packs" }
+mote-runtime = { path = "../mote-runtime" }
+mote-render = { path = "../mote-render" }
+mote-script = { path = "../mote-script" }
+mote-player = { path = "../mote-player", optional = true }
+serde_json.workspace = true

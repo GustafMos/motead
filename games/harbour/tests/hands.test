@@ -1,0 +1,111 @@
+// Mouse, keyboard and gamepad, each by raw input.
+test "mouse: goods are dragged from the stores onto a building"
+play wait 4; click #new; wait 10; click #speed-0; click #dock-Stores; wait 30
+track timber = Game.Town.Stock
+play move Game.GetMouseOfGood(3); press mouse:left; wait 2; move 640,300; wait 4
+expect Game.Carry == "good"
+play move Game.GetMouseOfBuilding(8); wait 4
+expect ui("#b-8").visible && Game.Under == 8
+play release mouse:left; wait 4
+expect Game.Carry == "" && Game.Town.Buildings[8].Condition > 95
+
+test "mouse: windows are dragged by the title, fold and close, and shield what is below"
+play wait 4; click #new; wait 10; click #speed-0; click #dock-People; wait 30
+track x = People.X
+play move Game.GetMouseOfTitle("People", 0); press mouse:left; wait 2; move Game.GetMouseOfTitle("People", 200); wait 2; release mouse:left; wait 3
+expect near(x.end - x.start, 200, 4) && Game.Selected == -1
+play click #fold; wait 20
+expect People.Folded
+play click #fold; wait 20; click #close; wait 20
+expect !People.Open && !People.visible
+
+test "mouse: a portrait dragged to a workplace gives that work"
+play wait 4; click #new; wait 10; click #speed-0; wait 2
+call Game.OpenCard(5)
+play wait 30; click #fold; wait 20; click #fold; wait 20
+play move Game.GetMouseOfPhoto(); press mouse:left; wait 2; move 500,600; wait 3
+expect Game.Carry == "person"
+play move Game.GetMouseOfBuilding(1); wait 3; release mouse:left; wait 3
+expect Game.GetJobOf(5) == 1
+
+test "mouse: a building is placed anywhere on land, and not in the sea"
+play wait 4; click #new; wait 10; click #speed-0; click #dock-build; wait 40; click #plan-0; wait 5
+expect Game.Carry == "build"
+play click 800,500; wait 3
+expect Game.Carry == "build"
+play move 1060,250; wait 2; click 1060,250; wait 5
+expect Game.Carry == "" && Game.Town.Buildings.length == 14
+
+test "the long list scrolls, searches and sorts"
+play wait 4; click #new; wait 10; click #speed-0; click #dock-People; wait 30
+play move 450,400; wheel -40; wait 60
+expect ui_all(".row").length < 40 && People._first > 40
+play click #find; type Storm; wait 5
+expect ui_all(".row").length < 12 && ui_all(".row").length > 0
+
+test "keyboard alone: from the title to a new building"
+play wait 6
+call Menu.grab_focus("#new")
+play wait 3; Enter 2; wait 12
+expect Game.Mode == "play"
+play P 2; wait 2; ArrowDown 2; wait 6
+expect MapUi.focused != ""
+play E 2; wait 6
+expect Hud.focused != ""
+call Hud.grab_focus("#dock-build")
+play wait 2; Enter 2; wait 30
+expect Hand.focused == "plan-0"
+play Enter 2; wait 4
+expect Game.Carry == "build"
+play ArrowRight 80; ArrowUp 35; wait 2; Enter 2; wait 6
+expect Game.Carry == "" && Game.Town.Buildings.length == 14
+play Escape 2; wait 4
+expect Game.Mode == "pause"
+play Escape 2; wait 4
+expect Game.Mode == "play"
+
+test "gamepad alone: ring, goods, windows"
+play wait 6
+call Menu.grab_focus("#new")
+play wait 3; pad:south 2; wait 12; pad:north 2; wait 2; pad:down 2; wait 8
+expect MapUi.focused != ""
+play pad:south 2; wait 12
+expect Game.Selected >= 0 && MapUi.focused != ""
+play pad:east 2; wait 8
+expect Game.Selected == -1
+play pad:r1 2; wait 8
+expect Hud.focused != ""
+play pad:l1 2; wait 8
+expect MapUi.focused != ""
+call Game.Toggle("Stores")
+play wait 20
+expect Stores.focused == "good-0"
+play pad:right 2; wait 6; pad:right 2; wait 6; pad:down 2; wait 6; pad:down 2; wait 6; pad:south 2; wait 8
+expect Game.Carry == "good" && MapUi.focused != ""
+play pad:east 2; wait 6
+expect Game.Carry == ""
+play pad:start 2; wait 6
+expect Game.Mode == "pause" && Menu.focused == "resume"
+
+test "every window shape keeps the ring on the screen"
+play wait 4; click #new; wait 10; click #speed-0; screen 1280x2276; wait 5
+call Game.Select(9)
+play wait 40
+expect ui_all(".act").length == 4 && Game.HasRingInside()
+play click #hub; screen 1680x720; wait 5; click #b-1; wait 40
+expect Game.HasRingInside()
+play click #hub; screen 1280x960; wait 5; click #b-6; wait 40
+expect Game.HasRingInside()
+
+test "options change theme, text and language and stay"
+play wait 4; click #options; wait 10
+call Game.Option("lang", "de")
+call Game.Option("theme", "lamp")
+call Game.Option("text", 1.3)
+play wait 5; click #back; wait 5
+expect ui("#new").text == "Neue Stadt" && Game.Theme == "lamp" && Game.U > 20
+play click #options; wait 5; click #rebind; wait 3; K 2; wait 5
+expect ui("#rebind").text == "K / Pad north"
+call Game.Option("lang", "en")
+call Game.Option("theme", "paper")
+call Game.Option("text", 1.0)

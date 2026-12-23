@@ -1,0 +1,69 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/menu.css">
+<div class="screen {{page}}">
+  <div class="shade {{page == 'title' || page == 'won' ? 'side' : 'full'}}"></div>
+
+  <div class="column" data-if="page == 'title'">
+    <div class="logo">Relic</div>
+    <div class="tagline">Three courts, three relics, one door that has been shut for a very long time.</div>
+    <div class="list">
+      <button id="continue" data-if="has_save">Continue</button>
+      <button id="play">New journey</button>
+      <button id="how">How to play</button>
+      <button id="options">Options</button>
+      <button id="quit">Quit</button>
+    </div>
+  </div>
+
+  <div class="column" data-if="page == 'pause'">
+    <h1>Paused</h1>
+    <div class="list">
+      <button id="resume">Resume</button>
+      <button id="how">How to play</button>
+      <button id="options">Options</button>
+      <button id="leave">Leave to title</button>
+    </div>
+    <div class="small">The journey is saved whenever you find a relic.</div>
+  </div>
+
+  <div class="column" data-if="page == 'lost'">
+    <h1>Down you go</h1>
+    <div class="tagline">The statues went back to their rounds. Ona dragged you to the fire. What you have found is still yours.</div>
+    <div class="list"><button id="retry">Get up</button><button id="leave">Leave to title</button></div>
+  </div>
+
+  <div class="column" data-if="page == 'won'">
+    <div class="logo">It opened</div>
+    <div class="tagline">Inside there is light, and it is warm. Somebody should tell Ona.</div>
+    <div class="stats"><div><b>{{time(time)}}</b><span>on the island</span></div><div><b>{{falls}}</b><span>{{falls == 1 ? 'fall' : 'falls'}}</span></div></div>
+    <div class="list"><button id="again">Back to the beach</button></div>
+  </div>
+
+  <div class="column wide" data-if="page == 'how'">
+    <h1>How to play</h1>
+    <div class="keys">
+      <span class="key">W A S D</span><span>Move, or left stick</span>
+      <span class="key">Mouse</span><span>Look around, or right stick</span>
+      <span class="key">{{key_jump}}</span><span>Jump, or A</span>
+      <span class="key">{{key_sprint}}</span><span>Sprint, or right shoulder. Guardians hear it</span>
+      <span class="key">{{key_interact}}</span><span>Use and talk, or X. Hold it to drag a stone</span>
+      <span class="key">{{key_throw}}</span><span>Throw a pebble, or Y. Guardians go to look</span>
+    </div>
+    <div class="list"><button id="back">Back</button></div>
+  </div>
+
+  <div class="column wide" data-if="page == 'options'">
+    <h1>Options</h1>
+    <div class="setting"><label for="music">Music</label><input id="music" type="range" min="0" max="100" step="5" value="{{music}}"><span>{{music}}</span></div>
+    <div class="setting"><label for="sfx">Sounds</label><input id="sfx" type="range" min="0" max="100" step="5" value="{{sfx}}"><span>{{sfx}}</span></div>
+    <div class="setting"><label for="sensitivity">Look speed</label><input id="sensitivity" type="range" min="5" max="100" step="5" value="{{sensitivity}}"><span>{{sensitivity}}</span></div>
+    <div class="setting"><label for="invert">Invert up and down</label><input id="invert" type="checkbox" checked="{{invert}}"><span></span></div>
+    <div class="binds">
+      <button class="bind {{listening == 'jump' ? 'hot' : ''}}" id="bind_jump"><span>Jump</span><b>{{key_jump}}</b></button>
+      <button class="bind {{listening == 'interact' ? 'hot' : ''}}" id="bind_interact"><span>Use</span><b>{{key_interact}}</b></button>
+      <button class="bind {{listening == 'sprint' ? 'hot' : ''}}" id="bind_sprint"><span>Sprint</span><b>{{key_sprint}}</b></button>
+      <button class="bind {{listening == 'throw' ? 'hot' : ''}}" id="bind_throw"><span>Throw</span><b>{{key_throw}}</b></button>
+    </div>
+    <div class="list row"><button id="back">Back</button><button id="reset_keys">Reset keys</button></div>
+  </div>
+</div>

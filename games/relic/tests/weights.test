@@ -1,0 +1,38 @@
+// Made by tools/make_routes.py
+test "the weights court opens for the right stones"
+until Game.State == "Title" max 30
+play click #play
+until Player.is_on_floor() max 120
+set Player.position = [-42, 5.2, 20]
+play wait 20
+play aim -581.5,0 14
+play forward until Player.position.x * -0.9932 + Player.position.z * -0.1168 > 47.68
+play aim 581.5,0 14
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > -12.25; wait 10
+expect Weights/PlateTwo.Weight == 2
+play aim 1256.6,0 31
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > 13.75
+play aim -293.1,0 7
+play forward until Player.position.x * 0.6690 + Player.position.z * 0.7433 > -16.90
+play aim -335.2,0 8
+play forward until Player.position.x * 1.0000 + Player.position.z * 0.0000 > -41.25
+play aim -628.3,0 15
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > -12.25; wait 10
+expect Weights/PlateThree.Weight == 2
+play aim 1256.6,0 31
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > 14.25
+play aim 406.3,0 10
+play forward until Player.position.x * -0.8499 + Player.position.z * 0.5269 > 48.12; wait 10
+expect Player.TargetPrompt == "Hold to drag"
+play press interact; wait 3
+play aim 1089.2,0 27
+play forward until Player.position.x * 0.5623 + Player.position.z * -0.8269 > -34.42; wait 10
+play release interact; wait 6
+expect Weights/PlateThree.Weight == 3
+until Weights.Solved max 60
+play wait 130
+play aim -1023.4,0 25
+play forward until Player.position.x * -0.9247 + Player.position.z * 0.3807 > 47.62
+play aim 784.6,0 19
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > -6.25; wait 10
+until count("relics") == 2 && Game.Relics.length > 0 max 120

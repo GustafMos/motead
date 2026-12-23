@@ -1,0 +1,41 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/controls.css">
+<style>
+  .shade { position: absolute; inset: 0; background: linear-gradient(100deg, #1b120ab0, #1b120a30); } .shade.blur { backdrop-filter: blur(5px); background: #1b120a80; } .shade.clear { background: linear-gradient(100deg, #1b120a90, #1b120a10); }
+  .sheet { position: absolute; padding: 1.5rem 1.8rem; background: var(--paper); border: 0.14rem solid var(--edge); border-radius: 0.4rem 1.8rem 0.6rem 1.4rem; box-shadow: 0 0.8rem 3rem #00000090; animation: come 0.3s cubic-bezier(0.2, 1.2, 0.4, 1); } @keyframes come { from { transform: translate(-70%, -44%) rotate(-6deg); opacity: 0; } }
+  .title { position: absolute; left: 6rem; top: 5rem; } .tall .title { left: 2rem; top: 11rem; } .title h1 { font-size: 6.6rem; line-height: 1; color: #fdf1d3; -webkit-text-stroke: 0.3rem #35261a; text-shadow: 0 0.4rem 0 #35261a80; transform: rotate(-3deg); } .title p { width: 28rem; max-width: 86vw; margin-top: 1rem; font-size: 1.25rem; color: #fdf1d3; -webkit-text-stroke: 0.16rem #35261acc; }
+  .steps { position: absolute; left: 6.4rem; top: 20.5rem; width: 21rem; } .tall .steps { left: 2.4rem; top: 26rem; } .steps button { position: absolute; width: 15rem; font-size: 1.3rem; padding: 0.5rem 1.2rem; text-align: left; font-weight: 700; background: var(--paper); border-radius: 0.3rem 1.2rem; box-shadow: 0 0.3rem 1rem var(--shade); } .steps button:hover, .steps button:focus { background: var(--accent); color: var(--onaccent); transform: translate(0.8rem, 0) rotate(-1.5deg); } .steps .first { background: var(--glow); }
+  .steps span { display: block; font-size: 0.9rem; font-weight: 400; }
+  .mid0 { left: 50%; top: 50%; transform: translate(-50%, -50%); } h2 { font-size: 2rem; margin-bottom: 0.8rem; } .col { display: flex; flex-direction: column; gap: 0.6rem; } .col button { font-size: 1.15rem; padding: 0.45rem 1.2rem; } .col button:hover, .col button:focus { background: var(--accent); color: var(--onaccent); }
+  .pausebox { width: 19rem; }
+  .options { width: 31rem; } .set { display: grid; grid-template-columns: 11rem 1fr 3rem; gap: 0.8rem; align-items: center; height: 2.7rem; font-size: 1.05rem; }
+  input[type=range] { width: 100%; height: 0.7rem; border-radius: 0.4rem; background: var(--deep); } input[type=range]::value { background: var(--accent); border-radius: 0.4rem; } input[type=range]::thumb { width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--paper); border: 0.18rem solid var(--edge); } select { width: 100%; height: 2.2rem; font-family: Caladea; font-size: 1.05rem; color: var(--ink); background: var(--paper2); border: 0.1rem solid var(--edge); border-radius: 0.4rem; padding: 0.2rem 0.6rem; } select::options { background: var(--paper); color: var(--ink); border: 0.1rem solid var(--edge); }
+  input[type=checkbox] { width: 1.7rem; height: 1.7rem; background: var(--paper2); border: 0.12rem solid var(--edge); border-radius: 0.3rem; } input[type=checkbox]::mark { background: var(--accent); }
+  .wait { background: var(--accent); color: var(--onaccent); animation: blink 0.5s infinite alternate; } @keyframes blink { to { opacity: 0.6; } }
+  .help { width: 34rem; } .help p { margin-bottom: 0.6rem; font-size: 1.05rem; } .help b { color: var(--accent); } .back { margin-top: 0.6rem; font-size: 1.1rem; }
+  .end { width: 34rem; } .end h2, .end > p { margin-right: 6rem; } .end h2 { font-size: 2.5rem; line-height: 1.05; } .end.win1 h2 { color: var(--good); } .end.lose1 h2 { color: var(--bad); } .curve { display: flex; align-items: flex-end; height: 6rem; gap: 0.15rem; margin: 0.9rem 0; border-bottom: 0.12rem solid var(--ink); } .curve div { flex: 1; background: var(--sea); } .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.1rem 2.2rem; margin-bottom: 1rem; } .fact { display: flex; justify-content: space-between; } .buttons { display: flex; gap: 0.8rem; } .buttons button { font-size: 1.15rem; padding: 0.45rem 1.4rem; } .buttons button:hover, .buttons button:focus { background: var(--accent); color: var(--onaccent); }
+  .stamp { position: absolute; right: 1.4rem; top: 1.2rem; width: 5rem; height: 5rem; background: var(--icon); border: 0.3rem solid var(--accent); border-radius: 50%; display: flex; align-items: center; justify-content: center; transform: rotate(14deg); animation: slam 0.45s ease-in 0.3s backwards; } .stamp img { width: 3rem; height: 3rem; } @keyframes slam { from { transform: rotate(60deg) scale(4); opacity: 0; } }
+</style>
+<div class="root {{theme}} {{tall ? 'tall' : ''}}" data-if="page">
+  <div class="shade {{page == 'title' ? 'clear' : 'blur'}}"></div>
+  <div data-if="page == 'title'"><div class="title"><h1>Saltmere</h1><p>{{t.tagline}}</p></div>
+    <div class="steps">
+      <button id="continue" class="first" data-if="slot" style="top:0">{{t.continue}}<span>{{saved}}</span></button>
+      <button id="new" class="{{slot ? '' : 'first'}}" style="top:{{slot ? 5 : 0}}rem; left:0.7rem">{{t.new}}</button>
+      <button id="help" style="top:{{slot ? 8.4 : 3.4}}rem; left:1.6rem">{{t.help}}</button>
+      <button id="options" style="top:{{slot ? 11.8 : 6.8}}rem; left:2.7rem">{{t.options}}</button>
+      <button id="quit" style="top:{{slot ? 15.2 : 10.2}}rem; left:4rem">{{t.quit}}</button>
+    </div></div>
+  <div class="sheet mid0 pausebox" data-if="page == 'pause'"><h2>{{t.paused}}</h2><div class="col"><button id="resume">{{t.resume}}</button><button id="save" disabled="{{!cansave}}">{{t.save}}</button><button id="help">{{t.help}}</button><button id="options">{{t.options}}</button><button id="totitle">{{t.totitle}}</button><span>{{saved}}</span></div></div>
+  <div class="sheet mid0 options" data-if="page == 'options'"><h2>{{t.options}}</h2>
+    <div class="set"><label for="music">{{t.music}}</label><input id="music" type="range" min="0" max="100" step="5" value="{{music}}"><span class="num">{{music}}</span></div>
+    <div class="set"><label for="sound">{{t.sound}}</label><input id="sound" type="range" min="0" max="100" step="5" value="{{sound}}"><span class="num">{{sound}}</span></div>
+    <div class="set"><label for="lang">{{t.language}}</label><select id="lang" value="{{lang}}"><option value="en">English</option><option value="de">Deutsch</option></select></div>
+    <div class="set"><label for="look">{{t.look}}</label><select id="look" value="{{look}}"><option value="paper">{{t.paper}}</option><option value="lamp">{{t.lamp}}</option></select></div>
+    <div class="set"><label for="size">{{t.size}}</label><select id="size" value="{{size}}"><option value="0.9">{{t.small}}</option><option value="1.0">{{t.normal}}</option><option value="1.15">{{t.large}}</option><option value="1.3">{{t.huge}}</option></select></div>
+    <div class="set"><label for="still">{{t.still}}</label><input id="still" type="checkbox" checked="{{still}}"></div>
+    <div class="set"><span>{{t.holdkey}}</span><button id="rebind" class="{{listen ? 'wait' : ''}}">{{key}}</button></div>
+    <button id="back" class="back">{{t.back}}</button></div>
+  <div class="sheet mid0 help" data-if="page == 'help'"><h2>{{t.help}}</h2><p>{{t.help1}}</p><p>{{t.help2}}</p><p>{{t.help3}}</p><p><b>{{t.mouse}}</b> {{t.help4}}</p><p><b>{{t.keys}}</b> {{t.help5}}</p><p><b>Gamepad</b> {{t.help6}}</p><button id="back" class="back">{{t.back}}</button></div>
+  <div class="sheet mid0 end {{result}}1" data-if="page == 'end'"><div class="stamp"><img src="art/icons/anchor.svg"></div><h2>{{endtitle}}</h2><p>{{endtext}}</p><div class="curve"><div data-for="c in curve" style="height:{{c}}%"></div></div><div class="facts"><div class="fact" data-for="f in facts"><span>{{f.a}}</span><b class="num">{{f.b}}</b></div></div><div class="buttons"><button id="again">{{t.again}}</button><button id="totitle">{{t.totitle}}</button></div></div>
+</div>

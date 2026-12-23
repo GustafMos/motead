@@ -1,0 +1,11 @@
+<Project>
+  <!-- `mote` writes .mote/Mote.props, which says where the engine is on this computer. -->
+  <Import Project=".mote/Mote.props" />
+  <Import Project="$(MoteCSharp)/build/Game.props" />
+
+  <!-- Your own settings and packages go here. -->
+  <PropertyGroup>
+  </PropertyGroup>
+
+  <Import Project="$(MoteCSharp)/build/Game.targets" />
+</Project>

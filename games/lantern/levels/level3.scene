@@ -1,0 +1,423 @@
+# Made by tools/levels.py; change the design there.
+[Node2D] Level
+  script = "Level"
+  number = 3
+  title = "The Throat"
+  next = "win.scene"
+  size = [6080, 864]
+  [CanvasModulate] Ambient
+    color = "#2f3f70"
+  [backdrop.scene] Backdrop
+  [Node2D] Decor
+    [Sprite2D] Vine0
+      texture = "art/vine.png"
+      position = [4816, 76]
+      scale = [0.52, 0.52]
+    [Sprite2D] Vine1
+      texture = "art/vine.png"
+      position = [4848, 76]
+      scale = [0.53, 0.53]
+      flip_h = true
+    [Sprite2D] Vine2
+      texture = "art/vine.png"
+      position = [4880, 76]
+      scale = [0.48, 0.48]
+      flip_h = true
+    [Sprite2D] Vine3
+      texture = "art/vine.png"
+      position = [5200, 76]
+      scale = [0.55, 0.55]
+      flip_h = true
+    [Sprite2D] Vine4
+      texture = "art/vine.png"
+      position = [5424, 76]
+      scale = [0.55, 0.55]
+    [Sprite2D] Vine5
+      texture = "art/vine.png"
+      position = [5456, 76]
+      scale = [0.50, 0.50]
+    [Sprite2D] Vine6
+      texture = "art/vine.png"
+      position = [5520, 76]
+      scale = [0.50, 0.50]
+    [Sprite2D] Vine7
+      texture = "art/vine.png"
+      position = [5648, 76]
+      scale = [0.55, 0.55]
+      flip_h = true
+    [Sprite2D] Vine8
+      texture = "art/vine.png"
+      position = [5936, 76]
+      scale = [0.58, 0.58]
+    [Sprite2D] Vine9
+      texture = "art/vine.png"
+      position = [3664, 204]
+      scale = [0.50, 0.50]
+      flip_h = true
+    [Sprite2D] Vine10
+      texture = "art/vine.png"
+      position = [4048, 204]
+      scale = [0.51, 0.51]
+    [Sprite2D] Vine11
+      texture = "art/vine.png"
+      position = [4112, 204]
+      scale = [0.52, 0.52]
+    [Sprite2D] Vine12
+      texture = "art/vine.png"
+      position = [4176, 204]
+      scale = [0.53, 0.53]
+    [Sprite2D] Vine13
+      texture = "art/vine.png"
+      position = [4464, 204]
+      scale = [0.57, 0.57]
+    [Sprite2D] Vine14
+      texture = "art/vine.png"
+      position = [4592, 204]
+      scale = [0.48, 0.48]
+    [Sprite2D] Vine15
+      texture = "art/vine.png"
+      position = [4688, 204]
+      scale = [0.56, 0.56]
+      flip_h = true
+    [Sprite2D] Vine16
+      texture = "art/vine.png"
+      position = [1328, 300]
+      scale = [0.56, 0.56]
+      flip_h = true
+    [Sprite2D] Vine17
+      texture = "art/vine.png"
+      position = [1456, 300]
+      scale = [0.48, 0.48]
+    [Sprite2D] Vine18
+      texture = "art/vine.png"
+      position = [1520, 300]
+      scale = [0.46, 0.46]
+      flip_h = true
+    [Sprite2D] Vine19
+      texture = "art/vine.png"
+      position = [1584, 300]
+      scale = [0.55, 0.55]
+      flip_h = true
+    [Sprite2D] Vine20
+      texture = "art/vine.png"
+      position = [2064, 300]
+      scale = [0.57, 0.57]
+    [Sprite2D] Vine21
+      texture = "art/vine.png"
+      position = [2160, 300]
+      scale = [0.55, 0.55]
+    [Sprite2D] Vine22
+      texture = "art/vine.png"
+      position = [2192, 300]
+      scale = [0.48, 0.48]
+      flip_h = true
+    [Sprite2D] Vine23
+      texture = "art/vine.png"
+      position = [2576, 300]
+      scale = [0.51, 0.51]
+    [Sprite2D] Vine24
+      texture = "art/vine.png"
+      position = [2640, 300]
+      scale = [0.48, 0.48]
+    [Sprite2D] Vine25
+      texture = "art/vine.png"
+      position = [2800, 300]
+      scale = [0.48, 0.48]
+      flip_h = true
+    [Sprite2D] Vine26
+      texture = "art/vine.png"
+      position = [2864, 300]
+      scale = [0.59, 0.59]
+      flip_h = true
+    [Sprite2D] Vine27
+      texture = "art/vine.png"
+      position = [432, 332]
+      scale = [0.55, 0.55]
+    [Sprite2D] Vine28
+      texture = "art/vine.png"
+      position = [464, 332]
+      scale = [0.50, 0.50]
+      flip_h = true
+    [Sprite2D] Vine29
+      texture = "art/vine.png"
+      position = [784, 332]
+      scale = [0.45, 0.45]
+      flip_h = true
+    [Sprite2D] Vine30
+      texture = "art/vine.png"
+      position = [912, 332]
+      scale = [0.57, 0.57]
+    [Sprite2D] Vine31
+      texture = "art/vine.png"
+      position = [720, 396]
+      scale = [0.50, 0.50]
+      flip_h = true
+    [Sprite2D] Vine32
+      texture = "art/vine.png"
+      position = [1808, 396]
+      scale = [0.49, 0.49]
+      flip_h = true
+    [Sprite2D] Fern33
+      texture = "art/fern.png"
+      position = [3696, 366]
+      scale = [0.39, 0.39]
+      flip_h = true
+    [Sprite2D] Fern34
+      texture = "art/fern.png"
+      position = [3856, 366]
+      scale = [0.60, 0.60]
+      flip_h = true
+    [Sprite2D] Fern35
+      texture = "art/fern.png"
+      position = [4240, 366]
+      scale = [0.59, 0.59]
+    [Sprite2D] Fern36
+      texture = "art/fern.png"
+      position = [2224, 430]
+      scale = [0.47, 0.47]
+      flip_h = true
+    [Sprite2D] Fern37
+      texture = "art/fern.png"
+      position = [2256, 430]
+      scale = [0.43, 0.43]
+    [Sprite2D] Fern38
+      texture = "art/fern.png"
+      position = [2288, 430]
+      scale = [0.44, 0.44]
+      flip_h = true
+    [Sprite2D] Fern39
+      texture = "art/fern.png"
+      position = [2448, 430]
+      scale = [0.57, 0.57]
+      flip_h = true
+    [Sprite2D] Fern40
+      texture = "art/fern.png"
+      position = [4976, 430]
+      scale = [0.39, 0.39]
+      flip_h = true
+    [Sprite2D] Fern41
+      texture = "art/fern.png"
+      position = [5008, 430]
+      scale = [0.56, 0.56]
+      flip_h = true
+    [Sprite2D] Fern42
+      texture = "art/fern.png"
+      position = [5232, 430]
+      scale = [0.36, 0.36]
+      flip_h = true
+    [Sprite2D] Fern43
+      texture = "art/fern.png"
+      position = [5392, 430]
+      scale = [0.43, 0.43]
+      flip_h = true
+    [Sprite2D] Fern44
+      texture = "art/fern.png"
+      position = [5424, 430]
+      scale = [0.38, 0.38]
+    [Sprite2D] Fern45
+      texture = "art/fern.png"
+      position = [5520, 430]
+      scale = [0.58, 0.58]
+      flip_h = true
+    [Sprite2D] Fern46
+      texture = "art/fern.png"
+      position = [6000, 430]
+      scale = [0.51, 0.51]
+      flip_h = true
+    [Sprite2D] Fern47
+      texture = "art/fern.png"
+      position = [144, 558]
+      scale = [0.45, 0.45]
+    [Sprite2D] Fern48
+      texture = "art/fern.png"
+      position = [880, 558]
+      scale = [0.54, 0.54]
+      flip_h = true
+    [Sprite2D] Fern49
+      texture = "art/fern.png"
+      position = [976, 558]
+      scale = [0.56, 0.56]
+      flip_h = true
+    [Sprite2D] Fern50
+      texture = "art/fern.png"
+      position = [1296, 558]
+      scale = [0.47, 0.47]
+    [Sprite2D] Fern51
+      texture = "art/fern.png"
+      position = [1712, 558]
+      scale = [0.49, 0.49]
+      flip_h = true
+    [Sprite2D] Fern52
+      texture = "art/fern.png"
+      position = [2064, 558]
+      scale = [0.57, 0.57]
+    [Sprite2D] Fern53
+      texture = "art/fern.png"
+      position = [2736, 558]
+      scale = [0.51, 0.51]
+    [Sprite2D] Fern54
+      texture = "art/fern.png"
+      position = [2864, 558]
+      scale = [0.57, 0.57]
+      flip_h = true
+    [Sprite2D] Fern55
+      texture = "art/fern.png"
+      position = [2896, 558]
+      scale = [0.43, 0.43]
+    [Sprite2D] Fern56
+      texture = "art/fern.png"
+      position = [4432, 558]
+      scale = [0.50, 0.50]
+    [Sprite2D] Fern57
+      texture = "art/fern.png"
+      position = [4784, 558]
+      scale = [0.59, 0.59]
+      flip_h = true
+  [Node2D] Things
+    [things/lamp.scene] Lamp1
+      position = [240.0, 576]
+    [things/ember.scene] Ember1
+      position = [432.0, 496.0]
+    [things/ember.scene] Ember2
+      position = [1552.0, 432.0]
+    [things/shade.scene] Shade1
+      position = [2000.0, 576]
+      bold = true
+    [things/ember.scene] Ember3
+      position = [2352.0, 368.0]
+    [things/lamp.scene] Lamp2
+      position = [2768.0, 576]
+    [things/ember.scene] Ember4
+      position = [3152.0, 496.0]
+    [things/ember.scene] Ember5
+      position = [3568.0, 400.0]
+    [things/ember.scene] Ember6
+      position = [3696.0, 336.0]
+    [things/lamp.scene] Lamp3
+      position = [4368.0, 576]
+    [things/ember.scene] Ember7
+      position = [4528.0, 464.0]
+    [things/ember.scene] Ember8
+      position = [5008.0, 368.0]
+    [things/hint.scene] Hint1
+      position = [240.0, 512]
+      text = "It has been following your light."
+      extents = [144.0, 160]
+    [things/dark.scene] Dark1
+      position = [-192, 0]
+      wake_x = 800
+    [things/beacon.scene] Beacon1
+      position = [5440, 448]
+  [TileMapLayer] Thorns
+    scale = [0.5, 0.5]
+    collision_enabled = false
+    tile_set = {"texture": "art/bits.png", "tile_size": [64, 64], "tiles": {"up": {"atlas": [0, 0]}, "down": {"atlas": [1, 0]}, "plank": {"atlas": [2, 0]}}, "legend": {"^": "up", "v": "down", "=": "plank"}}
+    rows = [
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      ".......................................................................................................................^....^^................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      ".................................................................................................................................^^^..........................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      ".......................................................^^...............^^^...................................................................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      "....................................^^^...^^^...............................................................................................^^^...^^^.........................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................^^^..^^..^......................................................................................",
+      "..............................................................................................................................................................................................",
+      "..............................................................................................................................................................................................",
+      ".............................................................................................................................................................................................."
+    ]
+  [player.scene] Player
+    position = [144, 556]
+  [TileMapLayer] Look
+    scale = [0.5, 0.5]
+    collision_enabled = false
+    tile_set = {"texture": "art/tiles.png", "tile_size": [64, 64], "light_depth": 90, "tiles": {"t0_1": {"atlas": [0, 1], "occluder": true}, "t0_2": {"atlas": [0, 2], "occluder": true}, "t0_3": {"atlas": [0, 3], "occluder": true}, "t0_0": {"atlas": [0, 0], "occluder": true}, "t4_1": {"atlas": [4, 1], "occluder": true}, "t4_3": {"atlas": [4, 3], "occluder": true}, "t4_2": {"atlas": [4, 2], "occluder": true}, "t4_0": {"atlas": [4, 0], "occluder": true}, "t2_1": {"atlas": [2, 1], "occluder": true}, "t8_1": {"atlas": [8, 1], "occluder": true}, "t2_0": {"atlas": [2, 0], "occluder": true}, "t8_3": {"atlas": [8, 3], "occluder": true}, "t6_0": {"atlas": [6, 0], "occluder": true}, "t8_2": {"atlas": [8, 2], "occluder": true}, "t2_2": {"atlas": [2, 2], "occluder": true}, "t2_3": {"atlas": [2, 3], "occluder": true}, "t6_2": {"atlas": [6, 2], "occluder": true}, "t8_0": {"atlas": [8, 0], "occluder": true}, "t6_1": {"atlas": [6, 1], "occluder": true}, "t12_0": {"atlas": [12, 0], "occluder": true}, "t12_2": {"atlas": [12, 2], "occluder": true}, "t9_2": {"atlas": [9, 2], "occluder": true}, "t1_1": {"atlas": [1, 1], "occluder": true}, "t1_3": {"atlas": [1, 3], "occluder": true}, "t1_0": {"atlas": [1, 0], "occluder": true}, "t1_2": {"atlas": [1, 2], "occluder": true}, "t3_2": {"atlas": [3, 2], "occluder": true}, "t11_1": {"atlas": [11, 1], "occluder": true}, "t12_3": {"atlas": [12, 3], "occluder": true}, "t10_3": {"atlas": [10, 3], "occluder": true}, "t9_1": {"atlas": [9, 1], "occluder": true}, "t3_1": {"atlas": [3, 1], "occluder": true}, "t9_3": {"atlas": [9, 3], "occluder": true}, "t3_3": {"atlas": [3, 3], "occluder": true}, "t10_1": {"atlas": [10, 1], "occluder": true}, "t9_0": {"atlas": [9, 0], "occluder": true}, "t3_0": {"atlas": [3, 0], "occluder": true}}, "legend": {"A": "t0_1", "B": "t0_2", "C": "t0_3", "D": "t0_0", "E": "t4_1", "F": "t4_3", "G": "t4_2", "H": "t4_0", "I": "t2_1", "J": "t8_1", "K": "t2_0", "L": "t8_3", "M": "t6_0", "N": "t8_2", "O": "t2_2", "P": "t2_3", "Q": "t6_2", "R": "t8_0", "S": "t6_1", "T": "t12_0", "U": "t12_2", "V": "t9_2", "W": "t1_1", "X": "t1_3", "Y": "t1_0", "Z": "t1_2", "a": "t3_2", "b": "t11_1", "c": "t12_3", "d": "t10_3", "e": "t9_1", "f": "t3_1", "g": "t9_3", "h": "t3_3", "i": "t10_1", "j": "t9_0", "k": "t3_0"}}
+    rows = [
+      "AABCDDCBAACCCAAACDDADBDBCCCCCABDDACABCBCCBCABDBABDABBDDCCDBDCADBCCDDDCBBADBDDDDACBBADBBBACCCCDBCABCBBBDCBDCADBCBBBCDDDBBCBBABABBBBCDDABABABACDDBBACADBEFGEHHEGEGGHGEFGGFGFGFFHFEEHFFEHFGGEHGDA",
+      "DDACDDCDABADCDDBABCDBAADDAABADCCDBABCDCBDDADDDDCDDCBABDBCCBBBABCDADCDADBCCDCDBCBCCCDAABDCACADBBBDCDCDBDDCAACDDDCADBDDDCBBDDADDDBADAAACCBBCBCDCACACCACI......................................JD",
+      "CCCAABAABABCBABDBCCAABABCACCACDCDCDCAADABAABAADBADBACDDDDBBDBCBDDBBCCCDACCABDBDCDCBDBBCBBDBDCBDBAAABCDDABCBACCBADDACBDBBCDADCBABBCCDBCDABDDDAACCAACAAI......................................JB",
+      "BBDCCCBBCBCDADDACACAAADCDBAACDDDBADCDBBBBADDDBADACACBDDCDAACCCDCACBDCCCCACDBBBCBCADABBACAAADACADADACCADDCCBCDDACDCCDAADCCAABDBDDBBCBCABDBBBDDCDDDDDDAK......................................LD",
+      "ABACBCBDCBCDBACDCBCACBABCCACCBBACCDAADCDDBADDCCBBDDACDBBDCDAADAADDABAACBACADDDDDABDDCCADCBCCHGFFEHHFGHGGEFHGCDEEGHGEFFHGEGEEEFFGEFFFFHGHEHHEGHFHEEGFFM......................................NC",
+      "ABADCBCCDAACBCBACBCCABBBDCBBBADDAADADDACBBDCAADBCBDDCBBACCBBDDCDAAACBABDADDCDCCCBABADADCBCCO................NP..............................................................................NA",
+      "BADCCACBDBDCABBDCDBDCCABBACCBDBADBBCBDACBCDCAADDDDBDCBCCBBDAACAAAACCDACDAABAAADAACDCCADBDADI................NI..............................................................................LB",
+      "DADBACADBCDBCDBCCCBCACCABABABBAAHHFEHHEHFGGHFFGEEGFGGGGGBBBADABAGFGFEFGEFHHFFGHEFFEHGEHFHFFQ................RO..............................................................................NB",
+      "CCGHFEGEHGHHEHEGFGEDDBCGEFGHFEFS........................NBADADCK............................................NP..............................................................................RC",
+      "AP.................NACI.................................LBCBDDDP............................................NK..............................................................................RB",
+      "CP.................TGFS.................................UEFHHHEM............................................JI..............................................................................LC",
+      "BO..........................................................................................................LI..............................................................................JB",
+      "BI..........................................................................................................NO...VWXYXZWXWWYXYXWa...b.......................................................RB",
+      "CI..........................................................................................................cM...JCBCAABBBBDBDAAO...d.......................................................JA",
+      "AP.................................................................eWZWf...gXWZh.................................NDDCCDABCCACCBCP...i......................jXZWZYZWZXWXZXYZWYZZZXZYXZXXZWWZWCD",
+      "BI.................................................................NCACP...JCBDK.................................LAAADDDCBCBDCBBAZYWK......................LBCABBABAAABBBDDADACBDBAADCBABCCCCB",
+      "BO.............................................gWk...............jWCDAAI...NBDBI.................................RAADCCBADBABADDADDDP...................gXZADDBCADDBBBDDACDCBACCADBAAACCDCBDAB",
+      "DK..............gYa............................JAP...............NCACBDI...LDBAP.....................ea..........JABBDDCDCACDDDCDDCDK...................NBBCCBBABDCDDAADACAADBDCDBCDCBCCCBDBBC",
+      "BCZWZYZXXXWZYWYXACAZYWXZXXZXXYZXZXZf...eWf...jXDCCXXXWXXYWYWYWXYYDABACCAWWXCBCDBYZZXWYZWYWXWWa...ek..NO.eWXYZWWZYBBABABAADCCBDCBBACABZYYXXZf...VYk...jWZBAABDDBDCBBDCCCACDDABCBCACCCBBDBCCCDCD",
+      "BAADAABBDBDABDDCADCBCDCCDDDDADBDBDAK...LDK...JBCBBDADACABCCCABBDAABCCABBBBABBDACBCCCADBDBCDCBP...LI..NK.RCCCAABABDAAACDBBADDBCBCDBBACCBCBADI...RBK...NDADCABDABACDDABABABBCACCCDCCDDBCBBDDADCD",
+      "CCADCDBBACBCDABACBBBAABDAACBAACCACBP...LDI...LDABBBBCCABDBBBAACAAABBCADDDCDBBBAABACCBAACDABDCK...LP..RP.NCBBCDCADBCDBDABBABCDDDAAADABADACCDK...NAP...LADDDDBAACADBDCAAAACBCDABBDAADCDADAABACDB",
+      "DCACADCAABDACCDCDACADDCDAABBCCBDDBDK...NBK...RABDDBCDCCDBBABADBBCACBDACDCBDBAAACCBAADAACBCCCBP...LO..RO.RDCCBCBDACCADCCACBDBBDAADDCCCCCDADCP...LDI...JABDBBDBBDBCBDACDBDDABCDCCDCDBCACAACDDDDA",
+      "DABBCDCADBDCACABABBBDACDBABADACBCBDCYWYDABZWWADAABBADACDABBDBCBBBBCDBABCACBABDCDCABADBDBDABBBI...LI..JO.NABBCDCADBDADCCBBBABCDDDCDAACABBCDCAYXZBBAZYWDAAADCDCCCADBBBDAACCDCCBABDBDBCCBBDDBADBC",
+      "BCCDBBDBCBABAACABDDDCCBCCBBCDCDAAABBDABCBBBADDCDBBCDADBDAAAACCBABBBBABBABBACBCCDDDCCCCBBCBDBAK...RK..RO.NCCBDDABCBCABCBACAAAADBCBACDCCCBADCDBDACDCACDDCCCBDBDDBBBADBDCBDCCDDBBBBCABBBACDABABDB",
+      "ABAADDCDDACCBBACDCCAACCADBBDDBBDACABBBBCCCACBCCBDDCDDDBCBBADCCBCDDAACBCABBBAABDCDDACBACDDBADBDYZZACYXBDWDAACDDDCCDBCAABCBCBBCCDCCDBADBAADBACABDABADBCACDCABCDCCBBCABDADDDACDAAAABDABBACBDDABCB",
+      "BCDDBDCCDAAAABBDDACACDDBACBDABCCABAACACDCBAAACADAACBBBBADBABBCCBACCABABDBDBCDDAABAADBBADCADBBBACBBAABDACBBCCCBBADCCBCDACDDABAABABABBBDBACBBDCCCBDADCACCBDADABDCCBAADBCDCBDAADCDBBBABDAAACCDABC",
+      "DCDCAABADDABDDBCDAAABACBAAADDCADCAACADBCDDDDABDBDDCCDACDACDCDABBABCBBCDCCCCCBDBACAACBBCBCCDDDABCADAAADABADCADDAAAABBDDDBACBABCBCCDACDADACADDCCDBCDCDACDACBADCCDBBABBCBCDDACACCDCABDCBCBDBBBBCB"
+    ]
+  [TileMapLayer] Ground
+    doc = "The design of the level, and its collision. `Look` draws it."
+    visible = false
+    tile_set = {"tile_size": [32, 32], "tiles": {"rock": {"color": "#445", "solid": true}, "slick": {"color": "#465", "solid": true}, "plank": {"color": "#a86", "solid": true, "one_way": true}}, "legend": {"#": "rock", "%": "slick", "=": "plank"}}
+    rows = [
+      "##############################################################################################################################################################################################",
+      "######################################################################################################################################################......................................##",
+      "######################################################################################################################################################......................................##",
+      "######################################################################################################################################################......................................##",
+      "######################################################################################################################################################......................................##",
+      "############################################################################################................##..............................................................................##",
+      "############################################################################################................##..............................................................................##",
+      "############################################################################################................##..............................................................................##",
+      "################################........................########............................................##..............................................................................##",
+      "##.................####.................................########............................................##..............................................................................##",
+      "##.................####.................................########............................................##..............................................................................##",
+      "##..........................................................................................................##..............................................................................##",
+      "##..........................................................................................................##...################...#.......................................................##",
+      "##..........................................................................................................##...################...#.......................................................##",
+      "##.................................................................#####...#####.................................################...#......................###################################",
+      "##.................................................................#####...#####.................................####################......................###################################",
+      "##.............................................###...............#######...#####.................................####################...................######################################",
+      "##..............###............................###...............#######...#####.....................##..........####################...................######################################",
+      "####################################...###...#################################################...##..##.####################################...###...#########################################",
+      "####################################...###...#################################################...##..##.####################################...###...#########################################",
+      "####################################...###...#################################################...##..##.####################################...###...#########################################",
+      "####################################...###...#################################################...##..##.####################################...###...#########################################",
+      "##############################################################################################...##..##.######################################################################################",
+      "##############################################################################################...##..##.######################################################################################",
+      "##############################################################################################################################################################################################",
+      "##############################################################################################################################################################################################",
+      "##############################################################################################################################################################################################"
+    ]
+  [DrawShape2D] Fog
+    position = [3040, 432]
+    size = [6080, 864]
+    z_index = 45
+    shader = {"shader": "shaders/fog.wgsl", "params": {"tint": "#8fb0e0", "amount": 0.16}}
+  [Camera2D] Camera
+    zoom = [1.6, 1.6]
+    position_smoothing_enabled = true
+    position_smoothing_speed = 6
+    limits = [0, 0, 6080, 864]
+  [music.scene] Music
+  [ui/hud.scene] Hud

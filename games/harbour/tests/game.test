@@ -1,0 +1,32 @@
+// The ten days, played by a robot that presses the buttons of the interface.
+test "a scripted player wins"
+scene tests/robot.scene
+play wait 4; click #new
+until Game.Mode == "end" max 9000
+expect Game.Town.Outcome == "win" && Game.Town.Hour < 240 && Game/Robot.Pressed > 30
+play wait 40
+expect ui("#again").visible
+
+test "a scripted player loses when the stores stay locked"
+scene tests/robot.scene
+set Game/Robot.Plan = "starve"
+play wait 4; click #new
+until Game.Mode == "end" max 9000
+expect Game.Town.Outcome == "lose" 
+play wait 40
+expect ui("#again").visible
+
+test "saving in the middle and loading goes on identically"
+scene tests/robot.scene
+play wait 4; click #new
+until Game.Town.Hour >= 58 && Game.Town.Event == null max 6000
+play click #pausebtn; wait 20; click #save; wait 5; click #resume
+until Game.Town.Hour >= 69 max 2000
+call Game.Remember()
+expect Game.IsSame()
+until Game.Town.Hour >= 71 max 2000
+expect !Game.IsSame()
+play click #pausebtn; wait 20; click #totitle; wait 30; click #continue; wait 3
+expect Game.Town.Hour < 60 && Game.Mode == "play"
+until Game.Town.Hour >= 69 max 2000
+expect Game.IsSame()

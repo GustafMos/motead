@@ -1,0 +1,31 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/controls.css">
+<style>
+  .tagbox { position: absolute; width: 0; height: 0; }
+  .tag { position: absolute; left: -5rem; width: 10rem; display: flex; justify-content: center; pointer-events: none; }
+  .tag button { pointer-events: auto; display: flex; align-items: center; gap: 0.35rem; padding: 0.1rem 0.55rem; font-size: 0.9rem; white-space: nowrap; background: var(--paper); border-radius: 0.2rem 0.8rem; box-shadow: 0 0.15rem 0.4rem var(--shade); }
+  .tag button:hover, .tag button:focus, .tag button.under { background: var(--glow); transform: translate(0, -0.15rem); z-index: 2; }
+  .tag button.on { background: var(--accent); color: var(--onaccent); }
+  .tag button.on .few { color: var(--onaccent); }
+  .tag button.use { background: #cfe8a4; color: #24401a; border-color: #36691f; animation: call 0.7s infinite alternate ease-in-out; }
+  .tag button.no { opacity: 0.4; }
+  @keyframes call { to { transform: translate(0, -0.3rem); } }
+  .note { font-size: 0.8rem; font-weight: 700; } .few { color: var(--bad); }
+  .cond { width: 2rem; height: 0.4rem; border-radius: 0.2rem; background: var(--deep); overflow: hidden; } .cond div { height: 100%; } .cond .bad { background: var(--bad); } .cond .mid { background: var(--mid); }
+  .hoop { position: absolute; border: 0.14rem solid #fff4d8aa; border-radius: 50%; animation: grow 0.25s ease-out; pointer-events: none; }
+  .hub { position: absolute; width: 5.2rem; height: 5.2rem; border-radius: 50%; padding: 0; background: var(--paper); border-width: 0.18rem; display: flex; flex-direction: column; align-items: center; justify-content: center; animation: grow 0.18s ease-out; box-shadow: 0 0.3rem 1rem var(--shade); }
+  .hub b { font-size: 1.7rem; line-height: 1; } .hub span { font-size: 0.85rem; }
+  .act { position: absolute; width: 3.3rem; height: 3.3rem; padding: 0.75rem; border-radius: 50%; background: var(--icon); box-shadow: 0 0.25rem 0.7rem var(--shade); animation: pop 0.28s cubic-bezier(0.2, 1.5, 0.4, 1) backwards; }
+  .act:hover, .act:focus { background: var(--glow); transform: scale(1.14); }
+  .act img { width: 100%; height: 100%; }
+  @keyframes grow { from { transform: scale(0.2); opacity: 0; } }
+  @keyframes pop { from { transform: rotate(-120deg) scale(0.1); opacity: 0; } }
+</style>
+<div class="root {{theme}} {{inert}}">
+  <div class="tagbox" data-for="b in tags" style="left:{{b.x}}px; top:{{b.y}}px"><div class="tag">
+    <button id="b-{{b.id}}" class="{{b.on ? 'on' : ''}} {{b.use ? 'use' : ''}} {{b.no ? 'no' : ''}} {{b.under ? 'under' : ''}}">{{b.n}}<span class="note num {{b.few ? 'few' : ''}}">{{b.note}}</span><span class="cond" data-if="b.worn"><div class="{{b.ctone}}" style="width:{{b.cond}}%"></div></span></button>
+  </div></div>
+  <div class="hoop" data-if="open" style="left:{{rx}}px; top:{{ry}}px; width:{{rr * 2}}px; height:{{rr * 2}}px"></div>
+  <button id="hub" class="hub" data-if="open" style="left:{{hx}}px; top:{{hy}}px"><b class="num">{{big}}</b><span class="num">{{small}}</span></button>
+  <button data-for="a in ring" id="do-{{a.id}}" class="act" disabled="{{a.off}}" style="left:{{a.x}}px; top:{{a.y}}px; animation-delay:{{a.wait}}ms"><img src="art/icons/{{a.icon}}.svg"></button>
+</div>

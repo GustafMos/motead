@@ -1,0 +1,4 @@
+{"tempo": 132, "steps": 4, "volume": 0.6,
+ "instruments": {"low": {"preset": "kick", "freq": 120, "freq_end": 44}, "tom": {"wave": "sine", "freq": 190, "freq_end": 95, "freq_time": 0.08, "decay": 0.22, "drive": 0.3, "volume": 0.5}, "tick": {"preset": "hihat", "volume": 0.2}, "str": {"preset": "bass", "volume": 0.4}},
+ "patterns": {"a": {"low": "x . . x . . x . x . . x . x . .", "tom": ". . x . . x . . . . x . x . x x", "tick": "x x x x", "str": "D2 . D2 . D#2 . D2 . . . D2 . F2 . D#2 ."}},
+ "order": ["a"]}

@@ -1,0 +1,63 @@
+# Crowds
+
+`mote-crowd` moves thousands of people who share paths, walk around each other and can be asked who
+sees whom. A unit is a number, not a node. Scripts give orders and ask questions in bulk through
+`Crowd.*` (list and signatures: `mote api topic=globals`); `CrowdInstance3D` nodes draw the units.
+Units are part of the snapshot, so saving, rewind and replay include them.
+
+```csharp
+Crowd.SetCells(new(0, 0, 0), ["0000w000", "0000g000"]);      // one character per square metre
+int id = Crowd.Add(new(1, 0, 1), team: 1, speed: 1.5f, look: 1);
+Crowd.MoveTo(id, new(7, 0, 1), anchor: new(7, 0, 1), shared: true);
+var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is not seen
+```
+
+- **Ground** is one kind per square metre, loaded and unloaded in blocks of 32 m. A landscape
+  also gives it heights (`LAND.md`); units then follow the ground.
+- **Paths**: one search per goal, shared by all units with the same `anchor`. Give a group one anchor.
+- **Walls**: units ordered with `breaks` path through walls and stop at them (`States` has bit 8,
+  `WallOf` says where). Gates let through units with `SetOpens`.
+- **Drawing**: a `CrowdInstance3D` draws every unit whose `look` shares a bit with its own. Give a
+  person several nodes (body, hair, weapon) and choose with bits. The shader gets `pose` and `seed`.
+  With a `model` the units are rigged characters, see below.
+- **Bodies**: `SetGhost` keeps a unit where it is and lets others walk over it.
+
+## Rigged people
+
+```
+[CrowdInstance3D] People
+  model = "models/worker.glb"
+  look = 1
+  tint = "Shirt"
+  moves = {"0": {"stand": ["Idle_Loop", "Idle_Talking_Loop"], "walk": "Walk_Loop", "run": "Sprint_Loop"}, "2": "Sword_Attack", "5": "Death01"}
+  [BoneAttachment3D] Hand
+    bone_name = "RightGrip"
+    [CrowdInstance3D] Clubs
+      mesh_file = "models/club.glb"
+      look = 4
+```
+
+- **Moves** come from the model or from animation packs (`ANIMATION_PACKS.md`). The keys are poses, as in
+  `Crowd.SetPose`. With `stand`, `walk` and `run` the speed of the unit decides; its legs follow the metres it
+  walked, so feet do not slide. A single move, as for pose 2, plays whatever the feet do. It starts when the
+  pose is set and stays at its end if it does not loop. `SetPose(id, pose, again: true)` starts it anew.
+- A unit that gets its pose in the tick it is added has always had it: the dead lie there and do not fall.
+- **Speed that fits the feet** is found out for people and for animals whose feet touch the ground. If it is
+  not, there is an error that says so; give `{"move": "Trot", "speed": 2.5}`.
+- **Things in hands** are a `CrowdInstance3D` in a `BoneAttachment3D`. Its `look` says who has one. They are in
+  metres, also when the skeleton is in centimetres.
+- `tint` names the materials that take the unit's color. `model_scale` and `model_turn` fit the model in.
+- `far_model` is a simpler file with the same bones, drawn for units lower than `far_pixels` (90) in the picture.
+- Not possible yet: legs that walk under arms that aim, and faces (morph targets).
+
+**Cost**: units that show the same picture of a move share its joints, so the graphics card gets one texture
+with some hundred poses and one draw call per material. No compute shaders, so it also runs on WebGL 2. 500
+people with 2,200 triangles each took the processor 6 ms per picture in a debug build on four busy cores.
+Not measured on a real graphics card or a phone. For large crowds keep a person at about 2,000 triangles and
+few materials; every shadow map draws them again.
+
+Measured with 3,000 units on 600 x 600 m, on four cores without a
+graphics card: 2.4 ms per tick (95 % under 2.7 ms), 3.6 ms to prepare a picture, 506 KB per snapshot.
+The time of a graphics card has not been measured.
+
+Positions are 64-bit, so a walk 15 km from the middle of the world is the same as one in the middle.

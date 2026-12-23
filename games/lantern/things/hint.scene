@@ -1,0 +1,3 @@
+[Marker2D] Hint
+  script = "Hint"
+  groups = ["hints"]

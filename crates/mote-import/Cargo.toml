@@ -1,0 +1,18 @@
+[package]
+name = "mote-import"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Works out simpler versions and soft shade for the models of a game"
+
+[dependencies]
+mote-core = { path = "../mote-core" }
+mote-model = { path = "../mote-model" }
+mote-runtime = { path = "../mote-runtime" }
+meshopt = "0.7"
+
+[dev-dependencies]
+mote-render = { path = "../mote-render" }
+mote-text = { path = "../mote-text" }
+serde_json = { workspace = true }

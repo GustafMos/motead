@@ -1,0 +1,5 @@
+[Node2D] Bullet
+  script = "Bullet"
+  speed = 120
+  [Node2D] Tail
+    position = [-4, 0]

@@ -1,0 +1,33 @@
+[Node] Music
+  script = "Music"
+  doc = "Five layers of one song, always in step; the script fades them by what happens."
+  [AudioStreamPlayer] Calm
+    music = "audio/calm.json"
+    looping = true
+    autoplay = true
+    bus = "Music"
+    volume_db = -60
+  [AudioStreamPlayer] Steps
+    music = "audio/steps.json"
+    looping = true
+    autoplay = true
+    bus = "Music"
+    volume_db = -60
+  [AudioStreamPlayer] Danger
+    music = "audio/danger.json"
+    looping = true
+    autoplay = true
+    bus = "Music"
+    volume_db = -60
+  [AudioStreamPlayer] Chase
+    music = "audio/chase.json"
+    looping = true
+    autoplay = true
+    bus = "Music"
+    volume_db = -60
+  [AudioStreamPlayer] Lamp
+    music = "audio/lamp.json"
+    looping = true
+    autoplay = true
+    bus = "Music"
+    volume_db = -60

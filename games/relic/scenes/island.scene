@@ -1,0 +1,24 @@
+[Node3D] Island
+  [StaticBody3D] Ground
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      shape = "mesh"
+    [MeshInstance3D] Mesh
+      mesh = "custom"
+      custom = "models/terrain.json"
+      material = {"shader": "shaders/terrain.wgsl", "roughness": 0.95}
+  [MeshInstance3D] Water
+    doc = "Drawn by shaders/water.wgsl; the texture is the sea bed's height, not a picture."
+    mesh = "plane"
+    size = [200, 1, 200]
+    segments = 100
+    cast_shadow = false
+    material = {"shader": "shaders/water.wgsl", "albedo_texture": "art/seabed.png", "transparency": "blend", "params": {"shallow": "#5fc7b8", "deep": "#14566e"}}
+  [MeshInstance3D] Ocean
+    doc = "The open sea around, below the detailed water."
+    mesh = "cylinder"
+    position = [0, -0.7, 0]
+    size = [1800, 1, 1800]
+    cast_shadow = false
+    material = {"shader": "shaders/water.wgsl", "albedo_texture": "art/deep.png", "params": {"shallow": "#5fc7b8", "deep": "#14566e"}}
+  [scenes/foliage.scene] Foliage

@@ -1,0 +1,18 @@
+<Project>
+  <ItemGroup>
+    <Compile Include="**/*.cs" Exclude=".mote/**;bin/**;obj/**;**/node_modules/**" />
+    <Compile Include="$(MoteCSharp)/native/NativeExports.cs" Link="NativeExports.cs" Visible="false" Condition="'$(MoteTarget)' == 'native'" />
+    <Compile Include="$(MoteCSharp)/web/BrowserExports.cs" Link="BrowserExports.cs" Visible="false" Condition="'$(MoteTarget)' == 'web'" />
+    <Reference Include="Mote.Sdk" HintPath="$(MoteBin)/Mote.Sdk.dll" />
+    <Analyzer Include="$(MoteBin)/Mote.Generators.dll" />
+    <Using Include="System" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Linq" />
+    <Using Include="System.Threading.Tasks" />
+    <Using Include="Mote" />
+    <CompilerVisibleProperty Include="MSBuildProjectDirectory" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" Condition="'$(MoteTarget)' != 'web'" />
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk.WebAssembly" Condition="'$(MoteTarget)' == 'web'" />
+</Project>

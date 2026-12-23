@@ -1,0 +1,114 @@
+//! Where a released game finds its parts, and how it starts.
+//!
+//! ```text
+//! game/            Windows, Linux        Game.app/Contents/        macOS
+//!   Game[.exe]                             MacOS/Game
+//!   game.pack                              Resources/game.pack
+//!   scripts.dll|so                         Frameworks/scripts.dylib
+//! ```
+
+use mote_runtime::{Game, Options};
+use mote_script::CSharpHost;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+pub const PACK: &str = "game.pack";
+pub const SCRIPTS: &str = if cfg!(windows) { "scripts.dll" } else if cfg!(target_os = "macos") { "scripts.dylib" } else { "scripts.so" };
+
+/// The files of a released game on this computer.
+#[derive(Clone, Debug)]
+pub struct Release {
+    pub pack: PathBuf,
+    pub scripts: Option<PathBuf>,
+}
+
+impl Release {
+    /// Next to a program file, or in its bundle.
+    pub fn beside(exe: &Path) -> Option<Release> {
+        let dir = exe.parent()?;
+        let find = |name: &str, folder: &str| [dir.join(name), dir.join("..").join(folder).join(name)].into_iter().find(|p| p.is_file());
+        Some(Release { pack: find(PACK, "Resources")?, scripts: find(SCRIPTS, "Frameworks") })
+    }
+
+    /// A pack given by name; scripts lie next to it.
+    pub fn of_pack(pack: &Path) -> Release {
+        let scripts = pack.with_file_name(SCRIPTS);
+        Release { pack: pack.into(), scripts: scripts.is_file().then_some(scripts) }
+    }
+
+    /// `scripted`: a recording must not depend on the player's saved games, nor change them.
+    pub fn open(&self, mut options: Options, scripted: bool) -> Result<Game, String> {
+        let data = std::fs::read(&self.pack).map_err(|e| format!("{}: {e}", self.pack.display()))?;
+        // Players do not rewind; crash reports keep the input themselves.
+        options.rewind_memory = 0;
+        let data: std::sync::Arc<[u8]> = data.into();
+        if scripted {
+            options.date = || 0;
+        } else {
+            let toml = mote_runtime::PackAssets::open(data.clone())?;
+            let toml = mote_core::AssetSource::read(&toml, "mote.toml").unwrap_or_default();
+            let settings = mote_core::Settings::parse(&String::from_utf8_lossy(&toml))?;
+            options.store = mote_runtime::Storage(Rc::new(mote_runtime::FileStore::new(data_dir(&settings.id).join("saves"))));
+        }
+        let host = match &self.scripts {
+            Some(p) => Some(Rc::new(CSharpHost::new(mote_script::NativeLibrary::load(p)?)?)),
+            None => None,
+        };
+        Game::from_pack(data, host, options)
+    }
+}
+
+/// Folder for files the player's computer keeps for a game, by its `id` in mote.toml.
+#[cfg_attr(not(feature = "window"), allow(dead_code))]
+pub fn data_dir(id: &str) -> PathBuf {
+    let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let home = || var("HOME").unwrap_or_else(std::env::temp_dir);
+    let base = if cfg!(windows) {
+        var("LOCALAPPDATA").unwrap_or_else(std::env::temp_dir)
+    } else if cfg!(target_os = "macos") {
+        home().join("Library/Application Support")
+    } else {
+        var("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share"))
+    };
+    // The id comes from the game's files and must stay one folder name.
+    let id: String = id.chars().map(|c| if c.is_alphanumeric() || ".-_".contains(c) { c } else { '_' }).collect();
+    base.join(id.trim_matches('.'))
+}
+
+/// `main` of a released game.
+#[cfg(feature = "window")]
+pub fn release_main() -> std::process::ExitCode {
+    let mut args = std::env::args().skip(1);
+    let mut options = crate::PlayOptions::default();
+    let mut pack = None;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--mote-scripted" => {
+                let file = args.next().unwrap_or_default();
+                let text = std::fs::read_to_string(&file).map_err(|e| e.to_string());
+                match text.and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())) {
+                    Ok(s) => options.scripted = Some(s),
+                    Err(e) => {
+                        eprintln!("{file}: {e}");
+                        return std::process::ExitCode::FAILURE;
+                    }
+                }
+            }
+            // Development: a project instead of a release.
+            #[cfg(feature = "tools")]
+            a if std::path::Path::new(a).is_dir() => pack = Some(PathBuf::from(a)),
+            a if a.ends_with(".pack") => pack = Some(PathBuf::from(a)),
+            // Shops and systems add arguments of their own.
+            _ => {}
+        }
+    }
+    let here = pack.or_else(|| std::env::current_exe().ok());
+    let result = here.ok_or("cannot find the program's own folder".to_string()).and_then(|p| crate::run(p, options));
+    match result {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            crate::crash::tell(&e);
+            std::process::ExitCode::FAILURE
+        }
+    }
+}

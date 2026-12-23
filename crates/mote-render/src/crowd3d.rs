@@ -1,0 +1,209 @@
+//! Units of the crowd. Rigged ones need no more from the graphics card than a single character:
+//! their joints are worked out here, and units that show the same picture of a move share them.
+
+use crate::meshes::{ModelParts, NodePart};
+use crate::scene3d::{rows, Draw, Frustum, MeshInst, Walk};
+use mote_core::draw::Placed;
+use mote_core::glam::{Mat4, Quat, Vec3, Vec4};
+use mote_core::nodes::*;
+use mote_core::{NodeId, Value};
+use mote_model::crowd::{Cast, Key, Shown, Unit};
+use mote_model::{bone_of, to_linear, Model};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// What is kept from picture to picture.
+#[derive(Default)]
+pub struct Crowds {
+    troupes: HashMap<NodeId, Troupe>,
+    /// Where each unit in view has a bone, by the attachment.
+    held: HashMap<NodeId, HashMap<i64, Mat4>>,
+}
+
+/// The units that share a model.
+struct Troupe {
+    moves: Value,
+    shape: [f32; 2],
+    cast: Cast,
+    shown: HashMap<i64, Shown>,
+    pictures: u32,
+}
+
+/// Shadows of units just outside still fall into the picture.
+const SHADOW: f32 = 12.0;
+
+/// Many skeletons are in centimetres; what hangs on them has the size it has elsewhere.
+fn in_metres(bone: Mat4, scale: f32) -> Mat4 {
+    let axis = |v: Vec4| v.truncate().normalize_or_zero().extend(0.0) * scale;
+    Mat4::from_cols(axis(bone.x_axis), axis(bone.y_axis), axis(bone.z_axis), bone.w_axis)
+}
+
+/// How the instances of a node are drawn.
+struct Style {
+    casts: bool,
+    pick: u32,
+    /// Error of a simplified mesh, in pixels.
+    off: f32,
+}
+
+impl Walk<'_> {
+    pub(crate) fn crowd(&mut self, id: NodeId, x: Mat4, time: f64) {
+        let n = self.w.node(id);
+        let bias = n.f32(GeometryInstance3D::lod_bias);
+        let style = Style {
+            casts: n.bool(GeometryInstance3D::cast_shadow),
+            pick: self.sh.pick_id(id),
+            off: if bias > 0.0 { self.w.settings.render.model_error / bias } else { 0.0 },
+        };
+        let mut crowds = std::mem::take(&mut self.sh.crowds);
+        let on_bone = self.w.get_node(n.parent).filter(|p| p.is(BoneAttachment3D::ID)).filter(|p| self.w.get_node(p.parent).is_some_and(|g| g.is(CrowdInstance3D::ID)));
+        let units = self.w.placed(id, self.sh.interp.alpha);
+        if let Some(bone) = on_bone {
+            let own = self.sh.interp.under(self.w, id, &self.sh.interp.under(self.w, bone.id, &Mat4::IDENTITY));
+            let at = crowds.held.get(&bone.id);
+            let placed = units.iter().filter_map(|u| Some((u, *at?.get(&u.id)? * own))).collect();
+            self.still(id, &style, placed);
+        } else {
+            let view = Frustum::new(self.s.cam.view_proj);
+            let placed = units.iter().filter(|u| view.sees(x.transform_point3(u.position), SHADOW)).map(|u| (u, x * Mat4::from_scale_rotation_translation(Vec3::splat(u.scale), Quat::from_rotation_y(u.yaw), u.position))).collect();
+            if n.str(CrowdInstance3D::model).is_empty() {
+                self.still(id, &style, placed);
+            } else {
+                self.troupe(id, &style, placed, time, &mut crowds);
+            }
+        }
+        self.sh.crowds = crowds;
+    }
+
+    /// A mesh for each unit.
+    fn still(&mut self, id: NodeId, style: &Style, units: Vec<(&Placed, Mat4)>) {
+        let parts = self.meshes.of_node(self.w, self.sh, id);
+        for (u, m) in units {
+            let tint = to_linear(u.color);
+            parts.iter().for_each(|p| self.part(p, u, m, tint, style, None));
+        }
+    }
+
+    /// A rigged model for each unit.
+    fn troupe(&mut self, id: NodeId, style: &Style, units: Vec<(&Placed, Mat4)>, time: f64, crowds: &mut Crowds) {
+        let Some((model, parts)) = self.meshes.of_model(self.w, self.sh, id, CrowdInstance3D::model) else { return };
+        let n = self.w.node(id);
+        let simple = if n.str(CrowdInstance3D::far_model).is_empty() { None } else { self.simple(id, &model) };
+        let far_pixels = n.f32(CrowdInstance3D::far_pixels);
+        let (moves, shape) = (n.v(CrowdInstance3D::moves), [n.f32(CrowdInstance3D::model_turn), n.f32(CrowdInstance3D::model_scale)]);
+        let same = crowds.troupes.get(&id).is_some_and(|t| Arc::ptr_eq(&t.cast.model, &model) && t.shape == shape && t.moves == *moves);
+        if !same {
+            let (cast, problems) = Cast::new(model.clone(), moves, shape[0], shape[1]);
+            problems.into_iter().for_each(|p| self.sh.error(id, p));
+            crowds.troupes.insert(id, Troupe { moves: moves.clone(), shape, cast, shown: HashMap::new(), pictures: 0 });
+        }
+        crowds.troupes.retain(|n, _| self.w.alive(*n));
+        crowds.held.retain(|n, _| self.w.alive(*n));
+        let t = crowds.troupes.get_mut(&id).expect("just added");
+        t.pictures += 1;
+        if t.pictures.is_multiple_of(256) {
+            t.shown.retain(|_, s| time - s.seen() < 1.0);
+        }
+
+        // Rigid parts need the place of their node, attachments that of their bone.
+        let rigid: Vec<usize> = model.order.iter().copied().filter(|i| model.nodes[*i].mesh.is_some()).collect();
+        let mut tracked = rigid.clone();
+        let mut bones = vec![];
+        for c in n.children.iter().filter(|c| self.w.node(**c).is(BoneAttachment3D::ID)) {
+            match bone_of(self.w, &model, *c) {
+                Ok((b, on)) => {
+                    bones.push((*c, tracked.len(), on));
+                    tracked.push(b);
+                    crowds.held.entry(*c).or_default().clear();
+                }
+                Err(e) => self.sh.error(*c, e),
+            }
+        }
+        t.cast.track(tracked);
+
+        let tint = n.str(CrowdInstance3D::tint);
+        let takes = |name: &str| tint.is_empty() || tint.split(',').any(|t| t.trim() == name);
+        let fade = n.f32(CrowdInstance3D::blend_time);
+        let height = (model.max - model.min).max_element() * shape[1];
+        // Limbs swing out of the resting shape.
+        let (center, radius) = ((model.min + model.max) / 2.0, model.min.distance(model.max) / 2.0 * 1.6 * shape[1]);
+        let mut first_joint: HashMap<Key, u32> = HashMap::new();
+        for (u, m) in units {
+            let m = m * t.cast.turn;
+            let middle = m.transform_point3(center);
+            // Far away nobody sees whether a move has 120, 60, 30 or 15 pictures a second.
+            let pixels = self.s.cam.pixels_per_metre(middle) * height * u.scale;
+            let coarse = if pixels > 300.0 { 1 } else if pixels > 120.0 { 2 } else if pixels > 50.0 { 4 } else { 8 };
+            let unit = Unit { id: u.id, pose: u.custom[2] as i64, age: u.pose_age, walked: u.custom[0], speed: u.custom[1], scale: u.scale };
+            let mut last = t.shown.remove(&u.id);
+            let (key, more) = t.cast.show(&unit, &mut last, time, coarse, fade);
+            t.shown.extend(last.map(|l| (u.id, l)));
+            let (first, baked);
+            if let Some((to, k)) = more {
+                baked = std::rc::Rc::new(t.cast.between(key, to, k));
+                first = self.s.joints.len() as u32;
+                self.s.joints.extend(&baked.joints);
+            } else {
+                baked = t.cast.pose(key);
+                first = *first_joint.entry(key).or_insert_with(|| {
+                    let at = self.s.joints.len() as u32;
+                    self.s.joints.extend(&baked.joints);
+                    at
+                });
+            }
+            for (c, i, on) in &bones {
+                crowds.held.entry(*c).or_default().insert(u.id, in_metres(m * baked.nodes[*i] * *on, u.scale));
+            }
+            let color = to_linear(u.color);
+            let parts = simple.as_ref().filter(|_| pixels < far_pixels).unwrap_or(&parts);
+            for (i, node) in rigid.iter().enumerate() {
+                let node = &model.nodes[*node];
+                let mesh = node.mesh.expect("filtered");
+                for (p, part) in parts[mesh].iter().zip(&model.meshes[mesh].parts) {
+                    let tint = if takes(&part.material.name) { color } else { Vec4::ONE };
+                    let skin = node.skin.filter(|_| p.skinned).map(|s| (first + t.cast.skins[s] * 3, middle, radius * u.scale));
+                    // A skin already places its vertices in the model.
+                    let m = if node.skin.is_some() { m } else { m * baked.nodes[i] };
+                    self.part(p, u, m, tint, style, skin);
+                }
+            }
+        }
+    }
+
+    /// The parts of the version for far away. It is moved by the joints of the full one, so it has to be built alike.
+    fn simple(&mut self, id: NodeId, full: &Model) -> Option<ModelParts> {
+        let (far, parts) = self.meshes.of_model(self.w, self.sh, id, CrowdInstance3D::far_model)?;
+        let bones = |m: &Model| m.skins.iter().map(|s| s.joints.iter().map(|j| m.nodes[*j].name.clone()).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let shapes = |m: &Model| m.meshes.iter().map(|m| m.parts.len()).collect::<Vec<_>>();
+        if bones(&far) == bones(full) && shapes(&far) == shapes(full) {
+            return Some(parts);
+        }
+        self.sh.error(id, "far_model needs the bones, meshes and materials of model".into());
+        None
+    }
+
+    /// `skin`: first texel of the joints, and a ball around the whole unit.
+    fn part(&mut self, p: &NodePart, u: &Placed, m: Mat4, tint: Vec4, style: &Style, skin: Option<(u32, Vec3, f32)>) {
+        let scale = m.x_axis.length().max(m.y_axis.length()).max(m.z_axis.length());
+        for c in p.chunks.iter() {
+            let own = (m.transform_point3(c.center), c.radius * scale * 1.3);
+            let (center, radius) = skin.map_or(own, |s| (s.1, s.2));
+            self.s.draws.push(Draw {
+                inst: MeshInst {
+                    m: rows(m), albedo: (p.albedo * tint).into(), emission: p.emission.extend(p.metallic).into(),
+                    more: [p.roughness, u.custom[0], u.custom[1], u.custom[2]], ids: [style.pick, skin.map_or(0, |s| s.0), u.custom[3].to_bits(), 0],
+                },
+                many: None,
+                mesh: p.mesh,
+                material: p.material,
+                center,
+                radius,
+                skinned: skin.is_some(),
+                mirrored: false,
+                casts: style.casts,
+                depth: (center - self.s.cam.pos).dot(self.s.cam.forward),
+                part: self.s.cam.level(c, center, c.radius * scale, scale, style.off),
+            });
+        }
+    }
+}

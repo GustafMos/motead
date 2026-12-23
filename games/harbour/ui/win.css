@@ -1,0 +1,12 @@
+/* The paper card around every window. */
+.win { position: absolute; pointer-events: none; background: var(--paper); border: 0.12rem solid var(--edge); border-radius: 0.35rem 1.1rem 0.5rem 0.9rem; box-shadow: 0.3rem 0.6rem 1.6rem var(--shade); transform-origin: 20% 0%; transition: transform 0.22s cubic-bezier(0.2, 1.2, 0.4, 1), opacity 0.18s, height 0.16s ease-out; }
+.win.closed { transform: translate(0, 2.4rem) rotate(-5deg) scale(0.86); opacity: 0; }
+.calm .win { transition: none; }
+.bar { position: relative; height: 2.9rem; display: flex; align-items: center; gap: 0.5rem; padding: 0 0.5rem 0 0; }
+.wicon { width: 2.5rem; height: 2.5rem; padding: 0.35rem; margin-left: -0.7rem; background: var(--icon); border: 0.12rem solid var(--edge); border-radius: 50%; transform: rotate(-9deg); pointer-events: none; }
+.wtitle { flex: 1; font-size: 1.35rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.chrome { pointer-events: auto; width: 2rem; height: 2rem; padding: 0.3rem; border-radius: 50%; background: var(--icon); }
+.chrome img { width: 100%; height: 100%; transition: transform 0.2s; pointer-events: none; }
+.chrome.turned img { transform: rotate(-90deg); }
+.body { position: relative; pointer-events: auto; border-top: 0.1rem solid var(--line); overflow: hidden; border-radius: 0 0 0.5rem 0.9rem; }
+.folded .body { visibility: hidden; }

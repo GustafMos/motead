@@ -1,0 +1,42 @@
+test "a guardian sees, chases and strikes; three blows end the round, and one gets up again"
+until Game.State == "Title" max 30
+play click #play
+set Player.position = [-22, 5.4, 20]
+set Guardians/West.position = [-31, 5.4, 20]
+set Guardians/West.rotation_degrees = [0, -90, 0]
+until Guardians/West.State == "Chase" max 200
+until Player.Hearts == 2 max 400
+expect Hud.data.hearts == 2 && ui(".danger.on").visible
+until Game.State == "Lost" max 1200
+until ui("#retry").visible max 120
+play click #retry; wait 20
+expect Game.State == "Play" && Player.Hearts == 3 && near(Player.position.z, 61, 1)
+
+test "reeds hide, courts are safe"
+until Game.State == "Title" max 30
+play click #play
+set Player.position = [-33, 4, 24]
+set Guardians/West.position = [-33, 5, 17]
+set Guardians/West.rotation_degrees = [0, 180, 0]
+play wait 5
+expect Player.Hidden && ui("#hidden").visible
+never Guardians/West.SeesPlayer
+play wait 60
+expect Player.Hearts == 3
+
+test "a pebble draws a guardian away"
+until Game.State == "Title" max 30
+play click #play
+set Player.position = [-14, 5.5, 20]
+play wait 10; aim -628.3,0 10
+expect near(CameraRig.Yaw, 1.571, 0.01)
+play throw 2
+until Guardians/West.State == "Curious" max 240
+expect distance(Guardians/West._goal, [-30, 5, 20]) < 9
+
+test "the sea gives the player back"
+until Game.State == "Title" max 30
+play click #play; wait 40
+play back until Game._page == "" && Player._washed > 0
+until near(Player.position.z, 64, 4) && Player.is_on_floor() max 120
+expect Player.Hearts == 3

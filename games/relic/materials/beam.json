@@ -1,0 +1,1 @@
+{"albedo": "#000000", "emission": "#ffd770", "emission_energy": 2.2, "transparency": "add", "shader": "shaders/beam.wgsl"}

@@ -1,0 +1,54 @@
+[workspace]
+members = [
+    "crates/mote-core",
+    "crates/mote-physics",
+    "crates/mote-crowd",
+    "crates/mote-land",
+    "crates/mote-text",
+    "crates/mote-ui",
+    "crates/mote-model",
+    "crates/mote-kit",
+    "crates/mote-packs",
+    "crates/mote-link",
+    "crates/mote-import",
+    "crates/mote-render",
+    "crates/mote-audio",
+    "crates/mote-script",
+    "crates/mote-runtime",
+    "crates/mote-agent",
+    "crates/mote-player",
+    "crates/mote-server",
+    "crates/mote-cli",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/GustafMos/motead"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
+# Physics, text and image code is too slow to play with unoptimised.
+[profile.dev.package."*"]
+opt-level = 2
+
+# Painting a wall takes too long otherwise.
+[profile.dev.package.mote-kit]
+opt-level = 3
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"

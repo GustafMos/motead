@@ -1,0 +1,105 @@
+# Linux runs everything; Windows and macOS build the player, run the tests of the simulation, and play
+# two sample games. The last job compares the games' fingerprints, because the simulation must be the
+# same everywhere. All work is in scripts/ci, which also runs on an ordinary computer.
+name: Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["**/*.md"]
+  # Not `pull_request_target`: code of strangers gets no rights and no secrets.
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # The test programs with debug information fill the disk of the runner.
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    # Runs are free on a public repository only. While it is private, only a run started by hand counts.
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Room on the disk
+        run: sudo rm -rf /usr/local/lib/android && df -h /
+      - run: scripts/ci/setup-linux.sh
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: scripts/ci/tests.sh all
+      - name: Sample games
+        run: scripts/ci/samples.sh out linux web
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux
+          path: out
+          if-no-files-found: error
+
+  desktop:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: windows, runner: windows-2025 }
+          - { target: macos, runner: macos-15 }
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      # Quick to compile and link; releases use the settings in Cargo.toml.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests of the simulation
+        run: scripts/ci/tests.sh simulation
+      - name: Sample games
+        run: scripts/ci/samples.sh out ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.target }}
+          path: out
+          if-no-files-found: error
+
+  same-everywhere:
+    needs: [linux, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+      - run: python3 scripts/ci/compare.py out

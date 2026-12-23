@@ -1,0 +1,54 @@
+// Made by tools/make_routes.py
+test "the boulder breaks the wall"
+until Game.State == "Title" max 30
+play click #play
+until Player.is_on_floor() max 120
+set Player.position = [56, 4.2, 8]
+play wait 20
+play aim 442.9,0 11
+play forward until Player.position.x * 0.8944 + Player.position.z * -0.4472 > 50.73
+play aim -442.9,0 11
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > 19.15
+play aim -628.3,0 15
+play forward until Player.position.x * -1.0000 + Player.position.z * 0.0000 > -59.85; wait 10
+expect Player.TargetPrompt == "Turn the upper vane"
+play interact 2; wait 50
+play aim 863.5,0 21
+play forward until Player.position.x * 0.5547 + Player.position.z * -0.8321 > 49.67
+play aim -235.2,0 5
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > 32.75
+play aim -257.4,0 6
+play forward until Player.position.x * -0.6000 + Player.position.z * -0.8000 > -4.85
+play aim -370.9,0 9
+play forward until Player.position.x * -1.0000 + Player.position.z * 0.0000 > -43.25
+play aim -427.2,0 10
+play forward until Player.position.x * -0.4819 + Player.position.z * 0.8762 > -48.83
+play aim -201.1,0 5
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > -4.85; wait 10
+expect Player.TargetPrompt == "Turn the lower vane"
+play interact 2; wait 50
+play aim 1256.6,0 31
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > 32.75
+play aim 201.1,0 5
+play forward until Player.position.x * 0.4819 + Player.position.z * -0.8762 > 52.89
+play aim 427.2,0 10
+play forward until Player.position.x * 1.0000 + Player.position.z * 0.0000 > 49.75
+play aim 628.3,0 15
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > -32.85; wait 10
+expect Player.TargetPrompt == "Shove the boulder"
+play interact 2
+until BoulderCourt.Solved max 900
+play aim 1256.6,0 31
+play forward until Player.position.x * 0.0000 + Player.position.z * -1.0000 > 35.75
+play aim -628.3,0 15
+play forward until Player.position.x * -1.0000 + Player.position.z * 0.0000 > -43.25
+play aim -393.1,0 9
+play forward until Player.position.x * -0.5547 + Player.position.z * 0.8321 > -50.45
+play aim -235.2,0 5
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > 3.75
+play aim -474.3,0 11
+play forward until Player.position.x * 0.9267 + Player.position.z * 0.3757 > 47.23
+play aim 474.3,0 11
+play forward until Player.position.x * 0.0000 + Player.position.z * 1.0000 > 12.75; wait 10
+play wait 40
+expect Game.Relics.length == 1

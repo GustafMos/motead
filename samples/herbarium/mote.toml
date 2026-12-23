@@ -1,0 +1,12 @@
+name = "herbarium"
+version = "1.0.0"
+id = "com.example.herbarium"
+description = "Seeds, pots and a tree of knowledge: an interface without a grid."
+main_scene = "main.scene"
+
+[window]
+width = 1280
+height = 720
+
+[render]
+clear_color = "#0f201c"

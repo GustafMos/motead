@@ -1,0 +1,46 @@
+test "from the menu into the game, pause, options and back, by keys"
+play wait 5
+// Saved games of other tests are still there, so Continue may come first.
+expect Ui.focused == "new" || Ui.focused == "continue"
+play click #new; wait 1
+until scene == "levels/level1.scene" max 120
+play wait 20; Escape 2; wait 5
+expect paused && Hud/Pause.focused == "resume"
+play ArrowDown 2; wait 4; ArrowDown 2; wait 4; Enter 2; wait 5
+expect Settings/Panel.focused == "music"
+track music = Settings/Panel.data.music
+play ArrowLeft 2; wait 4
+expect music.end == music.start - 5
+play Escape 2; wait 5; Escape 2; wait 5
+expect !paused
+
+test "a rebound key works, also when it is one the menu uses"
+play wait 5
+play click #options; wait 5; click #bind_flare; wait 5; Space 2; wait 5
+expect ui("#bind_flare").text == "Space"
+play click #bind_jump; wait 5; key:J 2; wait 5
+expect ui("#bind_jump").text == "J"
+play click #options_back; wait 5; click #new
+until scene == "levels/level1.scene" max 120
+play wait 20
+track y = Player.position.y
+play key:J 14; wait 5
+expect y.start - y.min > 40
+track oil = Player.Oil
+play Space 2; wait 5
+expect oil.start - oil.end > 11
+play Escape 2; wait 5; click #options; wait 5; click #reset_keys; wait 5
+expect ui("#bind_jump").text == "Space"
+
+test "a gamepad is enough"
+play wait 5; pad:start 1; click #new
+until scene == "levels/level1.scene" max 120
+play wait 20
+play stick left 1,0 60
+expect Hud.data.hint[0].t == "Stick"
+track y = Player.position.y
+expect Player.position.x > 300
+play pad:south 14; wait 10
+expect y.start - y.min > 40
+play pad:start 2; wait 5
+expect paused

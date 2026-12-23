@@ -1,0 +1,447 @@
+//! Windows, macOS and Linux: window, devices and the loop.
+
+use crate::play::{Play, Session};
+use crate::release::{data_dir, Release};
+use crate::{crash, keys, pads::Pads, PlayOptions};
+use mote_core::input::{InputEvent, TouchPhase};
+use mote_render::Renderer;
+use mote_runtime::{Game, Options};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use winit::application::ApplicationHandler;
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
+use winit::event::{DeviceEvent, DeviceId, ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, Icon, Window, WindowId};
+
+/// Pixels that count as one step of a mouse wheel, for touchpads.
+const WHEEL_STEP: f64 = 40.0;
+
+/// Open a window and play until the game or the player ends it. `what` is a project folder, a
+/// `.pack` file, or a program with a `game.pack` next to it. Must run on the main thread.
+pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
+    let what = what.as_ref();
+    let mut o = Options { scene: options.scene.clone(), ..Default::default() };
+    let game = if what.is_dir() {
+        if options.scripted.is_some() {
+            // Snapshots cost time that a release does not spend.
+            o.rewind_memory = 0;
+        } else {
+            o.store = mote_runtime::project_storage(what);
+        }
+        Game::open(what, o)?
+    } else if what.extension().is_some_and(|e| e == "pack") {
+        Release::of_pack(what).open(o, options.scripted.is_some())?
+    } else {
+        let r = Release::beside(what).ok_or_else(|| format!("{} is missing next to {}. A game consists of all files that were delivered together.", crate::release::PACK, what.display()))?;
+        r.open(o, options.scripted.is_some())?
+    };
+    let events = EventLoop::new().map_err(|e| format!("no window can be opened: {e}"))?;
+    let mut app = App {
+        root: what.is_dir().then(|| what.to_path_buf()),
+        options,
+        game: Some(game),
+        view: None,
+        failed: None,
+    };
+    events.run_app(&mut app).map_err(|e| format!("the window system failed: {e}"))?;
+    if let Some(mut v) = app.view.take() {
+        v.play.finish();
+    }
+    app.failed.map_or(Ok(()), Err)
+}
+
+struct App {
+    root: Option<PathBuf>,
+    options: PlayOptions,
+    game: Option<Game>,
+    view: Option<View>,
+    failed: Option<String>,
+}
+
+/// Everything that exists while the window is open.
+struct View {
+    window: Arc<Window>,
+    play: Play,
+    pads: Pads,
+    clipboard: Option<arboard::Clipboard>,
+    modifiers: ModifiersState,
+    last: Instant,
+    /// Shortest time between frames, for systems on which vsync does not hold us back.
+    least: Duration,
+    focused: bool,
+    occluded: bool,
+    captured: bool,
+    /// How to hold a captured mouse.
+    recenter: bool,
+    typing: bool,
+    cursor: &'static str,
+    title: String,
+    problem: Option<String>,
+}
+
+impl App {
+    fn open(&mut self, el: &ActiveEventLoop) -> Result<View, String> {
+        let game = self.game.take().ok_or("the window was closed")?;
+        let s = game.world.settings.clone();
+        let monitor = el.primary_monitor().or_else(|| el.available_monitors().next());
+        let size = match self.options.size {
+            Some((w, h)) => LogicalSize::new(w as f64, h as f64),
+            None => {
+                let m = monitor.as_ref().map(|m| m.size().to_logical::<f64>(m.scale_factor()));
+                window_size((s.window.width, s.window.height), m.map(|m| (m.width, m.height)))
+            }
+        };
+        let fullscreen = self.options.fullscreen.unwrap_or(s.window.fullscreen);
+        let icon = (!s.window.icon.is_empty()).then(|| game.world.assets.read(&s.window.icon)).flatten().and_then(|png| load_icon(&png));
+        let attributes = Window::default_attributes()
+            .with_title(&s.name)
+            .with_window_icon(icon)
+            .with_resizable(s.window.resizable)
+            .with_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)))
+            .with_inner_size(size);
+        let window = Arc::new(el.create_window(attributes).map_err(|e| format!("no window can be opened: {e}"))?);
+        let px = window.inner_size();
+        let vsync = s.window.vsync && self.options.scripted.is_none();
+        let renderer = block_on(Renderer::new_for_surface(window.clone(), px.width.max(1), px.height.max(1), vsync))?;
+        let dir = self.root.as_ref().map_or_else(|| data_dir(&s.id).join("crashes"), |r| r.join(".mote/crashes"));
+        crash::watch(&game, &renderer.adapter(), dir);
+        let refresh = monitor.and_then(|m| m.refresh_rate_millihertz()).unwrap_or(60_000).max(20_000);
+        let mut session = Session::new(game);
+        session.renderer = Some(renderer);
+        let mut play = Play::new(session, self.options.scripted.take());
+        play.mute = self.options.mute;
+        #[cfg(feature = "tools")]
+        if let (Some(root), false) = (&self.root, play.is_scripted()) {
+            play.start_tools(root, self.options.playtest.take())?;
+        }
+        let (pads, problem) = Pads::new();
+        if let Some(p) = problem {
+            play.warn("input", p);
+        }
+        window.request_redraw();
+        Ok(View {
+            window,
+            play,
+            pads,
+            clipboard: None,
+            modifiers: ModifiersState::empty(),
+            last: Instant::now(),
+            least: if vsync { Duration::from_secs_f64(850.0 / refresh as f64) } else { Duration::ZERO },
+            focused: true,
+            occluded: false,
+            captured: false,
+            #[cfg(target_os = "linux")]
+            recenter: winit::platform::x11::ActiveEventLoopExtX11::is_x11(el),
+            #[cfg(not(target_os = "linux"))]
+            recenter: false,
+            typing: false,
+            cursor: "default",
+            title: s.name.clone(),
+            problem: None,
+        })
+    }
+}
+
+/// The design size, enlarged by whole steps for small pixel art and reduced for small screens.
+fn window_size(design: (u32, u32), monitor: Option<(f64, f64)>) -> LogicalSize<f64> {
+    let (w, h) = (design.0 as f64, design.1 as f64);
+    let Some((mw, mh)) = monitor.filter(|m| m.0 > 1.0 && m.1 > 1.0) else { return LogicalSize::new(w, h) };
+    let room = (mw * 0.9 / w).min(mh * 0.85 / h);
+    let k = if room < 1.0 { room } else { room.floor().min((960.0 / w).ceil().max(1.0)) };
+    LogicalSize::new((w * k).round(), (h * k).round())
+}
+
+fn load_icon(png: &[u8]) -> Option<Icon> {
+    let i = image::load_from_memory(png).ok()?;
+    let i = if i.width() > 256 || i.height() > 256 { i.resize(256, 256, image::imageops::FilterType::Triangle) } else { i }.into_rgba8();
+    let (w, h) = i.dimensions();
+    Icon::from_rgba(i.into_raw(), w, h).ok()
+}
+
+/// Waiting for the graphics card is the only thing awaited here, and it needs no executor.
+fn block_on<F: std::future::Future>(f: F) -> F::Output {
+    struct Unpark(std::thread::Thread);
+    impl std::task::Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = Arc::new(Unpark(std::thread::current())).into();
+    let mut cx = std::task::Context::from_waker(&waker);
+    let mut f = std::pin::pin!(f);
+    loop {
+        match f.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(r) => return r,
+            std::task::Poll::Pending => std::thread::park_timeout(Duration::from_millis(5)),
+        }
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.view.is_some() {
+            return;
+        }
+        match self.open(el) {
+            Ok(v) => self.view = Some(v),
+            Err(e) => {
+                self.failed = Some(e);
+                el.exit();
+            }
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+        let Some(v) = &mut self.view else { return };
+        match e {
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => el.exit(),
+            WindowEvent::RedrawRequested => v.frame(el),
+            e => v.event(e),
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, e: DeviceEvent) {
+        if let (Some(v), DeviceEvent::MouseMotion { delta }) = (&mut self.view, e) {
+            if v.captured && v.focused {
+                v.play.mouse_pushed(delta.0, delta.1);
+            }
+        }
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        let Some(v) = &mut self.view else { return };
+        if v.hidden() {
+            // The system sends no redraws now, but the game goes on.
+            let next = v.last + Duration::from_secs_f64(1.0 / 60.0);
+            if Instant::now() >= next {
+                v.frame(el);
+            }
+            el.set_control_flow(ControlFlow::WaitUntil(v.last + Duration::from_secs_f64(1.0 / 60.0)));
+            return;
+        }
+        let next = v.last + v.least;
+        if Instant::now() >= next {
+            el.set_control_flow(ControlFlow::Poll);
+            v.window.request_redraw();
+        } else {
+            el.set_control_flow(ControlFlow::WaitUntil(next));
+        }
+    }
+}
+
+impl View {
+    fn hidden(&self) -> bool {
+        let s = self.window.inner_size();
+        self.occluded || s.width == 0 || s.height == 0 || self.window.is_minimized() == Some(true)
+    }
+
+    fn event(&mut self, e: WindowEvent) {
+        match e {
+            WindowEvent::Resized(PhysicalSize { width, height }) if width > 0 && height > 0 => {
+                if let Some(r) = &mut self.play.session.renderer {
+                    r.resize(width, height);
+                }
+            }
+            WindowEvent::Occluded(o) => self.occluded = o,
+            WindowEvent::Focused(on) => {
+                self.focused = on;
+                self.captured = false;
+                if !on {
+                    self.modifiers = ModifiersState::empty();
+                    self.play.input(InputEvent::ReleaseAll);
+                }
+            }
+            WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
+            // X11 repeats presses for keys held when the window gets the focus, for its own shortcuts.
+            WindowEvent::KeyboardInput { event, is_synthetic, .. } if !(is_synthetic && event.state.is_pressed()) => self.key(event),
+            WindowEvent::Ime(Ime::Commit(text)) => self.play.input(InputEvent::Text { text }),
+            WindowEvent::CursorMoved { position: PhysicalPosition { x, y }, .. } => self.play.mouse_at(x, y),
+            WindowEvent::MouseInput { state, button, .. } => {
+                let button = match button {
+                    MouseButton::Left => "left",
+                    MouseButton::Right => "right",
+                    MouseButton::Middle => "middle",
+                    _ => return,
+                };
+                self.play.input(InputEvent::MouseButton { button: button.into(), pressed: state == ElementState::Pressed });
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (dx, dy) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (x, y),
+                    MouseScrollDelta::PixelDelta(p) => ((p.x / WHEEL_STEP) as f32, (p.y / WHEEL_STEP) as f32),
+                };
+                if (dx, dy) != (0.0, 0.0) {
+                    self.play.input(InputEvent::Wheel { dx, dy });
+                }
+            }
+            WindowEvent::Touch(t) => {
+                let phase = match t.phase {
+                    winit::event::TouchPhase::Started => TouchPhase::Start,
+                    winit::event::TouchPhase::Moved => TouchPhase::Move,
+                    _ => TouchPhase::End,
+                };
+                let (x, y) = self.play.at(t.location.x, t.location.y);
+                self.play.input(InputEvent::Touch { id: t.id, x, y, phase });
+            }
+            _ => {}
+        }
+    }
+
+    fn key(&mut self, e: KeyEvent) {
+        let pressed = e.state == ElementState::Pressed;
+        let PhysicalKey::Code(code) = e.physical_key else { return };
+        let command = if cfg!(target_os = "macos") { self.modifiers.super_key() } else { self.modifiers.control_key() };
+        let full = code == KeyCode::F11 || (code == KeyCode::Enter && self.modifiers.alt_key()) || (cfg!(target_os = "macos") && code == KeyCode::KeyF && self.modifiers.control_key() && self.modifiers.super_key());
+        if full {
+            if pressed && !e.repeat {
+                let on = self.window.fullscreen().is_none();
+                self.window.set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+            }
+            return;
+        }
+        // The engine makes its own repeats, on ticks.
+        if !e.repeat {
+            self.play.input(InputEvent::Key { key: keys::from_winit(code), pressed });
+        }
+        if !pressed {
+            return;
+        }
+        if command && code == KeyCode::KeyV {
+            let text = self.clipboard().and_then(|c| c.get_text().ok());
+            if let Some(text) = text.filter(|t| !t.is_empty()) {
+                self.play.input(InputEvent::Text { text });
+            }
+        } else if let Some(t) = e.text.filter(|_| !command) {
+            let text: String = t.chars().filter(|c| !c.is_control()).collect();
+            if !text.is_empty() {
+                self.play.input(InputEvent::Text { text });
+            }
+        }
+    }
+
+    fn clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
+        if self.clipboard.is_none() {
+            self.clipboard = arboard::Clipboard::new().ok();
+        }
+        self.clipboard.as_mut()
+    }
+
+    fn frame(&mut self, el: &ActiveEventLoop) {
+        let now = Instant::now();
+        let seconds = (now - self.last).as_secs_f64();
+        self.last = now;
+        let mut found = vec![];
+        self.pads.poll(self.focused, &mut found);
+        found.into_iter().for_each(|e| self.play.input(e));
+        self.sound();
+        let hidden = self.hidden();
+        match self.play.frame(seconds, !hidden) {
+            Ok(()) => self.problem = None,
+            Err(e) => {
+                // The system may take a surface away at any time; a new one usually works.
+                let again = self.play.session.renderer.as_mut().map(|r| r.set_surface(self.window.clone()));
+                if self.problem.as_ref() != Some(&e) {
+                    self.play.warn("render", format!("{e}{}", again.and_then(Result::err).map(|e| format!("; {e}")).unwrap_or_default()));
+                    self.problem = Some(e);
+                }
+            }
+        }
+        self.dress();
+        if self.play.quit() {
+            self.save_report();
+            el.exit();
+        }
+    }
+
+    /// Also after a restart, which makes a new, silent game.
+    fn sound(&mut self) {
+        if self.play.mute || self.play.session.game.audio(|_, a| a.is_attached()) {
+            return;
+        }
+        if let Err(e) = self.play.session.game.audio(|_, a| a.open_device()) {
+            self.play.warn("audio", e);
+        }
+    }
+
+    /// Bring mouse, title and keyboard in line with what the game wants.
+    fn dress(&mut self) {
+        let capture = self.play.captured() && self.focused;
+        if self.recenter {
+            // X servers report every raw motion twice to a program that grabs the mouse, so
+            // there the hidden mouse is put back to the middle all the time instead.
+            self.captured = capture;
+            if capture {
+                let s = self.window.inner_size();
+                let _ = self.window.set_cursor_position(PhysicalPosition::new(s.width / 2, s.height / 2));
+            }
+        } else if capture != self.captured {
+            let grab = |m| self.window.set_cursor_grab(m).is_ok();
+            // Not every system can hold the mouse in place, but each can keep it inside.
+            self.captured = if capture { grab(CursorGrabMode::Locked) || grab(CursorGrabMode::Confined) } else { !grab(CursorGrabMode::None) };
+            self.cursor = "";
+        }
+        let cursor = if self.captured { "none" } else { self.play.cursor() };
+        if cursor != self.cursor {
+            self.cursor = cursor;
+            self.window.set_cursor_visible(cursor != "none");
+            if let Ok(c) = cursor.parse::<CursorIcon>() {
+                self.window.set_cursor(c);
+            }
+        }
+        let typing = self.play.wants_text();
+        if typing != self.typing {
+            self.typing = typing;
+            self.window.set_ime_allowed(typing);
+            if typing {
+                let s = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
+                self.window.set_ime_cursor_area(LogicalPosition::new(s.width * 0.3, s.height * 0.5), LogicalSize::new(200.0, 20.0));
+            }
+        }
+        if let Some(text) = self.play.take_copied() {
+            if let Some(c) = self.clipboard() {
+                let _ = c.set_text(text);
+            }
+        }
+        let name = &self.play.session.game.world.settings.name;
+        if *name != self.title {
+            self.title = name.clone();
+            self.window.set_title(&self.title);
+        }
+    }
+
+    fn save_report(&mut self) {
+        let picture = self.play.session.renderer.as_ref().and_then(|r| r.capture().ok());
+        let pixels = picture.as_ref().map_or(&[][..], |i| &i.rgba);
+        let Some((s, r)) = self.play.scripted_report(pixels) else { return };
+        if s.report.is_empty() {
+            return;
+        }
+        if let Some(png) = picture.and_then(|i| mote_render::encode_png(&i).ok()) {
+            let _ = std::fs::write(Path::new(&s.report).with_extension("png"), png);
+        }
+        if let Err(e) = std::fs::write(&s.report, serde_json::to_string_pretty(&r).unwrap_or_default()) {
+            eprintln!("{}: {e}", s.report);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_fit_the_screen() {
+        let size = |d, m| {
+            let s = window_size(d, m);
+            (s.width, s.height)
+        };
+        assert_eq!(size((1280, 720), Some((1920.0, 1080.0))), (1280.0, 720.0));
+        assert_eq!(size((320, 180), Some((1920.0, 1080.0))), (960.0, 540.0), "pixel art grows by whole steps");
+        let (w, h) = size((1920, 1080), Some((1366.0, 768.0)));
+        assert!(w < 1366.0 && h < 768.0 && (w / h - 16.0 / 9.0).abs() < 0.01);
+        assert_eq!(size((800, 600), None), (800.0, 600.0));
+    }
+}

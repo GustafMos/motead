@@ -1,0 +1,140 @@
+# Platforms and releases
+
+What runs where, how to make a release, and what a console port consists of. "Checked" means that a
+test plays the sample games there and compares fingerprints of the game's state with the project.
+
+| Target | State | Graphics | Scripts |
+|---|---|---|---|
+| Linux x64 | Checked here on X11 with a software renderer. Wayland and arm64 should work, not tried. | Vulkan, OpenGL | NativeAOT library |
+| Web | Checked here in Chromium, with WebGL2 and with WebGPU. Firefox and Safari not tried. | WebGPU, else WebGL2 | .NET's wasm runtime |
+| Windows x64 | Checked by the CI job `windows` on real Windows with a software renderer, with scripts. Without scripts also here under Wine (Vulkan; Direct3D 12 does not work there). No real graphics card tried. | Direct3D 12, Vulkan, OpenGL | NativeAOT library |
+| macOS 12+ | Checked by the CI job `macos` in `.github/workflows/tests.yml` on macOS 15, with scripts. | Metal | NativeAOT library |
+| Consoles | No port exists. See below for what one needs and what can be checked today. | | NativeAOT, static |
+| Android, iOS | Not supported as apps. The web release takes touch input. | | |
+
+## Making a release
+
+```text
+mote export web                 → dist/web: upload the folder to any static host, also in a sub-path
+mote export host --archive      → dist/linux and dist/<name>-<version>-linux.tar.gz
+mote export host --verify       also starts it and compares it with the project
+mote export --ci                writes .github/workflows/release.yml: all four targets on GitHub's computers
+mote export --check-console     see "Consoles"
+```
+
+`mote export --help` lists the options. `mote check` must find no errors, or the export stops (`--force`). A release holds a player without agent server, hot reload and
+playtest (`mote-game`, or the page), all project files in one `game.pack`, and the compiled scripts.
+Script sources, notes, tests and working files (`.cs .md .test .psd .blend` and similar) stay out;
+`[export] exclude = ["art/raw/*"]` in `mote.toml` leaves out more, and the report names large files that
+nothing seems to use. `window.icon` (square PNG) becomes the icon of window, program and page.
+
+```text
+Linux, Windows                macOS                             Web
+  Coin-Run(.exe)                Coin-Run.app/Contents/            index.html page.js sound.js
+  game.pack                       MacOS/Coin-Run                  mote_player.js mote_player_bg.wasm
+  scripts.so / .dll               Resources/game.pack icon.icns   mote-script.js _framework/   (scripts)
+  icon.png (Linux)                Frameworks/scripts.dylib        game.pack icon.png
+```
+
+Every release also has `licenses.txt` beside the program, which many licences ask for. It names all packages of
+the player with their licences and sources, the fonts, .NET when there are scripts, the animation packs in the
+release, and the text of every file of the project that is called `LICENSE…` or `CREDITS…`, so put such a file
+next to pictures and sounds by others. Show their makers in the game too where the licence wants it.
+`scripts/licenses.py` renews the part of the engine after a change of its packages.
+
+**What needs what.** Scripts are compiled by .NET's NativeAOT, which works only for the system it runs
+on. So a game with scripts is exported for Windows on Windows and for macOS on macOS; `--ci` does this
+without owning the computers. A game without scripts, or with `--scripts <library>` from such a build, can
+be exported from Linux to Windows (`rustup target add x86_64-pc-windows-gnu`, package `mingw-w64`). The
+macOS player links Apple's frameworks and can only be built on a Mac. The web can be exported anywhere
+(`rustup target add wasm32-unknown-unknown`; `wasm-opt` 120 or later, from
+binaryen's releases, makes it a quarter smaller; scripts with `--aot`
+need `dotnet workload install wasm-tools`). Players come from the folder `players` next to `mote` or
+`MOTE_PLAYERS` (`linux/mote-game`, `web/`, ...), or are built from the engine's source.
+
+**Signing** is left to you and named in the report. Windows warns about unsigned downloads. macOS refuses
+them until the user allows the app in System Settings; the export signs for local use only. For others:
+`codesign --options runtime --sign "Developer ID ..."`, then `notarytool`; .NET libraries need the
+entitlement `com.apple.security.cs.disable-library-validation` unless signed by the same team.
+A Linux program needs a C library at least as new as that of the computer that built it; the workflow uses
+the oldest Ubuntu for that reason. It also needs `libasound2`, `libudev` and, on X11, `libxkbcommon-x11-0`, which desktops have.
+
+## Playing in a window
+
+Fixed ticks at `tick_rate`; frames in between are interpolated. After a pause of more than 0.25 s the
+game goes on where it was, and when ticks take longer than they last it slows down instead of falling
+behind. F11 and Alt+Enter switch full screen. The window opens at the design size, enlarged by whole
+steps for pixel art. Losing the focus releases all keys; a minimised game goes on without drawing.
+
+After a crash there are `crash-<time>-<n>.txt` (message, last log lines, stack) and `crash-<time>-<n>.replay.json`,
+which plays the session up to that moment, in `<project>/.mote/crashes` or for releases in
+`%LOCALAPPDATA%\<id>\crashes`, `~/Library/Application Support/<id>/crashes`, `~/.local/share/<id>/crashes`.
+
+## Web
+
+Needs no special headers: sound is mixed in the page and sent to an AudioWorklet, so there is no shared
+memory. `.wasm` should be served as `application/wasm`, and compressed; most hosts do both. Addresses
+carry a build number, so updates do not mix with cached files. Limits that come from browsers: sound
+starts with the first key or click; the mouse can only be captured after a click; on iPhones the
+keyboard may need a second tap on a text field; sound on pages without https uses an older interface.
+A hidden tab stands still.
+
+Phones: fingers reach `_Input` as `InputEventScreenTouch`, unless the interface takes them. With
+`[window] stretch = "expand"` and `min_scale = 0.85`, text and buttons keep a readable size and the screen shows a
+smaller part of the design; `@media (max-width: ...)` lays the interface out for it. The page draws 3D
+with less detail there, and recovers when the phone takes the graphics away.
+Tried in Chromium's phone emulation, not on a real phone.
+
+Size: a small game with scripts is 15 MB in the folder, and 6.1 MB as a visitor downloads it with gzip:
+4.9 MB the engine, 1.2 MB scripts with .NET, plus the game's own files.
+
+`mote export web --dev` keeps `window.mote`: `await mote.call("tree", {})` runs any agent command in the
+page, `await mote.screenshot()` returns the picture. `--talk` lets the owner of a claude.ai page talk to Claude while
+playing, see `PLAYTEST.md`.
+
+## Consoles
+
+Nobody can ship for a console without a licence, the maker's development kit and its confidential
+documentation. Mote has no console port, and none was tried. The engine is built so that a port replaces
+few things, and the rules that all makers share can be checked today.
+
+`mote export --check-console` looks for what would stop a port:
+
+- every action has a gamepad binding, and in every interface the directional buttons reach every control;
+- scripts compile to a static library, and use no threads, files or system clock;
+- the game runs with these scripts linked in and the pack inside the program, opening no file of the game, played with
+  the gamepad alone, and in the same states as the project (this part runs on Linux);
+- memory of that run, and whether it keeps growing.
+
+What a port has to supply:
+
+| Part | What to do | Where it connects |
+|---|---|---|
+| Rust target | A target specification and `std` for the console's C library. Some makers' developers share theirs; Rust itself has only tier 3 targets with `std` in part. | toolchain |
+| Graphics | The largest part. wgpu has no console backend in public. Either a backend for `wgpu-hal`, or a port of `mote-render`: about 5200 lines, WebGL2 feature level, no compute or storage buffers, WGSL shaders translated by naga offline. | `Renderer::new_for_surface` |
+| Scripts | The vendor's or a partner's .NET with NativeAOT for the console; `project::publish_native(root, rid, true)`, linked into the program. | `mote_script::StaticBridge` |
+| Sound | Call the mixer from the console's audio callback or thread. | `Audio::attach_output`, `Audio::render` |
+| Input | Turn pad state into events; `PadState` does the bookkeeping. | `Play::input` |
+| Storage | The pack is read once at the start. Saved games do not exist in the engine yet. | `Game::from_pack` |
+| Text input | Open the console's keyboard when `Play::wants_text()`, send `InputEvent::Text`. | `Play::input` |
+| Program frame | Suspend, resume, quit, user accounts, and the maker's certification rules. | the port's `main` |
+
+There is no platform trait to implement, because the calls go the other way: a port is a `main` that owns the
+devices and calls `Play::input` and `Play::frame(seconds, draw)`. `crates/mote-player/src/desktop.rs` and
+`web.rs` are two such programs, `bin/console.rs` a third without window.
+
+## Same simulation everywhere
+
+Two computers with the same project, seed and input reach the same state, bit by bit; replays and later
+rollback networking rest on that. It is checked between CoreCLR, NativeAOT and browser scripts, and by CI
+between Linux, Windows and macOS (`scripts/ci/compare.py`). One exception: with `stretch = "expand"` the
+layout of the interface depends on the size of the window, which is not part of a recording.
+
+## CI of the engine
+
+`.github/workflows/tests.yml` runs for every pull request and on `main`. On a Linux
+computer `scripts/ci/here.sh` does nearly the same: all tests, the Linux, web and Windows releases, and
+Windows programs under Wine. It writes `target/here/report.md` for the pull request, with what it does not
+cover. All steps are
+scripts in `scripts/ci` that also run on an ordinary computer: `setup-linux.sh`, `tests.sh`, `samples.sh`,
+`compare.py`. Windows and macOS only run the tests of the simulation and the sample games.

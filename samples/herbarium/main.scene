@@ -1,0 +1,8 @@
+[UILayer] Desk
+  script = "Desk"
+  data = {"cards": [], "knots": [], "note": {}, "points": 0, "pots": [], "ring": -1, "stems": [], "tools": []}
+  document = "ui/desk.html"
+  on clicked -> .OnClicked
+  on pressed -> .OnPressed
+  on dropped -> .OnDropped
+  on focus_changed -> .OnFocusChanged

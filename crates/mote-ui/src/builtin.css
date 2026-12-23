@@ -1,0 +1,62 @@
+/* Defaults of the elements. Project styles always win over these. */
+body { display: block; width: 100vw; height: 100vh; }
+div, p, h1, h2, h3, h4, h5, h6, header, footer, main, section, nav, aside, article, ul, ol, li, pre, option { display: block; }
+h1 { font-size: 2em; font-weight: 700; }
+h2 { font-size: 1.5em; font-weight: 700; }
+h3 { font-size: 1.25em; font-weight: 700; }
+h4, h5, h6, b, strong { font-weight: 700; }
+i, em { font-style: italic; }
+u { text-decoration: underline; }
+s { text-decoration: line-through; }
+small { font-size: 0.8em; }
+code, pre { font-family: monospace; }
+pre { white-space: pre; }
+hr { display: block; height: 1px; margin: 8px 0; background: currentcolor; }
+label { display: inline-block; }
+img { display: inline-block; }
+
+button, input, select { display: inline-block; color: #f2f2f4; background: #3a3d46; border: 1px solid #5b606e; border-radius: 4px; padding: 6px 12px; }
+button { text-align: center; cursor: pointer; }
+button:hover, select:hover { background: #484c58; }
+button:active { background: #2c2e36; }
+button:disabled, input:disabled, select:disabled { opacity: 0.5; cursor: not-allowed; }
+button:focus, input:focus, select:focus, [tabindex]:focus { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+::selection { background: #4a78d0; }
+
+input { width: 200px; background: #1d1f25; cursor: text; white-space: pre; overflow: hidden; }
+::placeholder { color: #8b8f9c; }
+input[type=checkbox] { width: 18px; height: 18px; padding: 0; cursor: pointer; border-radius: 3px; }
+::mark { display: none; position: absolute; inset: 3px; background: #8ab4ff; border-radius: 1px; }
+input:checked::mark { display: block; }
+input[type=range] { height: 8px; padding: 0; border: none; border-radius: 4px; cursor: pointer; overflow: visible; background: #1d1f25; }
+input[type=range]::value { position: absolute; left: 0; top: 0; bottom: 0; background: #8ab4ff; border-radius: 4px; }
+::thumb { position: absolute; left: 0; top: 0; width: 16px; height: 16px; border-radius: 8px; background: #f2f2f4; }
+
+progress { display: inline-block; width: 160px; height: 10px; background: #1d1f25; border-radius: 5px; overflow: hidden; }
+progress::value { position: absolute; left: 0; top: 0; bottom: 0; background: #8ab4ff; }
+
+select { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 120px; cursor: pointer; white-space: nowrap; }
+::options { position: absolute; left: 0; top: 100%; min-width: 100%; margin-top: 2px; background: #1d1f25; border: 1px solid #5b606e; border-radius: 4px; padding: 4px; z-index: 1000; max-height: 260px; overflow: auto; }
+option { padding: 6px 10px; border-radius: 3px; cursor: pointer; white-space: nowrap; }
+option:hover, option:focus { background: #3a4d78; }
+option:checked { font-weight: 700; }
+option:disabled { opacity: 0.5; cursor: not-allowed; }
+
+sub, sup { font-size: 0.72em; }
+sub { vertical-align: sub; }
+sup { vertical-align: super; }
+mark { background: #ffe27a; color: #1d1f25; }
+
+details, summary { display: block; }
+summary { cursor: pointer; }
+summary::before { content: "+ "; }
+details[open] > summary::before { content: "\2013  "; }
+summary:focus { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+
+dialog { display: block; position: fixed; padding: 20px; color: #f2f2f4; background: #24262e; border: 1px solid #5b606e; border-radius: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+::backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); }
+::tooltip { position: fixed; left: 0; top: 0; max-width: 280px; padding: 6px 10px; font-size: 14px; color: #f2f2f4; background: #14161b; border: 1px solid #5b606e; border-radius: 4px; pointer-events: none; }
+
+svg { display: inline-block; overflow: hidden; }
+[data-drag], [draggable=true] { cursor: grab; }
+:dragging { cursor: grabbing; }

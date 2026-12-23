@@ -1,0 +1,5 @@
+.mote/
+bin/
+obj/
+dist/
+playtests/

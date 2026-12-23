@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>{{name}}</title>
+<link rel="icon" href="icon.png">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #eee; font: 16px/1.5 system-ui, sans-serif; }
+  #game { display: block; width: 100vw; height: 100vh; height: 100dvh; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #loading, #message { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; }
+  #message { background: #000c; }
+  #message[hidden] { display: none; }
+  #track { width: min(320px, 70vw); height: 4px; border-radius: 2px; background: #333; overflow: hidden; }
+  #bar { width: 0; height: 100%; background: #eee; }
+  h1 { margin: 0; font-size: 22px; font-weight: 600; }
+  p { margin: 0; max-width: 60ch; }
+  button { font: inherit; padding: 6px 20px; border: 1px solid #666; border-radius: 6px; background: #222; color: inherit; cursor: pointer; }
+  #typing { position: fixed; left: 30%; top: 50%; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0"></canvas>
+<input id="typing" autocomplete="off" autocapitalize="off" spellcheck="false" aria-hidden="true" tabindex="-1">
+<div id="loading"><h1>{{name}}</h1><div id="track"><div id="bar"></div></div></div>
+<div id="message" role="alert" hidden></div>
+<noscript>This game needs JavaScript.</noscript>
+<script id="mote-config" type="application/json">{{config}}</script>
+<script type="module" src="page.js?v={{build}}"></script>
+</body>
+</html>

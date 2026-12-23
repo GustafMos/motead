@@ -1,0 +1,10 @@
+[Area2D] Water
+  script = "Water"
+  groups = ["water"]
+  collision_layer = ["things"]
+  collision_mask = ["player"]
+  z_index = 16
+  on body_entered -> .OnBodyEntered
+  [CollisionShape2D] Shape
+  [DrawShape2D] Look
+    shader = {"shader": "shaders/water.wgsl", "params": {"top": "#1f5a6e", "deep": "#050a18"}}

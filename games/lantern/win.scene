@@ -1,0 +1,16 @@
+[Node2D] Win
+  script = "Win"
+  [Sprite2D] Sky
+    texture = "art/morning.png"
+    position = [640, 360]
+    size = [1280, 720]
+  [UILayer] Ui
+    document = "ui/win.html"
+    data = {"embers": 0, "total": 0, "seconds": 0, "deaths": 0}
+    on clicked -> ../.OnClicked
+  [AudioStreamPlayer] Theme
+    music = "audio/hope.json"
+    looping = true
+    autoplay = true
+    bus = "Music"
+    volume_db = 2

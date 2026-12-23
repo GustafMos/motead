@@ -1,0 +1,236 @@
+[Node3D] Camp
+  [Node3D] Fire
+    script = "Torch"
+    [MeshInstance3D] Log0
+      mesh = "cylinder"
+      position = [0, 0.16, 0]
+      rotation_degrees = [68, 0, 0]
+      size = [0.16, 0.9, 0.16]
+      segments = 7
+      material = "materials/wood.json"
+    [MeshInstance3D] Log1
+      mesh = "cylinder"
+      position = [0, 0.16, 0]
+      rotation_degrees = [68, 72, 0]
+      size = [0.16, 0.9, 0.16]
+      segments = 7
+      material = "materials/wood.json"
+    [MeshInstance3D] Log2
+      mesh = "cylinder"
+      position = [0, 0.16, 0]
+      rotation_degrees = [68, 144, 0]
+      size = [0.16, 0.9, 0.16]
+      segments = 7
+      material = "materials/wood.json"
+    [MeshInstance3D] Log3
+      mesh = "cylinder"
+      position = [0, 0.16, 0]
+      rotation_degrees = [68, 216, 0]
+      size = [0.16, 0.9, 0.16]
+      segments = 7
+      material = "materials/wood.json"
+    [MeshInstance3D] Log4
+      mesh = "cylinder"
+      position = [0, 0.16, 0]
+      rotation_degrees = [68, 288, 0]
+      size = [0.16, 0.9, 0.16]
+      segments = 7
+      material = "materials/wood.json"
+    [MeshInstance3D] Rock0
+      mesh = "sphere"
+      position = [0.72, 0.08, 0.0]
+      size = [0.3, 0.24, 0.3]
+      segments = 6
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Rock1
+      mesh = "sphere"
+      position = [0.51, 0.08, 0.51]
+      size = [0.3, 0.24, 0.3]
+      segments = 6
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Rock2
+      mesh = "sphere"
+      position = [0.0, 0.08, 0.72]
+      size = [0.3, 0.24, 0.3]
+      segments = 6
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Rock3
+      mesh = "sphere"
+      position = [-0.51, 0.08, 0.51]
+      size = [0.3, 0.24, 0.3]
+      segments = 6
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Rock4
+      mesh = "sphere"
+      position = [-0.72, 0.08, 0.0]
+      size = [0.3, 0.24, 0.3]
+      segments = 6
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Rock5
+      mesh = "sphere"
+      position = [-0.51, 0.08, -0.51]
+      size = [0.3, 0.24, 0.3]
+      segments = 6
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Rock6
+      mesh = "sphere"
+      position = [-0.0, 0.08, -0.72]
+      size = [0.3, 0.24, 0.3]
+      segments = 6
+      material = "materials/stone_dark.json"
+    [MeshInstance3D] Rock7
+      mesh = "sphere"
+      position = [0.51, 0.08, -0.51]
+      size = [0.3, 0.24, 0.3]
+      segments = 6
+      material = "materials/stone_dark.json"
+    [OmniLight3D] Light
+      position = [0, 1.1, 0]
+      light_color = "#ff9a48"
+      light_energy = 3
+      omni_range = 11
+    [Particles3D] Flame
+      position = [0, 0.25, 0]
+      amount = 34
+      lifetime = 0.8
+      spread = 14
+      initial_velocity = [0.9, 1.9]
+      gravity = [0, 1, 0]
+      emission_shape = "sphere"
+      emission_extents = [0.24, 0.05, 0.24]
+      particle_size = [0.25, 0.5]
+      scale_end = 0.1
+      colors = ["#ffe9a0", "#ff9a48cc", "#e0401800"]
+      additive = true
+      texture = "art/spark.png"
+    [Particles3D] Smoke
+      position = [0, 1.2, 0]
+      amount = 16
+      lifetime = 3.5
+      spread = 10
+      initial_velocity = [0.7, 1.1]
+      gravity = [0.2, 0.1, 0]
+      particle_size = [0.4, 0.7]
+      scale_end = 3
+      colors = ["#cfc8c000", "#cfc8c033", "#cfc8c000"]
+      texture = "art/puff.png"
+    [AudioStreamPlayer3D] Crackle
+      synth = {"wave": "noise", "attack": 0.1, "hold": 0.7, "decay": 0.4, "low_pass": 1500, "high_pass": 300, "volume": 0.3, "overlap": 0.3}
+      looping = true
+      autoplay = true
+      unit_size = 2
+      max_distance = 14
+      bus = "Ambient"
+  [StaticBody3D] Ona
+    script = "Ona"
+    groups = ["interact"]
+    position = [2.0, 0, -0.6]
+    rotation_degrees = [0, 70, 0]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      shape = "capsule"
+      radius = 0.35
+      height = 1.7
+      position = [0, 0.85, 0]
+    [scenes/figure_ona.scene] Figure
+  [StaticBody3D] Tent
+    position = [3.8, 0, 3.2]
+    rotation_degrees = [0, -35, 0]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [3, 2, 3.2]
+      position = [0, 1, 0]
+    [MeshInstance3D] Cloth
+      mesh = "prism"
+      position = [0, 1.1, 0]
+      size = [3.2, 2.2, 3.4]
+      segments = 24
+      material = {"albedo": "#d9804a", "roughness": 0.85}
+    [MeshInstance3D] Trim
+      position = [0, 0.08, 0]
+      size = [3.36, 0.16, 3.56]
+      material = {"albedo": "#f0d9a0", "roughness": 0.85}
+    [MeshInstance3D] Mouth
+      mesh = "prism"
+      position = [0, 0.72, -1.68]
+      size = [1.5, 1.4, 0.1]
+      segments = 14
+      material = {"albedo": "#3a2420", "roughness": 0.85}
+    [MeshInstance3D] Pole
+      mesh = "cylinder"
+      position = [0, 1.3, -1.72]
+      size = [0.1, 2.6, 0.1]
+      segments = 7
+      material = "materials/wood.json"
+  [StaticBody3D] Boat
+    position = [-5.5, 0.1, 4.5]
+    rotation_degrees = [4, 40, 10]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [1.7, 0.9, 4]
+      position = [0, 0.4, 0]
+    [MeshInstance3D] SideL
+      position = [-0.72, 0.4, 0]
+      rotation_degrees = [0, 0, 14]
+      size = [0.12, 0.7, 3.6]
+      material = {"albedo": "#4f8f94", "roughness": 0.85}
+    [MeshInstance3D] SideR
+      position = [0.72, 0.4, 0]
+      rotation_degrees = [0, 0, -14]
+      size = [0.12, 0.7, 3.6]
+      material = {"albedo": "#4f8f94", "roughness": 0.85}
+    [MeshInstance3D] Floor
+      position = [0, 0.1, 0]
+      size = [1.3, 0.1, 3.6]
+      material = "materials/wood.json"
+    [MeshInstance3D] Stern
+      position = [0, 0.4, 1.78]
+      size = [1.5, 0.7, 0.12]
+      material = {"albedo": "#4f8f94", "roughness": 0.85}
+    [MeshInstance3D] BowL
+      position = [-0.38, 0.4, -2.2]
+      rotation_degrees = [0, -38, 0]
+      size = [0.12, 0.7, 1.2]
+      material = {"albedo": "#4f8f94", "roughness": 0.85}
+    [MeshInstance3D] BowR
+      position = [0.38, 0.4, -2.2]
+      rotation_degrees = [0, 38, 0]
+      size = [0.12, 0.7, 1.2]
+      material = {"albedo": "#4f8f94", "roughness": 0.85}
+    [MeshInstance3D] Bench
+      position = [0, 0.5, 0.3]
+      size = [1.4, 0.08, 0.4]
+      material = "materials/wood.json"
+    [MeshInstance3D] Mast
+      mesh = "cylinder"
+      position = [0, 1.6, -0.6]
+      size = [0.1, 3, 0.1]
+      segments = 7
+      material = "materials/wood.json"
+  [MeshInstance3D] Seat0
+    mesh = "cylinder"
+    position = [-2.6, 0.25, 1.2]
+    rotation_degrees = [90, 20, 0]
+    size = [0.5, 1.5, 0.5]
+    segments = 9
+    material = "materials/wood.json"
+  [MeshInstance3D] Seat1
+    mesh = "cylinder"
+    position = [-1.6, 0.25, -2.3]
+    rotation_degrees = [90, 50, 0]
+    size = [0.5, 1.5, 0.5]
+    segments = 9
+    material = "materials/wood.json"
+  [StaticBody3D] Crate
+    position = [1.4, 0.4, 3.4]
+    rotation_degrees = [0, 20, 0]
+    collision_layer = ["world"]
+    [CollisionShape3D] Shape
+      size = [0.8, 0.8, 0.8]
+    [MeshInstance3D] Box
+      size = [0.8, 0.8, 0.8]
+      material = "materials/wood.json"
+    [MeshInstance3D] Lid
+      position = [0, 0.38, 0]
+      size = [0.88, 0.08, 0.88]
+      material = {"albedo": "#a57f58", "roughness": 0.85}

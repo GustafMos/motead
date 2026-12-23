@@ -1,0 +1,13 @@
+[Area2D] Coin
+  script = "Coin"
+  groups = ["coins"]
+  collision_layer = ["items"]
+  collision_mask = ["player"]
+  on body_entered -> .OnBodyEntered
+  [CollisionShape2D] Shape
+    shape = "circle"
+    radius = 16
+  [DrawShape2D] Disc
+    shape = "circle"
+    size = [28, 28]
+    color = "#ffe066"

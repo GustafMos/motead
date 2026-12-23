@@ -1,0 +1,15 @@
+[package]
+name = "mote-core"
+description = "Mote engine core: node tree, reflection, scenes, signals, input, animation, snapshots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+glam = { version = "0.33", features = ["serde", "libm"] }
+libm = "0.2"
+miniz_oxide = { version = "0.9", features = ["with-alloc"] }
+toml = "0.9"

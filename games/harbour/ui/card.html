@@ -1,0 +1,25 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/controls.css">
+<link rel="stylesheet" href="ui/win.css">
+<style>
+  /* The script takes presses that no button takes, to lift things. */
+  .win .body { pointer-events: none; } .body button, .body select { pointer-events: auto; }
+  .photo { position: absolute; left: 1.2rem; top: 0.8rem; width: 6rem; height: 6.7rem; padding: 0.4rem 0.4rem 0 0.4rem; background: #fffaf0; border: 0.1rem solid var(--edge); transform: rotate(-4deg); box-shadow: 0.1rem 0.3rem 0.7rem var(--shade); cursor: grab; pointer-events: none; } .photo img { width: 5rem; height: 5rem; }
+  .pin { position: absolute; left: 3.6rem; top: 0.2rem; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: radial-gradient(#ff9a80, #a83f28); border: 0.08rem solid var(--edge); }
+  .facts { position: absolute; left: 8.4rem; right: 1rem; top: 0.6rem; } .facts p { margin-bottom: 0.25rem; } .soft { color: var(--soft); font-size: 0.95rem; }
+  .stamp { position: absolute; right: 0.8rem; top: 5.3rem; padding: 0.05rem 0.7rem; border: 0.18rem solid var(--bad); color: var(--bad); font-weight: 700; transform: rotate(-11deg); border-radius: 0.3rem; background: var(--paper); }
+  .needs { position: absolute; left: 1.2rem; top: 8.6rem; width: 10.8rem; } .need { display: grid; grid-template-columns: 4.6rem 1fr; align-items: center; gap: 0.4rem; height: 1.6rem; font-size: 0.95rem; } .t { height: 0.65rem; border-radius: 0.3rem; background: var(--deep); } .t div { height: 100%; border-radius: 0.3rem; transition: width 0.4s; }
+  .t .good { background: var(--good); } .t .mid { background: var(--mid); } .t .bad { background: var(--bad); }
+  .sum { position: absolute; left: 12.8rem; right: 0.9rem; top: 8.2rem; } .sum h3 { font-size: 1.05rem; margin-bottom: 0.2rem; } .part { position: relative; height: 1.5rem; font-size: 0.92rem; display: flex; justify-content: space-between; align-items: center; } .part .fill { position: absolute; top: 0.1rem; bottom: 0.1rem; opacity: 0.22; } .fill.good { background: var(--good); } .fill.bad { background: var(--bad); } .part b { font-weight: 700; }
+  .ties { position: absolute; left: 1rem; right: 1rem; bottom: 4rem; display: flex; gap: 0.35rem; } .tie { width: 3.9rem; padding: 0.2rem 0; border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; font-size: 0.85rem; line-height: 1.1; } .tie img { width: 2.6rem; height: 2.6rem; border-radius: 50%; border: 0.2rem solid #c08a2e; } .tie.friend img { border-color: #3b8a90; } .tie.rival img { border-color: #c2452f; } .tie span { white-space: nowrap; }
+  .foot { position: absolute; left: 1rem; right: 1rem; bottom: 0.8rem; display: flex; gap: 0.6rem; align-items: center; } #job { flex: 1; height: 2.3rem; width: 8rem; font-family: Caladea; font-size: 1rem; color: var(--ink); background: var(--paper2); border: 0.1rem solid var(--edge); border-radius: 0.4rem; padding: 0.2rem 0.6rem; } #job::options { background: var(--paper); color: var(--ink); border: 0.1rem solid var(--edge); }
+</style>
+<component src="ui/win.part">
+  <div class="photo" id="photo"><img src="art/faces/{{face}}.png"></div><div class="pin"></div>
+  <div class="facts"><p>{{about}}</p><p class="soft">{{likes}}</p></div>
+  <div class="stamp" data-if="leaving">{{t.leaving}}</div><div class="stamp" data-if="sick && !leaving">{{t.sick}}</div>
+  <div class="needs"><div class="need" data-for="n in needs"><span>{{n.n}}</span><div class="t"><div class="{{n.c}}" style="width:{{n.v}}%"></div></div></div></div>
+  <div class="sum"><h3>{{t.mood}} <span class="num {{tone}}">{{mood}}</span> – {{t.because}}</h3><div class="part" data-for="s in sum"><div class="fill {{s.c}}" style="left:{{s.l}}%; width:{{s.w}}%"></div><span>{{s.n}}</span><b class="num {{s.c}}">{{s.v}}</b></div></div>
+  <div class="ties"><button class="tie {{q.c}}" id="tie-{{q.id}}" data-for="q in ties"><img src="art/faces/{{q.face}}.png"><span>{{q.name}}</span><span class="soft">{{q.bond}}</span></button></div>
+  <div class="foot"><select id="job" value="{{job}}" disabled="{{!adult}}"><option data-for="j in jobs" value="{{j.v}}">{{j.n}}</option></select><button id="web">{{t.web}}</button></div>
+</component>

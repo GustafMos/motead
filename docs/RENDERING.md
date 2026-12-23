@@ -1,0 +1,213 @@
+# Rendering
+
+`mote-render` draws a `World` with wgpu. One code path serves Vulkan, Metal, DX12, WebGPU and
+WebGL2. It never changes the world, so drawing can happen at any rate, or not at all.
+
+```rust
+let mut r = Renderer::new_headless(1280, 720)?;      // or new_for_surface(window, w, h, vsync).await
+world.step(events);
+r.after_tick(&world);                                // after every step: smooth motion, particle trails
+text.begin_frame();                                  // before anything lays out text for this frame
+let ui = ui.draw_lists(&world);
+r.render(&world, &ui, &mut text, &View { alpha, ..Default::default() })?;
+for (node, problem) in r.take_problems() { world.error("render", node, problem); }
+r.capture()?; r.visible()?; r.pick(x, y)?;           // picture, what is on screen and where
+r.invalidate("art/hero.png");                        // file changed; "" means all
+```
+
+Try a scene without a game: `cargo run -p mote-render --example shot -- my.scene out.png
+debug=collision,names visible=1 eye=0,5,10,0,-20`.
+
+## Seeing what is there
+
+- `visible()` lists every node with uncovered pixels: bounds in design pixels, pixel count and share
+  of the picture. `pick(x, y)` gives the node on top. Both read an id buffer that is only drawn when
+  asked. UI counts as its `UILayer`.
+- `View::debug`: `collision` (blue bodies, green areas, grey disabled), `rays`, `navigation`,
+  `cameras`, `names`, `wireframe` (3D only). `View::camera_3d` and `camera_2d` look from elsewhere.
+- `stats()`: draw calls, instances, triangles, lights and shadow maps of the last frame.
+
+## Color
+
+Colors in scenes are sRGB. 3D is computed in linear light, then goes through bloom, `exposure`, the
+`tonemap` curve and dithering. 2D and UI blend in sRGB as browsers do, on top of 3D, and arrive on
+screen exactly as written. Sky, fog and background colors also look as written under every curve.
+
+## 2D
+
+Draw order is canvas layer, then `z_index`, then tree order (or y with `y_sort_enabled`). Up to eight
+images share a draw call; runs break at `multiply` blending, other shaders, and backdrop blur.
+Missing images show a pink checker.
+SVG images are drawn at up to four times their size; text inside SVG is not supported.
+
+A `shader` on any Node2D:
+
+```wgsl
+// {"shader": "water.wgsl", "params": {"speed": 0.5, "tint": "#2080ff"}}
+fn fragment(in: FragmentIn, color: vec4<f32>) -> vec4<f32> {
+    let w = noise2(in.uv * 6.0 + in.time * params.speed);
+    let c = sample_texture(in, in.texture_uv + (w - 0.5) * 0.1);
+    return vec4<f32>(mix(c.rgb, params.tint.rgb, 0.4), c.a);
+}
+```
+
+`color` is what would be drawn: sRGB, straight alpha. `in` has `uv`, `texture_uv`, `position`,
+`world_position`, `screen_uv`, `size`, `time`, `region`. Helpers: `sample_texture`, `noise2`, `fbm2`,
+`hash2`. Up to 16 params: numbers are `f32`, lists of 2 to 4 are vectors, colors `vec4<f32>`.
+
+### Light and shadow in 2D
+
+Lights appear once the scene has a `CanvasModulate`, whose color is the light that is everywhere.
+`PointLight2D` shines `radius` pixels far. `DirectionalLight2D` is a sun; it shines along its own +y.
+
+A light with `shadow_enabled` is stopped by occluders:
+
+```
+[TileMapLayer] Walls                 # solid tiles and slopes are occluders by themselves
+[Sprite2D] Crate
+  [LightOccluder2D] Shade
+    polygon = [[-16, -16], [16, -16], [16, 16], [-16, 16]]
+[PointLight2D] Lantern
+  radius = 300
+  shadow_enabled = true
+  shadow_filter_smooth = 16
+```
+
+- `shadow_filter_smooth` is the size of the lamp in pixels. Shadows are sharp close to the edge that
+  casts them and get softer behind it. 0 gives hard shadows.
+- `shadow_color` is the light that is left inside shadows, and its alpha how strong it is. The default,
+  transparent, leaves none.
+- Light reaches `light_depth` pixels into an occluder, so that walls do not turn black at their edge.
+  Use the size of what is seen of the wall. 0 lights nothing inside.
+- An open line (`closed = false`) stops light too, but has no inside.
+- A light only meets occluders whose `occluder_light_mask` shares a bit with its
+  `shadow_item_cull_mask`.
+- In a tile set, `"occluder": true` or `false` on a tile changes the default, and `light_depth` and
+  `occluder_light_mask` hold for the whole set. `occlusion_enabled = false` on the layer turns it off.
+- A light that is inside a wall shines from the wall's surface. A light inside a `LightOccluder2D`
+  ignores that one, so a lamp can stand in its own body.
+- Shadows are computed from the edges themselves, without shadow maps, so they stay smooth when lights
+  move. A light with shadows costs many times one without: a driver without a graphics card needs 1.5
+  to 2 ms for each at 1280 x 720, and 0.1 ms for a light without. Only lights in the picture count, and
+  the cost grows with their area. A light sees at most 128 edges in one direction.
+
+`games/lantern` is a complete example.
+
+## 3D
+
+- Metallic-roughness materials with normal, emission and occlusion maps, `mask`, `blend`, `add`,
+  triplanar mapping. Equal meshes are drawn together, even with different colors, metallic,
+  roughness and glow.
+- Up to 4 suns; the first with `shadow_enabled` casts shadows, in three cascades over
+  `shadow_max_distance`. Up to 1024 omni and spot lights in view. Up to 64 shadow map faces go to the
+  nearest lights with shadows: a spot uses one, an omni six, so 64 spots or 10 omnis. The rest shine
+  without shadows. All maps are drawn every frame; prefer spots, and short ranges.
+- The sky lights the scene and shows in reflections. `physical` follows the first sun.
+- `ssao_intensity` darkens ambient light in corners, not direct light.
+- `blend` and `add` materials are sorted by their centers and cast no shadows.
+- A `BoneAttachment3D` directly under a `Model3D` follows the bone `bone_name`, and what is under it
+  goes along: a sword in a hand (`RightGrip`, see [animation packs](ANIMATION_PACKS.md)), a hat, an `Area3D` that hits. It moves after the physics of a tick.
+- Human characters can play the moves of [animation packs](ANIMATION_PACKS.md).
+- The picture is computed relative to a point near the camera, so nothing trembles far from the
+  middle of the world. Positions themselves have 32 bits: at 20 km they come in steps of 2 mm, at
+  100 km of 8 mm. Slow movement gets uneven there; see [ENGINE.md](ENGINE.md).
+- Particles are computed from time and seed alone, so rewinding shows the same picture.
+
+A `shader` in a material, with an optional `displace` for vertices:
+
+```wgsl
+fn surface(in: SurfaceIn, base: Surface) -> Surface {
+    var s = base;
+    s.albedo = mix(s.albedo, params.snow.rgb, smoothstep(0.6, 0.8, in.normal.y));
+    s.roughness = 0.9;
+    return s;
+}
+fn displace(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> {
+    return position + normal * sin(position.x * 4.0 + time) * 0.05;
+}
+```
+
+Colors are linear here. `SurfaceIn`: `world_position`, `local_position`, `normal`, `view`, `uv`,
+`color`, `screen_uv`, `depth`, `time`. `Surface`: `albedo`, `alpha`, `metallic`, `roughness`, `normal`,
+`emission`, `occlusion`. Helpers: `noise3`, `fbm3`, `hash3`. Displaced meshes are culled by their
+original bounds, and their normals stay.
+
+Materials with `"transparency": "blend"` or `"add"` can ask what is behind them.
+`distance_behind(in)` is the distance along the line of sight to the solid thing behind the surface, in
+metres. `scene_depth(screen_uv)` is the distance of the nearest solid thing from the camera plane, on
+the same scale as `in.depth`. Both are very large where there is only sky. While such a material is in
+view, solid things are drawn once more to measure them. Water with a soft shore, foam and depth:
+
+```wgsl
+// {"shader": "water.wgsl", "transparency": "blend",
+//  "params": {"deep": "#0b3f52", "murk": 0.8, "shore": 0.25}}
+fn surface(in: SurfaceIn, base: Surface) -> Surface {
+    var s = base;
+    let through = distance_behind(in);             // water on the line of sight
+    let deep = through * max(in.view.y, 0.05);     // water straight down
+    let p = in.world_position.xz * 1.5;
+    let t = in.time * 0.6;
+    let h = fbm3(vec3<f32>(p.x + t, p.y, t));
+    s.normal = normalize(vec3<f32>(h - fbm3(vec3<f32>(p.x + t + 0.2, p.y, t)), 1.0, h - fbm3(vec3<f32>(p.x + t, p.y + 0.2, t))));
+    let foam = (1.0 - smoothstep(0.0, params.shore, deep)) * smoothstep(0.35, 0.6, noise3(vec3<f32>(p * 3.0, t * 2.0)));
+    s.albedo = mix(params.deep.rgb, vec3<f32>(1.0), foam * 0.8);
+    s.roughness = 0.08 + foam;
+    s.alpha = max(1.0 - exp(-through * params.murk), foam * 0.8) * smoothstep(0.0, params.shore * 0.3, deep);
+    return s;
+}
+```
+
+Shader errors name the file and line of the project; the last version that compiled stays in use.
+
+## Big models
+
+Nothing to do for these; they work with every `.glb` and `.gltf` as it is.
+
+- **Far away, models are simpler.** Each large mesh is cut into pieces of at most 12,000 triangles, and each
+  piece has versions with fewer. One is chosen by how large its error would be on the screen:
+  `render.model_error = 1.0` pixels in `mote.toml`, 0 for always everything.
+  `lod_bias` of a node, as in Godot, makes it keep detail for longer (above 1) or shorter. Leaves
+  become fewer and larger, so trees stay full. Physics always uses the whole mesh.
+- **Pieces that repeat are cheap.** The same mesh in many nodes, or written several times into one file,
+  is kept once and drawn together.
+- **Soft shade is worked out once** for models named in `mote.toml`: corners, eaves and the ground under
+  things get less light from the sky, not less sun. It is kept for each vertex, so a large flat face with corners
+  only at its ends shows little of it. Meant for buildings and scenery, not for what moves its limbs.
+
+```toml
+[models]
+simpler = true                                # the versions for far away
+shade = ["models/houses/*.glb", "models/corner.glb"]
+shade_distance = 1.5                          # metres
+```
+
+`mote-import` works these out in the background with half of the processors, when a model is new or
+changed, and keeps them in `.mote/models`. Until then the model is drawn as it is. An export waits for them
+and packs them. `mote do model file=…` shows `triangles_far_away`.
+
+## Materials of glTF files
+
+Base color, metallic, roughness, normal, occlusion and emission with their textures, `MASK` and `BLEND`,
+double-sided, and of the extensions `KHR_materials_unlit`, `KHR_materials_emissive_strength`,
+`KHR_materials_transmission` (glass: clear with full reflections, nothing is bent) and `KHR_texture_transform`
+(offset and scale of the base color, used for all textures; no rotation). Others, such as clear coat, sheen or
+iridescence, are left out unless the file calls them required, which is an error. No Draco, meshopt or Basis.
+
+## Limits
+
+- The features above work on WebGL2 too. It only uses what WebGL2 has: no compute, no storage
+  buffers, bulk data in float textures. Four samples of MSAA at most there.
+- In a browser use the `_async` functions, and call `recover().await` when `is_lost()`. Native
+  programs recover by themselves in `render`.
+- `Renderer::detail` takes 3D work away on slow devices (`Detail::LEVELS`: resolution, MSAA, shadows, ambient
+  occlusion). The web page starts at level 3 on phones. It takes more away while half of the frames take
+  over 40 ms and drawing, not the game, is what takes them, and gives it back when there is time again.
+- A WebGL context that was taken away and given back needs `recover_on(canvas)`, because nothing of the old one works.
+- `shadow_resolution` is limited to half of the largest texture.
+- One sun casts shadows. No reflections of the scene itself, only of the sky.
+
+## Tests
+
+`cargo test -p mote-render` needs any Vulkan, Metal, DX12 or GL driver; Mesa's llvmpipe is enough.
+Golden images in `crates/mote-render/tests/golden` are compared by 8 x 8 block averages.
+`MOTE_UPDATE_GOLDEN=1` writes new ones; look at them before keeping them.

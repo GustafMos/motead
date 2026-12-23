@@ -1,0 +1,19 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/controls.css">
+<link rel="stylesheet" href="ui/win.css">
+<style>
+  /* The script takes presses that no button takes, to lift things. */
+  .win .body { pointer-events: none; } .body button { pointer-events: auto; }
+  .floor { position: absolute; inset: 0; background: linear-gradient(170deg, #00000000 60%, #5a402418); }
+  .heap { position: absolute; width: 8rem; height: 6.2rem; border-radius: 0.8rem; pointer-events: none; }
+  .heap .pile { position: absolute; width: 4rem; height: 4rem; } .heap.few .pile { opacity: 0.5; } .heap.held { background: var(--glow); }
+  .amount { position: absolute; right: 0; top: -0.2rem; padding: 0 0.5rem; background: var(--edge); color: #fff3d6; border-radius: 0.8rem 0.8rem 0.8rem 0.1rem; font-weight: 700; font-size: 0.95rem; }
+  .under { position: absolute; width: 8.6rem; } .under b { display: block; text-align: center; } .under button { width: 100%; padding: 0.15rem 0.3rem; font-size: 0.88rem; white-space: nowrap; }
+  .meal { position: absolute; left: 1rem; right: 1rem; bottom: 0.7rem; display: flex; align-items: center; gap: 0.5rem; } .meal b { margin-right: 0.2rem; } .meal button { flex: 1; padding: 0.3rem 0.2rem; } .meal .on { background: var(--accent); color: var(--onaccent); }
+</style>
+<component src="ui/win.part">
+  <div class="floor"></div>
+  <div class="heap {{h.few ? 'few' : ''}} {{h.held ? 'held' : ''}}" id="good-{{h.i}}" tabindex="0" data-for="h in heaps" style="left:{{h.x}}px; top:{{h.y}}px; transform:rotate({{h.a}}deg)"><img class="pile" src="art/{{h.g}}.png" data-for="p in h.pile" style="left:{{p.x}}px; top:{{p.y}}px; transform:rotate({{p.a}}deg)"><span class="amount num">{{h.n}}</span></div>
+  <div class="under" data-for="h in heaps" style="left:{{h.x}}px; top:{{h.y}}px; margin:6.4rem 0 0 -0.3rem"><b>{{h.name}}</b><button id="buy-{{h.i}}" disabled="{{h.poor}}">{{t.buy}} {{h.lot}}: <span class="num">{{h.price}}</span></button></div>
+  <div class="meal"><b>{{t.meals}}</b><button id="ration-2" class="{{ration == 2 ? 'on' : ''}}">{{t.ration2}}</button><button id="ration-1" class="{{ration == 1 ? 'on' : ''}}">{{t.ration1}}</button><button id="ration-0" class="{{ration == 0 ? 'on' : ''}}">{{t.ration0}}</button></div>
+</component>

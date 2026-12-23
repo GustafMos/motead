@@ -1,0 +1,29 @@
+[RigidBody3D] Pebble
+  script = "Pebble"
+  groups = ["pebbles"]
+  collision_layer = ["items"]
+  collision_mask = ["world", "guardians", "stones"]
+  mass = 0.3
+  bounce = 0.4
+  contact_monitor = true
+  continuous_cd = true
+  on body_entered -> .OnLanded
+  [CollisionShape3D] Shape
+    shape = "sphere"
+    radius = 0.1
+  [MeshInstance3D] Mesh
+    mesh = "sphere"
+    size = [0.2, 0.18, 0.2]
+    segments = 6
+    material = {"albedo": "#f1e6cf", "emission": "#6b5a3a"}
+  [Particles3D] Puff
+    emitting = false
+    one_shot = true
+    explosiveness = 1
+    amount = 12
+    lifetime = 0.6
+    spread = 80
+    initial_velocity = [0.8, 2.2]
+    particle_size = [0.1, 0.25]
+    texture = "art/puff.png"
+    colors = ["#e8d9b8aa", "#e8d9b800"]

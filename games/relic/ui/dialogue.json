@@ -1,0 +1,30 @@
+{
+  "hello": {
+    "lines": [
+      "You came in that? I have seen better boats made of bread.",
+      "Sit if you like. This island had a temple once. It still has it, only the door has been shut since before my grandmother.",
+      "Three relics open it. Each lies in a court of its own, and each court wants something from you."
+    ],
+    "choices": [{"text": "What do the courts want?", "next": "courts"}, {"text": "What are those walking statues?", "next": "guardians"}, {"text": "I will find them.", "next": ""}]
+  },
+  "again": {
+    "lines": ["Still in one piece. Good. The fire is warm, and I have nothing to do but answer."],
+    "choices": [{"text": "Tell me about the courts again.", "next": "courts"}, {"text": "How do I get past the guardians?", "next": "guardians"}, {"text": "Back to it.", "next": ""}]
+  },
+  "courts": {
+    "lines": ["West, stones and plates. The plates can count, and they are fussy about it.", "North-west, a light that wants to be led. East, a boulder that has waited three hundred years for a push."],
+    "choices": [{"text": "And the statues?", "next": "guardians"}, {"text": "Any advice on the boulder?", "next": "boulder"}, {"text": "Thank you, Ona.", "next": ""}]
+  },
+  "boulder": {
+    "lines": ["Look down the run before you push. It should end where the wall glows.", "And do not stand below it. I should not have to say that."],
+    "choices": [{"text": "And the statues?", "next": "guardians"}, {"text": "Thank you, Ona.", "next": ""}]
+  },
+  "guardians": {
+    "lines": ["They follow what they see, and they hear running feet. They do not look into tall reeds, and they never set foot in a court.", "Throw a pebble and they will walk to it. Stone heads. They never learn."],
+    "choices": [{"text": "What do the courts want?", "next": "courts"}, {"text": "Thank you, Ona.", "next": ""}]
+  },
+  "ready": {
+    "lines": ["All three. I can hear them hum from here.", "Go up the hill, then. I will keep the fire going, in case it is only dust in there."],
+    "choices": [{"text": "I will tell you what I find.", "next": ""}]
+  }
+}

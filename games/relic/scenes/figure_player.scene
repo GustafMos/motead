@@ -1,0 +1,156 @@
+[Node3D] Figure
+  script = "Figure"
+  [Node3D] Hips
+    position = [0, 0.82, 0]
+    [MeshInstance3D] Belt
+      mesh = "cylinder"
+      position = [0, 0.02, 0]
+      size = [0.46, 0.16, 0.34]
+      segments = 14
+      material = {"albedo": "#5a3b26", "roughness": 0.85}
+    [MeshInstance3D] Skirt
+      mesh = "cylinder"
+      position = [0, -0.12, 0]
+      size = [0.5, 0.22, 0.38]
+      segments = 14
+      material = {"albedo": "#2f8f8a", "roughness": 0.85}
+    [Node3D] Torso
+      position = [0, 0.08, 0]
+      [MeshInstance3D] Chest
+        mesh = "capsule"
+        position = [0, 0.24, 0]
+        size = [0.46, 0.6, 0.36]
+        segments = 14
+        material = {"albedo": "#2f8f8a", "roughness": 0.85}
+      [MeshInstance3D] Scarf
+        mesh = "torus"
+        position = [0, 0.5, 0]
+        size = [0.42, 0.2, 0.42]
+        segments = 14
+        material = {"albedo": "#ef8a3c", "roughness": 0.85}
+      [MeshInstance3D] ScarfTail
+        position = [0.1, 0.38, 0.2]
+        rotation_degrees = [14, 0, 8]
+        size = [0.1, 0.34, 0.05]
+        material = {"albedo": "#ef8a3c", "roughness": 0.85}
+      [MeshInstance3D] Pack
+        position = [0, 0.22, 0.24]
+        size = [0.34, 0.4, 0.2]
+        material = {"albedo": "#8a5a35", "roughness": 0.85}
+      [MeshInstance3D] Roll
+        mesh = "cylinder"
+        position = [0, 0.46, 0.26]
+        rotation_degrees = [0, 0, 90]
+        size = [0.13, 0.44, 0.13]
+        segments = 14
+        material = {"albedo": "#c9b48a", "roughness": 0.85}
+      [Node3D] Head
+        position = [0, 0.68, 0]
+        [MeshInstance3D] Face
+          mesh = "sphere"
+          position = [0, 0.05, 0]
+          size = [0.34, 0.37, 0.34]
+          segments = 14
+          material = {"albedo": "#e0a57e", "roughness": 0.85}
+        [MeshInstance3D] Hair
+          mesh = "sphere"
+          position = [0, 0.12, 0.03]
+          size = [0.37, 0.3, 0.36]
+          segments = 14
+          material = {"albedo": "#5b3526", "roughness": 0.85}
+        [MeshInstance3D] EyeL
+          mesh = "sphere"
+          position = [-0.075, 0.05, -0.165]
+          size = [0.045, 0.06, 0.03]
+          segments = 14
+          material = {"albedo": "#2b211c", "roughness": 0.85}
+        [MeshInstance3D] EyeR
+          mesh = "sphere"
+          position = [0.075, 0.05, -0.165]
+          size = [0.045, 0.06, 0.03]
+          segments = 14
+          material = {"albedo": "#2b211c", "roughness": 0.85}
+      [Node3D] ArmL
+        position = [-0.27, 0.42, 0]
+        [MeshInstance3D] Sleeve
+          mesh = "capsule"
+          position = [-0.02, -0.12, 0]
+          size = [0.15, 0.34, 0.15]
+          segments = 14
+          material = {"albedo": "#2f8f8a", "roughness": 0.85}
+        [Node3D] Fore
+          position = [-0.03, -0.27, 0]
+          [MeshInstance3D] Arm
+            mesh = "capsule"
+            position = [0, -0.1, 0]
+            size = [0.11, 0.3, 0.11]
+            segments = 14
+            material = {"albedo": "#e0a57e", "roughness": 0.85}
+          [MeshInstance3D] Hand
+            mesh = "sphere"
+            position = [0, -0.25, 0]
+            size = [0.13, 0.13, 0.13]
+            segments = 14
+            material = {"albedo": "#5a3b26", "roughness": 0.85}
+      [Node3D] ArmR
+        position = [0.27, 0.42, 0]
+        [MeshInstance3D] Sleeve
+          mesh = "capsule"
+          position = [0.02, -0.12, 0]
+          size = [0.15, 0.34, 0.15]
+          segments = 14
+          material = {"albedo": "#2f8f8a", "roughness": 0.85}
+        [Node3D] Fore
+          position = [0.03, -0.27, 0]
+          [MeshInstance3D] Arm
+            mesh = "capsule"
+            position = [0, -0.1, 0]
+            size = [0.11, 0.3, 0.11]
+            segments = 14
+            material = {"albedo": "#e0a57e", "roughness": 0.85}
+          [MeshInstance3D] Hand
+            mesh = "sphere"
+            position = [0, -0.25, 0]
+            size = [0.13, 0.13, 0.13]
+            segments = 14
+            material = {"albedo": "#5a3b26", "roughness": 0.85}
+    [Node3D] LegL
+      position = [-0.12, -0.06, 0]
+      [MeshInstance3D] Thigh
+        mesh = "capsule"
+        position = [0, -0.16, 0]
+        size = [0.18, 0.42, 0.18]
+        segments = 14
+        material = {"albedo": "#4b4a5c", "roughness": 0.85}
+      [Node3D] Shin
+        position = [0, -0.36, 0]
+        [MeshInstance3D] Calf
+          mesh = "capsule"
+          position = [0, -0.15, 0]
+          size = [0.15, 0.4, 0.15]
+          segments = 14
+          material = {"albedo": "#4b4a5c", "roughness": 0.85}
+        [MeshInstance3D] Boot
+          position = [0, -0.32, -0.05]
+          size = [0.17, 0.16, 0.3]
+          material = {"albedo": "#4a3022", "roughness": 0.85}
+    [Node3D] LegR
+      position = [0.12, -0.06, 0]
+      [MeshInstance3D] Thigh
+        mesh = "capsule"
+        position = [0, -0.16, 0]
+        size = [0.18, 0.42, 0.18]
+        segments = 14
+        material = {"albedo": "#4b4a5c", "roughness": 0.85}
+      [Node3D] Shin
+        position = [0, -0.36, 0]
+        [MeshInstance3D] Calf
+          mesh = "capsule"
+          position = [0, -0.15, 0]
+          size = [0.15, 0.4, 0.15]
+          segments = 14
+          material = {"albedo": "#4b4a5c", "roughness": 0.85}
+        [MeshInstance3D] Boot
+          position = [0, -0.32, -0.05]
+          size = [0.17, 0.16, 0.3]
+          material = {"albedo": "#4a3022", "roughness": 0.85}

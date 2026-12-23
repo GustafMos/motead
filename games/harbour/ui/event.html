@@ -1,0 +1,13 @@
+<link rel="stylesheet" href="ui/theme.css">
+<link rel="stylesheet" href="ui/controls.css">
+<link rel="stylesheet" href="ui/win.css">
+<style>
+  .story { position: absolute; left: 1.4rem; right: 1.2rem; top: 0.9rem; } .story .text { font-size: 1.15rem; line-height: 1.35; } .faces { display: flex; margin-right: 1rem; } .who { background: #fffaf0; border: 0.1rem solid var(--edge); padding: 0.3rem 0.3rem 0.1rem 0.3rem; color: #35261a; border-radius: 0.1rem; font-size: 0.95rem; } .who img { width: 4.6rem; height: 4.6rem; } .who div { text-align: center; }
+  .top { display: flex; align-items: flex-start; }
+  .choices { position: absolute; left: 1.2rem; right: 1.2rem; bottom: 1rem; display: flex; flex-direction: column; gap: 0.5rem; } .choice { text-align: left; padding: 0.45rem 0.9rem; display: flex; flex-direction: column; } .choice b { font-size: 1.05rem; } .choice span { color: var(--soft); font-size: 0.95rem; } .choice:hover, .choice:focus { transform: translate(0.5rem, 0); }
+  .choice:nth-child(1) { margin-right: 1.6rem; } .choice:nth-child(2) { margin: 0 0.8rem; } .choice:nth-child(3) { margin-left: 1.6rem; }
+</style>
+<component src="ui/win.part">
+  <div class="story"><div class="top"><div class="faces" data-if="len(faces) > 0"><button class="who" id="who-{{f.id}}" data-for="f in faces" style="transform:rotate({{f.a}}deg)"><img src="art/faces/{{f.face}}.png"><div>{{f.name}}</div></button></div><p class="text">{{text}}</p></div></div>
+  <div class="choices"><button class="choice" id="choose-{{c.i}}" disabled="{{c.off}}" data-for="c in choices"><b>{{c.say}}</b><span>{{c.does}}</span></button></div>
+</component>

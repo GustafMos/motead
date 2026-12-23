@@ -1,0 +1,43 @@
+[package]
+name = "mote-script"
+description = "C# scripting bridge and hosts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mote-core = { path = "../mote-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+netcorehost = { version = "0.23", optional = true, default-features = false, features = ["net10_0"] }
+libloading = { version = "0.8", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# For tests/physics.rs: scripts together with a real module.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+mote-physics = { path = "../mote-physics" }
+
+[features]
+default = ["native"]
+# Hosts for desktop: CoreCLR with hot reload, and NativeAOT libraries.
+native = ["dep:netcorehost", "dep:libloading"]
+# Scripts linked into the executable, for consoles: provides `StaticBridge`, which needs the
+# symbols of a NativeAOT static library.
+static = []
+
+# The engine's half of the browser test, built for wasm32 by tests/web.rs.
+[[example]]
+name = "web_test"
+path = "tests/web/engine.rs"
+crate-type = ["cdylib"]
+
+# A game with the scripts linked in, built by tests/native.rs.
+[[example]]
+name = "static_test"
+path = "tests/static/game.rs"
+required-features = ["static"]

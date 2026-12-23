@@ -1,0 +1,12 @@
+[Area2D] Coin
+  script = "Coin"
+  on body_entered -> .OnBodyEntered
+  [CollisionShape2D] Shape
+    shape = "circle"
+    radius = 10
+  [DrawShape2D] Disc
+    shape = "circle"
+    size = [16, 16]
+    color = "#ffd23f"
+    outline_color = "#a86b00"
+    outline_width = 2

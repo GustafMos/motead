@@ -1,0 +1,35 @@
+[Node2D] Main
+  script = "Main"
+  [StaticBody2D] Ground
+    position = [640, 680]
+    [CollisionShape2D] Shape
+      size = [1280, 80]
+    [DrawShape2D] Look
+      size = [1280, 80]
+      color = "#3c4a78"
+  [StaticBody2D] Ledge1
+    position = [480, 540]
+    [CollisionShape2D] Shape
+      size = [220, 24]
+    [DrawShape2D] Look
+      size = [220, 24]
+      color = "#4d5f99"
+  [StaticBody2D] Ledge2
+    position = [820, 430]
+    [CollisionShape2D] Shape
+      size = [220, 24]
+    [DrawShape2D] Look
+      size = [220, 24]
+      color = "#4d5f99"
+  [Node2D] Coins
+    [coin.scene] Coin1
+      position = [480, 490]
+    [coin.scene] Coin2
+      position = [820, 380]
+    [coin.scene] Coin3
+      position = [1120, 600]
+  [player.scene] Player
+    position = [160, 600]
+  [UILayer] Hud
+    document = "ui/hud.html"
+    data = {"score": 0, "total": 3, "won": false}

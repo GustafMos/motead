@@ -1,0 +1,270 @@
+// Shared by everything drawn into the 3D scene. Light values are linear.
+
+struct Sun {
+    dir: vec4<f32>,    // towards the light; w: casts shadows
+    color: vec4<f32>,
+}
+struct Globals {
+    view_proj: mat4x4<f32>,
+    view: mat4x4<f32>,
+    inv_view_proj: mat4x4<f32>,
+    camera: vec4<f32>,       // position, time
+    forward: vec4<f32>,      // looking direction, 1 for orthogonal
+    viewport: vec4<f32>,     // size and inverse
+    ambient: vec4<f32>,      // color with energy; w: 1 flat, 0 from the sky
+    env: vec4<f32>,          // sky energy, last mip level, ssao, sky kind (0 color, 1 gradient, 2 physical)
+    fog: vec4<f32>,          // color, density
+    fog_height: vec4<f32>,   // height, thickness, shadow distance, texel of the shadow atlas
+    sky_top: vec4<f32>,
+    sky_horizon: vec4<f32>,
+    ground: vec4<f32>,
+    counts: vec4<u32>,       // suns, then light grid x, y, z
+    grid: vec4<f32>,         // depth slice = log2(depth) * x + y; z 1: alpha says how many samples of a pixel are covered
+    origin: vec4<f32>,       // all other positions count from here
+    suns: array<Sun, 4>,
+    cascades: array<mat4x4<f32>, 3>,
+    cascade_info: array<vec4<f32>, 3>,  // end distance, size of a texel in metres
+}
+@group(0) @binding(0) var<uniform> g: Globals;
+@group(0) @binding(1) var joint_tex: texture_2d<f32>;
+@group(0) @binding(2) var solid_tex: texture_2d<f32>;   // see fs_prepass; empty in other passes than the last
+
+@group(2) @binding(0) var light_tex: texture_2d<f32>;
+@group(2) @binding(1) var grid_tex: texture_2d<f32>;
+@group(2) @binding(2) var shadow_tex: texture_depth_2d;
+@group(2) @binding(3) var shadow_smp: sampler_comparison;
+@group(2) @binding(4) var env_tex: texture_2d<f32>;
+@group(2) @binding(5) var irradiance_tex: texture_2d<f32>;
+@group(2) @binding(6) var env_smp: sampler;
+@group(2) @binding(7) var ssao_tex: texture_2d<f32>;
+
+const PI: f32 = 3.14159265;
+
+fn texel(i: u32) -> vec2<i32> {
+    return vec2<i32>(i32(i % 1024u), i32(i / 1024u));
+}
+
+/// Place in the sky textures, with more rows near the horizon.
+fn sky_uv(d: vec3<f32>) -> vec2<f32> {
+    let e = asin(clamp(d.y, -1.0, 1.0)) / (PI * 0.5);
+    return vec2<f32>(atan2(d.x, -d.z) / (2.0 * PI) + 0.5, 0.5 - 0.5 * sign(e) * sqrt(abs(e)));
+}
+fn sky_gradient(d: vec3<f32>, top: vec3<f32>, horizon: vec3<f32>, ground: vec3<f32>) -> vec3<f32> {
+    if d.y >= 0.0 {
+        return mix(horizon, top, pow(d.y, 0.55));
+    }
+    return mix(horizon, ground, 1.0 - exp(d.y * 9.0));
+}
+
+/// 3 x 3 or 5 x 5 texel filter out of few hardware samples (Castaño, "Shadow Mapping Summary").
+fn shadow_tap(uv: vec2<f32>, z: f32) -> f32 {
+    return textureSampleCompareLevel(shadow_tex, shadow_smp, uv, z);
+}
+fn shadow_soft(uv: vec2<f32>, z: f32) -> f32 {
+    let inv = g.fog_height.w;
+    let p = uv / inv;
+    let base = floor(p + 0.5);
+    let s = p.x + 0.5 - base.x;
+    let t = p.y + 0.5 - base.y;
+    let b = (base - 0.5) * inv;
+    let uw = vec3<f32>(4.0 - 3.0 * s, 7.0, 1.0 + 3.0 * s);
+    let vw = vec3<f32>(4.0 - 3.0 * t, 7.0, 1.0 + 3.0 * t);
+    let u = vec3<f32>((3.0 - 2.0 * s) / uw.x - 2.0, (3.0 + s) / 7.0, s / uw.z + 2.0) * inv;
+    let v = vec3<f32>((3.0 - 2.0 * t) / vw.x - 2.0, (3.0 + t) / 7.0, t / vw.z + 2.0) * inv;
+    var sum = 0.0;
+    sum += uw.x * vw.x * shadow_tap(b + vec2<f32>(u.x, v.x), z);
+    sum += uw.y * vw.x * shadow_tap(b + vec2<f32>(u.y, v.x), z);
+    sum += uw.z * vw.x * shadow_tap(b + vec2<f32>(u.z, v.x), z);
+    sum += uw.x * vw.y * shadow_tap(b + vec2<f32>(u.x, v.y), z);
+    sum += uw.y * vw.y * shadow_tap(b + vec2<f32>(u.y, v.y), z);
+    sum += uw.z * vw.y * shadow_tap(b + vec2<f32>(u.z, v.y), z);
+    sum += uw.x * vw.z * shadow_tap(b + vec2<f32>(u.x, v.z), z);
+    sum += uw.y * vw.z * shadow_tap(b + vec2<f32>(u.y, v.z), z);
+    sum += uw.z * vw.z * shadow_tap(b + vec2<f32>(u.z, v.z), z);
+    return sum / 144.0;
+}
+
+/// Light that reaches a point from the first sun.
+fn sun_shadow(p: vec3<f32>, n: vec3<f32>, depth: f32) -> f32 {
+    let end = g.fog_height.z;
+    if depth >= end { return 1.0; }
+    let slope = 1.0 - max(dot(n, g.suns[0].dir.xyz), 0.0);
+    var i = 0;
+    if depth > g.cascade_info[0].x { i = 1; }
+    if depth > g.cascade_info[1].x { i = 2; }
+    let info = g.cascade_info[i];
+    let q = g.cascades[i] * vec4<f32>(p + n * info.y * (0.8 + 2.2 * slope), 1.0);
+    var lit = shadow_soft(q.xy, q.z);
+    // Blend into the next cascade, and out at the end.
+    let start = info.x * 0.88;
+    if depth > start {
+        let k = (depth - start) / (info.x - start);
+        var next = 1.0;
+        if i < 2 {
+            let q2 = g.cascades[i + 1] * vec4<f32>(p + n * g.cascade_info[i + 1].y * (0.8 + 2.2 * slope), 1.0);
+            next = shadow_soft(q2.xy, q2.z);
+        }
+        lit = mix(lit, next, k);
+    }
+    return lit;
+}
+
+/// One face of a spot or omni light. Texels: 4 of world to clip matrix, then its place in the atlas.
+fn local_shadow(first: u32, p: vec3<f32>) -> f32 {
+    let m = mat4x4<f32>(textureLoad(light_tex, texel(first), 0), textureLoad(light_tex, texel(first + 1u), 0), textureLoad(light_tex, texel(first + 2u), 0), textureLoad(light_tex, texel(first + 3u), 0));
+    let place = textureLoad(light_tex, texel(first + 4u), 0);
+    let c = m * vec4<f32>(p, 1.0);
+    if c.w <= 0.0 { return 1.0; }
+    let ndc = c.xyz / c.w;
+    let edge = g.fog_height.w * 3.0;
+    let uv = clamp(place.xy + (ndc.xy * vec2<f32>(0.5, -0.5) + 0.5) * place.zw, place.xy + edge, place.xy + place.zw - edge);
+    return shadow_soft(uv, ndc.z);
+}
+
+fn cube_face(d: vec3<f32>) -> u32 {
+    let a = abs(d);
+    if a.x >= a.y && a.x >= a.z { return select(1u, 0u, d.x > 0.0); }
+    if a.y >= a.z { return select(3u, 2u, d.y > 0.0); }
+    return select(5u, 4u, d.z > 0.0);
+}
+
+struct Shading {
+    n: vec3<f32>,
+    v: vec3<f32>,
+    diffuse: vec3<f32>,
+    f0: vec3<f32>,
+    a2: f32,        // roughness to the fourth
+    k: f32,
+}
+
+/// Diffuse and specular of one light, for light of strength 1 from `l`. A white matte surface
+/// facing the light returns 1.
+fn brdf(s: Shading, l: vec3<f32>) -> vec3<f32> {
+    let nl = dot(s.n, l);
+    if nl <= 0.0 { return vec3<f32>(0.0); }
+    let h = normalize(l + s.v);
+    let nv = max(dot(s.n, s.v), 1e-3);
+    let nh = clamp(dot(s.n, h), 0.0, 1.0);
+    let lh = clamp(dot(l, h), 0.0, 1.0);
+    let d = nh * nh * (s.a2 - 1.0) + 1.0;
+    // GGX with the height correlated Smith term; pi cancels against the light's unit.
+    let spec = s.a2 / (d * d) * 0.5 / (nl * sqrt(nv * nv * (1.0 - s.a2) + s.a2) + nv * sqrt(nl * nl * (1.0 - s.a2) + s.a2));
+    let f = s.f0 + (1.0 - s.f0) * pow(1.0 - lh, 5.0);
+    return (s.diffuse * (1.0 - f) + f * min(spec, 200.0)) * nl;
+}
+
+/// All direct light at a point.
+fn direct_light(s: Shading, p: vec3<f32>, geometric_n: vec3<f32>, frag: vec2<f32>, depth: f32) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    for (var i = 0u; i < g.counts.x; i++) {
+        let sun = g.suns[i];
+        var c = brdf(s, sun.dir.xyz);
+        if sun.dir.w > 0.0 && any(c > vec3<f32>(0.0)) {
+            c *= sun_shadow(p, geometric_n, depth);
+        }
+        sum += c * sun.color.rgb;
+    }
+    let slice = u32(clamp(log2(max(depth, 1e-4)) * g.grid.x + g.grid.y, 0.0, f32(g.counts.w) - 1.0));
+    let tile = min(vec2<u32>(frag * g.viewport.zw * vec2<f32>(g.counts.yz)), g.counts.yz - 1u);
+    let cell = textureLoad(grid_tex, texel(tile.x + (tile.y + slice * g.counts.z) * g.counts.y), 0);
+    let first = u32(cell.x);
+    for (var i = 0u; i < u32(cell.y); i++) {
+        let packed = textureLoad(grid_tex, texel(first + i / 4u), 0);
+        let at = u32(packed[i % 4u]);
+        let a = textureLoad(light_tex, texel(at), 0);      // position, range
+        let to = a.xyz - p;
+        let dist = length(to);
+        if dist >= a.w { continue; }
+        let l = to / max(dist, 1e-4);
+        let b = textureLoad(light_tex, texel(at + 1u), 0); // color, first shadow face or -1
+        let d = textureLoad(light_tex, texel(at + 2u), 0); // direction, cosine of the outer angle or -2
+        let e = textureLoad(light_tex, texel(at + 3u), 0); // 1 / (inner - outer cosine), texel size at 1 m
+        // Falls like 1 / distance and reaches zero at the range, as Godot's default does.
+        let x = dist / a.w;
+        let w = max(1.0 - x * x * x * x, 0.0);
+        var strength = w * w / max(dist, 0.1);
+        if d.w > -1.5 {
+            let cone = clamp((dot(-l, d.xyz) - d.w) * e.x, 0.0, 1.0);
+            strength *= cone * cone * (3.0 - 2.0 * cone);
+        }
+        if strength <= 0.0 { continue; }
+        var c = brdf(s, l) * b.rgb * strength;
+        if b.w >= 0.0 && any(c > vec3<f32>(0.0)) {
+            var face = u32(b.w);
+            if d.w < -1.5 { face += cube_face(-l) * 5u; }
+            let slope = 1.0 - max(dot(geometric_n, l), 0.0);
+            c *= local_shadow(face, p + (geometric_n * (1.0 + 2.0 * slope) + l) * e.y * dist);
+        }
+        sum += c;
+    }
+    return sum;
+}
+
+/// Light from all around: diffuse from the irradiance map, reflections from the blurred sky.
+fn ambient_light(s: Shading, roughness: f32, occlusion: f32) -> vec3<f32> {
+    let nv = max(dot(s.n, s.v), 1e-3);
+    // Fit of the split sum table (Karis, "Physically Based Shading on Mobile").
+    let r = roughness * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+    let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
+    let single = s.f0 * ab.x + ab.y;
+    // Rough metals lose light to bounces between facets; give it back.
+    let spec = single * (1.0 + s.f0 * (1.0 / max(ab.x + ab.y, 1e-3) - 1.0));
+    var diffuse = g.ambient.rgb;
+    var mirror = g.ambient.rgb;
+    if g.ambient.w < 0.5 {
+        diffuse = textureSampleLevel(irradiance_tex, env_smp, sky_uv(s.n), 0.0).rgb * g.env.x;
+        let d = reflect(-s.v, s.n);
+        mirror = textureSampleLevel(env_tex, env_smp, sky_uv(normalize(mix(d, s.n, roughness * roughness * 0.6))), roughness * g.env.y).rgb * g.env.x;
+        // Below the horizon of the surface nothing can be reflected.
+        mirror *= clamp(1.0 + dot(d, s.n), 0.0, 1.0);
+    }
+    let spec_occlusion = clamp(pow(nv + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
+    return s.diffuse * diffuse * occlusion * (1.0 - spec * 0.5) + mirror * spec * spec_occlusion;
+}
+
+fn fog_amount(p: vec3<f32>) -> f32 {
+    let d = p - g.camera.xyz;
+    let dist = length(d);
+    var thickness = g.fog.w * dist;
+    if g.fog_height.y > 0.0 {
+        // Even below the height, fading over a metre above it; integrated along the ray.
+        let a = fog_column(g.camera.y);
+        let b = fog_column(p.y);
+        var mean = exp(-max(p.y - g.fog_height.x, 0.0));
+        if abs(d.y) > 1e-3 { mean = (b - a) / d.y; }
+        thickness += g.fog_height.y * dist * mean;
+    }
+    return 1.0 - exp(-thickness);
+}
+fn fog_column(y: f32) -> f32 {
+    let h = y - g.fog_height.x;
+    return select(1.0 - exp(-h), h, h < 0.0);
+}
+
+fn view_direction(p: vec3<f32>) -> vec3<f32> {
+    return select(normalize(g.camera.xyz - p), -g.forward.xyz, g.forward.w > 0.5);
+}
+fn view_depth(p: vec3<f32>) -> f32 {
+    return dot(p - g.camera.xyz, g.forward.xyz);
+}
+
+fn hash3(p: vec3<f32>) -> f32 {
+    let q = fract(p * 0.1031);
+    let r = q + dot(q, q.zyx + 31.32);
+    return fract((r.x + r.y) * r.z);
+}
+/// Smooth noise, 0..1.
+fn noise3(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let e = vec2<f32>(0.0, 1.0);
+    let a = mix(mix(hash3(i), hash3(i + e.yxx), u.x), mix(hash3(i + e.xyx), hash3(i + e.yyx), u.x), u.y);
+    let b = mix(mix(hash3(i + e.xxy), hash3(i + e.yxy), u.x), mix(hash3(i + e.xyy), hash3(i + e.yyy), u.x), u.y);
+    return mix(a, b, u.z);
+}
+/// Several layers of noise, 0..1.
+fn fbm3(p: vec3<f32>) -> f32 {
+    return noise3(p) * 0.533 + noise3(p * 2.03 + 17.1) * 0.267 + noise3(p * 4.01 + 5.3) * 0.133 + noise3(p * 8.05 + 9.7) * 0.067;
+}

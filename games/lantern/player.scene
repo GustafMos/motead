@@ -1,0 +1,88 @@
+[CharacterBody2D] Player
+  script = "Player"
+  collision_layer = ["player"]
+  collision_mask = ["world"]
+  z_index = 10
+  [CollisionShape2D] Shape
+    size = [18, 38]
+  [Node2D] Body
+    position = [0, 19]
+    [AnimatedSprite2D] Sprite
+      position = [0, -24]
+      scale = [0.5, 0.5]
+      autoplay = "idle"
+      sprite_frames = {
+        "idle": {"texture": "art/hero.png", "hframes": 8, "vframes": 3, "frames": [0, 1, 2, 3, 4, 5, 6, 7], "fps": 6},
+        "run": {"texture": "art/hero.png", "hframes": 8, "vframes": 3, "frames": [8, 9, 10, 11, 12, 13, 14, 15], "fps": 15},
+        "rise": {"texture": "art/hero.png", "hframes": 8, "vframes": 3, "frames": [16], "fps": 1},
+        "fall": {"texture": "art/hero.png", "hframes": 8, "vframes": 3, "frames": [17], "fps": 1},
+        "wall": {"texture": "art/hero.png", "hframes": 8, "vframes": 3, "frames": [18], "fps": 1},
+        "hurt": {"texture": "art/hero.png", "hframes": 8, "vframes": 3, "frames": [19], "fps": 1},
+        "land": {"texture": "art/hero.png", "hframes": 8, "vframes": 3, "frames": [20], "fps": 1}
+      }
+  [Node2D] Hand
+    position = [11, 0]
+    [Sprite2D] Lantern
+      texture = "art/lantern.png"
+      scale = [0.42, 0.42]
+      offset = [0, 26]
+      unshaded = true
+    [Sprite2D] Halo
+      position = [0, 14]
+      texture = "art/glow.png"
+      modulate = "#ffb45c66"
+      blend_mode = "add"
+      unshaded = true
+    [PointLight2D] Light
+      shadow_enabled = true
+      shadow_filter_smooth = 16
+      groups = ["glow"]
+      falloff = 1.5
+      position = [0, 14]
+      color = "#ffa34e"
+      energy = 1.5
+      radius = 280
+    [Particles2D] Sparks
+      position = [0, 12]
+      amount = 8
+      lifetime = 1.1
+      lifetime_randomness = 0.5
+      initial_velocity = [6, 22]
+      gravity = [0, -34]
+      particle_size = [1.5, 3]
+      colors = ["#ffe2a0", "#ff8a3c", "#ff5a2000"]
+      unshaded = true
+  [Particles2D] Dust
+    position = [0, 18]
+    emitting = false
+    one_shot = true
+    explosiveness = 0.95
+    amount = 9
+    lifetime = 0.45
+    direction = [0, -1]
+    spread = 80
+    initial_velocity = [15, 55]
+    gravity = [0, 40]
+    particle_size = [3, 7]
+    colors = ["#a9b8d0aa", "#a9b8d000"]
+  [Particles2D] Slide
+    position = [9, 0]
+    emitting = false
+    amount = 10
+    lifetime = 0.4
+    initial_velocity = [5, 25]
+    gravity = [0, -20]
+    particle_size = [2, 5]
+    colors = ["#a9b8d099", "#a9b8d000"]
+  [Particles2D] Burst
+    emitting = false
+    one_shot = true
+    explosiveness = 1
+    amount = 30
+    lifetime = 0.9
+    spread = 180
+    initial_velocity = [40, 190]
+    gravity = [0, 160]
+    particle_size = [2, 6]
+    colors = ["#ffe2a0", "#ff8a3c", "#40305000"]
+    unshaded = true
