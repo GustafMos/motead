@@ -246,7 +246,7 @@ impl Painter<'_> {
         let frayed = warp * 0.09 + (hair - 0.5) * 0.06;
         if c.marks == Marks::Pinto { white = step(0.51, 0.53, clouds(s.p * 2.3 + 11.0, seed + 80) + (hair - 0.5) * 0.02 + if face { -0.3 } else { 0.0 } + if leg && h < 0.45 { 0.4 } else { 0.0 }) }
         if c.marks == Marks::Fields {
-            white = step(0.545, 0.57, clouds(s.p * vec3(2.4, 2.0, 2.4) + 11.0, seed + 80) + (hair - 0.5) * 0.02 + 0.25 * step(0.35, 0.75, below));
+            white = step(0.545, 0.57, clouds(s.p * vec3(2.4, 2.0, 2.4) + 11.0, seed + 80) + (hair - 0.5) * 0.02 + 0.25 * step(0.35, 0.75, below) * step(-0.52, -0.44, s.p.z));
             if leg { white = white.max(step(0.50, 0.42, h + frayed)) }
             // A white face with color around eyes and ears.
             if face { white = step(0.056, 0.036, s.head.x - 0.6 * step(0.10, 0.23, s.head.z + 1.6 * warp * 0.09 - 0.5 * s.head.y) + frayed * 0.6).max(step(-0.055, -0.075, s.head.y + frayed * 0.3)) * step(0.0, 0.03, s.head.z) }

@@ -101,6 +101,8 @@ pub fn leaves(s: &Shape, skin: &Skin, seed: u32, count: usize, fur: f32, horse: 
             let root = q - n * (0.003 + 0.004 * loose);
             let mirror = q.x < 0.0;
             let w = pulls(s, vec3(q.x.abs(), q.y, q.z));
+            // Where a leg folds, stiff leaves would stand out of a short coat like rags.
+            if (s.sleek || fur < 0.2) && matches!(part, Part::Fore | Part::Hind) && w.1[0] < 0.93 { continue }
             // The color comes from where the middle of the leaf lies, on the skin.
             let at = q + way * len * 0.45;
             let at = at - s.body.normal(at) * s.body.d(at);

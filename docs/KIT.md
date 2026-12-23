@@ -166,7 +166,9 @@ loose strands on top. The measure for fur, volume and face is the breed `longhai
 every new breed from the side, from the front and next to a person.
 
 Joints bend as in real animals: the hock opens and closes together with the stifle, a front knee stays straight while its
-foot carries weight, and a hind knee never swings above the hip. After changing a measurement or a gait look at every
+foot carries weight, and a hind knee never swings above the hip. In the made shape
+the tails of cows, pigs, sheep, goats and deer stand off, so that they do not grow together with the rump; every move lets
+them hang. After changing a measurement or a gait look at every
 move from the side as a row of pictures; tests only see feet and bounds.
 
 Not there yet: fur does not move by itself; no saddles or harness; no jumping, turning or getting up; the

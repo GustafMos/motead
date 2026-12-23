@@ -304,10 +304,14 @@ pub struct Shape {
     pub nose: f32,
     /// How far the bones of trunk and legs share the skin between them.
     pub flesh: f32,
+    /// How far from the stifle and the hock their skin begins to bend.
+    pub fold: f32,
     /// A short coat: the forms under it are painted with light and shade.
     pub sleek: bool,
     /// How long the hair under the chin is.
     pub beard: f32,
+    /// How far the tail of the made shape stands off from where it hangs, radians.
+    pub hang: f32,
 }
 
 fn turn(v: Vec3, a: f32) -> Vec3 { vec3(v.x, v.y * cos(a) - v.z * -sin(a), v.z * cos(a) - v.y * sin(a)) }
@@ -464,7 +468,9 @@ pub fn shape(species: Species, b: &Build) -> Shape {
         }
     }
 
-    // Tail: hangs, and turns up by `curl` over its length.
+    // Tail: hangs, and turns up by `curl` over its length. One that hangs close to the thighs is made standing off, or it
+    // would grow together with the rump and pull its skin along; every move then lets it hang.
+    let hang = match species { Species::Cow => 1.15, Species::Pig | Species::Sheep => 0.9, Species::Goat | Species::Deer => 0.5, _ => 0.0 };
     let (tz, ty, long, thick) = p.tail;
     let long = long * b.tail;
     let mut line = vec![vec3(0.0, y(ty) - 0.01, tz + 0.06), vec3(0.0, y(ty), tz)];
@@ -474,7 +480,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
     let dock = if horse { 0.30 } else { 1.0 };
     for i in 0..parts {
         let t = i as f32 / (parts - 1) as f32;
-        let a = start + if horse { 0.55 * step(0.0, 0.5, t) } else { 0.30 * (1.0 - t) } - b.curl * t;
+        let a = start + if horse { 0.55 * step(0.0, 0.5, t) } else { 0.30 * (1.0 - t) } - hang - b.curl * t;
         let last = line[line.len() - 1];
         line.push(last + vec3(0.0, -sin(a), -cos(a)) * (long * dock / parts as f32));
     }
@@ -532,7 +538,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
     let mut points: Vec<Vec3> = places.to_vec();
     points.push(if horse { vec3(0.0, y(0.25), line[m].z) } else { line[m] });
     chains.push(Chain { part: Part::Tail, bones: tail_bones, points });
-    Shape { body, bones, chains, eye, head, crest, tail: line, open: shut, back: withers, nose: p.skull[0][p.skull[0].len() - 1][0], flesh: if species == Species::Cat { 0.045 } else { 0.022 }, sleek: horse || matches!(species, Species::Cow | Species::Deer | Species::Goat), beard: b.beard }
+    Shape { body, bones, chains, eye, head, crest, tail: line, open: shut, back: withers, nose: p.skull[0][p.skull[0].len() - 1][0], flesh: match species { Species::Cat => 0.045, Species::Horse | Species::Dog => 0.022, _ => 0.040 }, fold: if matches!(species, Species::Horse | Species::Dog | Species::Cat) { 0.05 } else { 0.10 }, sleek: horse || matches!(species, Species::Cow | Species::Deer | Species::Goat), beard: b.beard, hang }
 }
 
 impl Shape {

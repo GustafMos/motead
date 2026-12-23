@@ -59,7 +59,7 @@ fn stand(s: &Shape, p: &Pose) -> (Vec<Quat>, Vec3) {
     for (i, side) in ["Left", "Right"].iter().enumerate() {
         own[id(&format!("{side}Ear"))] = Some(turn(&[v[EARS + i], 0.0, 0.0]));
     }
-    for i in 0..4 { own[id(&format!("Tail{}", i + 1))] = Some(turn(&[v[TAIL + i * 2], v[TAIL + i * 2 + 1], 0.0])) }
+    for i in 0..4 { own[id(&format!("Tail{}", i + 1))] = Some(turn(&[v[TAIL + i * 2] + s.hang * [0.65, 0.35, 0.2, 0.05][i], v[TAIL + i * 2 + 1], 0.0])) }
     let pelvis = id("Pelvis");
     // Everything but the legs.
     for i in 0..n {
