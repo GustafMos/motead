@@ -68,9 +68,9 @@ pub fn parse_sig(sig: &str) -> Result<Sig, String> {
 
 /// Check and convert arguments, filling in defaults.
 pub fn bind(name: &str, sig: &'static str, args: &[Value]) -> Result<Vec<Value>, String> {
-    thread_local!(static CACHE: RefCell<HashMap<usize, Rc<Sig>>> = Default::default());
+    thread_local!(static CACHE: RefCell<HashMap<(usize, usize), Rc<Sig>>> = Default::default());
     let parsed = CACHE.with(|c| {
-        c.borrow_mut().entry(sig.as_ptr() as usize ^ sig.len()).or_insert_with(|| Rc::new(parse_sig(sig).unwrap_or_else(|e| panic!("{name}{sig}: {e}")))).clone()
+        c.borrow_mut().entry((sig.as_ptr() as usize, sig.len())).or_insert_with(|| Rc::new(parse_sig(sig).unwrap_or_else(|e| panic!("{name}{sig}: {e}")))).clone()
     });
     if args.len() > parsed.params.len() {
         return Err(format!("{name}{sig} takes at most {} arguments, got {}", parsed.params.len(), args.len()));
@@ -103,6 +103,19 @@ mod tests {
         for g in crate::methods::GLOBALS {
             parse_sig(g.sig).unwrap_or_else(|e| panic!("{}: {e}", g.name));
         }
+    }
+
+    /// Two signatures lying so that address and length, mixed into one number, give the same.
+    #[test]
+    fn neighbours_in_memory_are_told_apart() {
+        #[repr(align(64))]
+        struct Aligned([u8; 12]);
+        static TEXT: Aligned = Aligned(*b"(a: Int)  ()");
+        let text = std::str::from_utf8(&TEXT.0).unwrap();
+        let (one, none) = (&text[..8], &text[10..]);
+        assert_eq!(one.as_ptr() as usize ^ one.len(), none.as_ptr() as usize ^ none.len());
+        assert_eq!(bind("none", none, &[]).unwrap().len(), 0);
+        assert_eq!(bind("one", one, &[Value::Int(1)]).unwrap().len(), 1);
     }
 
     #[test]
