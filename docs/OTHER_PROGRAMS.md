@@ -60,7 +60,7 @@ model = true                      # everything in its 3D Scene: art/street.glb
 ```
 
 RSMPS writes such files from 0.90.0-beta.55 on, and needs a graphics device for it. Names, a character's own
-pictures and wear came with beta.56. What Mote does with them:
+pictures, wear and `--own-size` came with beta.56. What Mote does with them:
 
 - **Size**: metres, if the scene has a unit (`"unit"` in `make_scene`, "Unit in metres" on a Group 3D). Otherwise
   Mote passes on that it has none; add `args = ["--scale", "0.5"]`.
@@ -70,8 +70,8 @@ pictures and wear came with beta.56. What Mote does with them:
 - **Movement** is one animation named after the graph. A part that is not there yet has no size and is not drawn.
 - **Characters** keep their bones and face shapes. Human ones also play the moves of
   [packs](ANIMATION_PACKS.md), even if RSMPS saved them in the middle of a step.
-  A character from a file comes back in the scene's units with its middle at the origin, so it is smaller and sinks
-  into the ground: set `scale` and `position` of its `Model3D`. Its own pictures come back as they were.
+  A single character from a file keeps its size and stands on the ground with `args = ["--own-size"]`; without it,
+  it comes back in the scene's units with its middle at the origin. Its own pictures come back as they were.
 - **Wear**: rust, dirt, moss and snow of still parts are in their pictures. Posed characters and rigged models come without.
 - **Materials**: color, metal, roughness, relief, glow and glass. Lacquer (clearcoat), velvet (sheen), soap film,
   brushed metal and the strength of reflections (specular) are left out: Mote draws these materials without them.
@@ -91,8 +91,8 @@ hat and sword included, has a single skin in metres. The second also writes a gr
 Character plays the first move, and brings the result back as a sprite sheet. In the RSMPS app, open the
 graph and drop the `.glb` on the node of the same name; then a camera, a video or a face can move the
 character instead. On its own command line name the file, `rsmps model save hero.rsmps.json --input
-hero.glb=hero.glb --out out.glb`: without it RSMPS shows a figure of its own. Mote names it by itself. Old
-command lines of RSMPS, up to version 1c5d23c, take no 3D files, and Mote says so.
+hero.glb=hero.glb --own-size --out out.glb`: without `--input` RSMPS saves a figure of its own. Mote names
+the file by itself. Old command lines of RSMPS, up to version 1c5d23c, take no 3D files, and Mote says so.
 
 ## Their tools
 
