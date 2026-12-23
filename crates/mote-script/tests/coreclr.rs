@@ -165,5 +165,7 @@ fn room_for_signals(host: Rc<CSharpHost>) {
     };
     exceptions(host);
     let used = stack.ss_size - unsafe { std::slice::from_raw_parts(stack.ss_sp as *const u8, stack.ss_size) }.iter().take_while(|b| **b == 0xa5).count();
-    assert!(used > 1000 && used * 4 < stack.ss_size, "{used} of {}", stack.ss_size);
+    // On a Mac .NET takes faults as Mach exceptions on a thread of its own and leaves this stack alone.
+    let least = if cfg!(target_os = "macos") { 0 } else { 1000 };
+    assert!(used >= least && used * 4 < stack.ss_size, "{used} of {}", stack.ss_size);
 }
