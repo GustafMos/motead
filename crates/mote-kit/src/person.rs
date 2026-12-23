@@ -504,10 +504,11 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         (vest_shape(q).min(s1.at(q)) - (0.0165 + lean) * u).max(high - 0.027 * u).max(-0.06 * u - high).max((q - nape - up_neck * high).length() - (0.078 + 0.022 * step_at(0.0, 0.06 * u, q.z - neck.z)) * u).max(if q.z > neck.z { 0.004 * u + (0.02 * u - high) * 0.35 - q.x.abs() } else { -1.0 })
     };
     let around_neck = (nape - vec3(0.17, 0.12, 0.15) * u, nape + vec3(0.17, 0.10, 0.17) * u);
+    let shirt_piece = pieces.len();
     pieces.push(Piece {
         f: Box::new(shirt_f), lo: tlo, hi: thi, step, color: shirt,
         paint: plain(),
-        hang: Hang::Skin(3),
+        hang: Hang::Skin(if k.vest.is_some() { 6 } else { 3 }),
     });
     if !(k.hat.is_some() && k.hat_style == HatStyle::Headscarf) && !baby {
         pieces.push(Piece { f: Box::new(shirt_collar), lo: around_neck.0, hi: around_neck.1, step: step * 0.55, color: shirt * 1.05, paint: plain(), hang: Hang::Skin(6) });
@@ -1675,7 +1676,9 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         }
         let cloth = !matches!(piece.hang, Hang::Bone(_));
         let first = ps.len() as u32;
-        let under: Vec<bool> = points.iter().map(|&p| well_under(p, 0.003 * u, g)).collect();
+        let under: Vec<bool> = points.iter().map(|&p| well_under(p, 0.003 * u, g)
+            // A shirt ends right under a waistcoat: a bent back would push its hem through.
+            || g == shirt_piece && k.vest.is_some() && p.y < chest.y && below(p, 0.003 * u, g, &bands)).collect();
         for (i, &p) in points.iter().enumerate() {
             let n = normals[i];
             let mut c = piece.color * (piece.paint)(p) * (0.94 + 0.12 * fine.at(p.x + p.z + 7.0, p.y + 7.0));
