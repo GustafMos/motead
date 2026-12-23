@@ -39,8 +39,6 @@ Animation Library** [1](https://quaternius.itch.io/universal-animation-library) 
 this repository, and nothing needs them. Get them from the author: a smaller Standard version is free, the complete
 ones are paid. Then put the zip into `~/.mote/packs`; [docs/ANIMATION_PACKS.md](docs/ANIMATION_PACKS.md) tells the rest.
 
-Their licence (CC0) would allow us to pass them on. We send you to Quaternius instead, because the work deserves the support.
-
 ## Test
 
 ```
