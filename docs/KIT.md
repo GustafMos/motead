@@ -145,40 +145,48 @@ closes around the grip. This puts one into a person's right hand:
 {"kind": "animal", "breed": "shepherd", "seed": 7, "age": "young"}
 ```
 
-A horse, dog or cat: one skin with a skeleton on four legs, its own picture and its own moves. Looks along +z, stands on
+A horse, dog, cat, farm animal or deer: one skin with a skeleton on four legs, its own picture and its own moves. Looks along +z, stands on
 y = 0. Needs `species` or `breed`; `seed` makes every animal its own in shape, face and markings. A few seconds each at
 full size, most of it the picture, so build them once and not while the game runs. Far away use `"triangles": 1000, "texture": 256`.
 
 | Setting | Values |
 |---|---|
-| `species` | `horse`, `dog`, `cat` |
-| `breed` | `warmblood`, `haflinger`, `noriker`, `lipizzaner`, `hucul`; `shepherd`, `hound`, `vizsla`, `dachshund`, `spitz`, `sennenhund`, `mongrel`; `house-cat`, `longhair`, `slim` |
+| `species` | `horse`, `dog`, `cat`, `cow`, `pig`, `sheep`, `goat`, `deer` |
+| `breed` | `warmblood`, `haflinger`, `noriker`, `lipizzaner`, `hucul`; `shepherd`, `hound`, `vizsla`, `dachshund`, `spitz`, `sennenhund`, `mongrel`; `house-cat`, `longhair`, `slim`; `wolf`, `fox` (species `dog`); `fleckvieh`, `braunvieh`, `steppe-cattle`; `landrace`, `mangalica`, `boar`; `sheep`, `racka`; `goat`; `stag`, `hind`, `roebuck`, `roe` |
 | `age` | `young`, `adult`, `old` |
 | `height`, `girth` | at the withers, 0.05 to 2.5 m; 0.7 to 1.5 |
-| `coat` | `bay`, `dark-bay`, `chestnut`, `black`, `haflinger`, `dapple`, `grey`, `dun`, `pinto`; `saddle`, `wolf`, `black-tan`, `red`, `russet`, `patched`, `white`, `three`, `brindle`; `tabby`, `tuxedo`, `ginger`, `calico`, `blue`, `pointed` |
+| `coat` | `bay`, `dark-bay`, `chestnut`, `black`, `haflinger`, `dapple`, `grey`, `dun`, `pinto`; `saddle`, `wolf`, `black-tan`, `red`, `russet`, `patched`, `white`, `three`, `brindle`; `tabby`, `tuxedo`, `ginger`, `calico`, `blue`, `pointed`; `fox`; `fleck`, `braun`, `silver`; `pink`, `pied`, `blond`, `red-wool`, `boar`; `wool`, `black-wool`; `chamois`; `red-deer`, `roe` |
 | `white` | 0 to 1: how far white rises on dogs and cats |
 | `dead` | `true` for one of the walking dead: starved, bald in places, blind. Wounds on grown animals only |
 | `dirt` | 0 to 1 |
 | `triangles`, `texture` | 300 to 30,000, normally 8,000; 128 to 2048 pixels, normally 1024 |
 
-Moves in the file: `Idle`, `Walk`, `Trot`, `Run`, `Eat`, `Sit` (not horses), `Lie`, `Attack`, `Die`, and with `dead` also
+Moves in the file: `Idle`, `Walk`, `Trot`, `Run`, `Eat`, `Sit` (dogs and cats), `Lie`, `Attack`, `Die`, and with `dead` also
 `DeadIdle` and `DeadWalk`. All stay on the spot; `extras.speed` of a gait is the speed in metres per second at which its
-feet do not slide. `Attack` and `Die` play once (`looping = false`).
+feet do not slide. `Attack` and `Die` play once (`looping = false`); cows, pigs, sheep, goats and
+deer attack with the head.
 
 Bones have their own names (`Pelvis`, `Spine`, `Chest`, `Neck`, `Neck2`, `Head`, `Jaw`, `LeftEar`, `LeftShoulder`,
 `LeftUpperArm`, `LeftForearm`, `LeftFrontCannon`, `LeftFrontToes`, `LeftThigh`, `LeftShin`, `LeftHindCannon`,
 `LeftHindToes`, `Tail1` to `Tail4`, and the same on the right), so packs made for people do not fit them.
 
-How it is made, in `src/animal/`: `shape.rs` holds the measurements of each species, `breeds.rs` what differs between
+How it is made, in `src/animal/`: `shape.rs` and `plans.rs` hold the measurements of each species, `breeds.rs` what differs between
 breeds, ages and individuals, `form.rs` lets the forms flow together, `skin.rs` lays few triangles over them, `sheet.rs`
-cuts the skin into a flat picture, `coat.rs` paints it, `hair.rs` makes manes and tails, `moves.rs` computes the gaits.
+cuts the skin into a flat picture, `coat.rs` paints it, `hair.rs` makes manes and tails, `horns.rs` horns, antlers and tusks, `moves.rs` computes the gaits.
 Shapes, coats and moves are our own; no scans, recordings or outside models are used.
 
 Animals and people belong to one picture: matt, muted colors in calm fields. Fur of dogs and cats is painted in locks
 and stands out of the skin in small leaves (`fur.rs`), about a quarter to half of the triangles; below 1,500 triangles there
-are none. Whiskers from 4,000 triangles on. Horses have a short, painted coat; their manes and tails are solid locks with
+are none. Whiskers from 4,000 triangles on. Horses have a short, painted coat with soft light and shade over the muscles, and so, more
+faintly, do cows, goats and deer; manes and tails are solid locks with
 loose strands on top. The measure for fur, volume and face is the breed `longhair`. Healthy animals have flesh on their bones: look at
 every new breed from the side, from the front and next to a person.
+
+Joints bend as in real animals: the hock opens and closes together with the stifle, a front knee stays straight while its
+foot carries weight, and a hind knee never swings above the hip. In the made shape
+the tails of cows, pigs, sheep, goats and deer stand off, so that they do not grow together with the rump; every move lets
+them hang. After changing a measurement or a gait look at every
+move from the side as a row of pictures; tests only see feet and bounds.
 
 Not there yet: fur does not move by itself; no saddles or harness; no jumping, turning or getting up; the
 simplest versions have not been tried in a crowd.

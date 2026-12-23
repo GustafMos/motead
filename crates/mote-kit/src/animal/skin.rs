@@ -106,7 +106,7 @@ pub fn pulls(s: &Shape, q: Vec3) -> Pull {
         let long = (c.points[i + 1] - c.points[i]).length();
         let blend = |near: usize| {
             let other = (c.points[near + 1] - c.points[near]).length();
-            let r = match part { Part::Fore | Part::Hind => 0.05, Part::Trunk => 0.16, Part::Neck => 0.10, _ => 0.06 };
+            let r = match part { Part::Hind => s.fold, Part::Fore => 0.05, Part::Trunk => 0.16, Part::Neck => 0.10, _ => 0.06 };
             (long.min(other) * 0.5).min(r)
         };
         let (mut before, mut after) = (0.0, 0.0);

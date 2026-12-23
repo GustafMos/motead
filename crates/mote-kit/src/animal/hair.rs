@@ -82,12 +82,12 @@ pub fn hair(s: &Shape, seed: u32, long: f32, thin: bool, most: usize) -> Hair {
         if near > 0.07 { return near - 0.04 }
         let (t, along, down) = at(q);
         // Locks lean backwards as they fall.
-        let (v, i) = lock(along + down * 0.30, if foal { 0.05 } else { 0.085 });
+        let (v, i) = lock(along + down * 0.30, if foal { 0.05 } else { 0.062 });
         let r = |k: u32| hash(i, 7, seed + 510 + k);
         let gone = if thin && r(3) < 0.45 { 0.35 } else { 1.0 };
-        let len = long * (0.80 + 0.40 * r(1)) * gone * (1.0 - 0.30 * v * v) * step(0.10, 0.36, t);
+        let len = long * (0.86 + 0.28 * r(1)) * gone * (1.0 - 0.16 * v * v) * step(0.10, 0.36, t);
         let fall = (down / len.max(0.01)).min(1.5);
-        let thick = (if foal { 0.030 } else { 0.024 }) * (0.50 + 0.50 * (1.0 - v * v).max(0.0).sqrt()) * (1.0 - 0.55 * fall * fall).max(0.1) * step(0.08, 0.30, t) * (0.85 + 0.3 * r(2));
+        let thick = (if foal { 0.030 } else { 0.028 }) * (0.66 + 0.34 * (1.0 - v * v).max(0.0).sqrt()) * (1.0 - 0.55 * fall * fall).max(0.1) * step(0.08, 0.30, t) * (0.85 + 0.3 * r(2));
         let other = -q.x * side - if foal { 0.03 } else { 0.012 };
         (near - thick).max((down - len) * 0.8).max(other).max((0.10 - t) * whole)
     };

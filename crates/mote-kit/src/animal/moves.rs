@@ -20,7 +20,9 @@ const JAW: usize = 21;
 const EARS: usize = 22;
 const TAIL: usize = 24; // four times lift, yaw
 const LEGS: usize = 32; // four times: x, y, z of the toe, how much it goes with the body, cannon, toe
-const ALL: usize = 56;
+const TIED: usize = 56; // how much the hocks bend together with the knees, instead of as the cannon says
+const STIFF: usize = 57; // how straight the front knees stay on a foot that stands
+const ALL: usize = 58;
 const PER: usize = 6;
 
 /// Left front, right front, left back, right back.
@@ -28,7 +30,9 @@ const PER: usize = 6;
 struct Pose([f32; ALL]);
 
 impl Pose {
-    fn rest() -> Pose { Pose([0.0; ALL]) }
+    fn rest() -> Pose { Pose([0.0; ALL]).set(TIED, &[1.0, 1.0]) }
+    /// The cannons lie as the pose says, for legs that are folded away.
+    fn loose(self) -> Pose { self.set(TIED, &[0.0, 0.0]) }
     fn set(mut self, at: usize, v: &[f32]) -> Pose { self.0[at..at + v.len()].copy_from_slice(v); self }
     fn add(mut self, at: usize, v: &[f32]) -> Pose { v.iter().enumerate().for_each(|(i, v)| self.0[at + i] += v); self }
     fn leg(self, i: usize, v: [f32; PER]) -> Pose { self.set(LEGS + i * PER, &v) }
@@ -55,7 +59,7 @@ fn stand(s: &Shape, p: &Pose) -> (Vec<Quat>, Vec3) {
     for (i, side) in ["Left", "Right"].iter().enumerate() {
         own[id(&format!("{side}Ear"))] = Some(turn(&[v[EARS + i], 0.0, 0.0]));
     }
-    for i in 0..4 { own[id(&format!("Tail{}", i + 1))] = Some(turn(&[v[TAIL + i * 2], v[TAIL + i * 2 + 1], 0.0])) }
+    for i in 0..4 { own[id(&format!("Tail{}", i + 1))] = Some(turn(&[v[TAIL + i * 2] + s.hang * [0.65, 0.35, 0.2, 0.05][i], v[TAIL + i * 2 + 1], 0.0])) }
     let pelvis = id("Pelvis");
     // Everything but the legs.
     for i in 0..n {
@@ -81,8 +85,6 @@ fn stand(s: &Shape, p: &Pose) -> (Vec<Quat>, Vec3) {
         let mut knuckle = goal + foot * (rest(toes) - tip);
         // Never into the ground, also while the body falls.
         knuckle.y = knuckle.y.max(0.02);
-        let shin = carried * spin(Vec3::X, f[4]);
-        let hock = knuckle + shin * (rest(cannon) - rest(toes));
         // The shoulder blade swings with the leg.
         let from = if front {
             let blade = b("Shoulder");
@@ -94,6 +96,40 @@ fn stand(s: &Shape, p: &Pose) -> (Vec<Quat>, Vec3) {
         } else { place[body] + world[body] * (rest(upper) - rest(body)) };
         let (a, c) = (rest(lower) - rest(upper), rest(cannon) - rest(lower));
         let (la, lc) = (a.length(), c.length());
+        let cannon_up = rest(cannon) - rest(toes);
+        let lies = |turned: f32| knuckle + carried * spin(Vec3::X, turned) * cannon_up;
+        let hock = lies(if front {
+            let stiff = v[STIFF] * (1.0 - f[3]) * step(0.03, 0.0, f[1]);
+            if stiff < 0.001 { f[4] } else {
+                // The knee stays as it stands, and only the elbow and the shoulder give in.
+                let below = rest(toes) - rest(lower);
+                let way = knuckle - from;
+                let (l, long) = (below.length(), way.length().max(0.01));
+                let way = way / long;
+                let x = ((la * la - l * l + long * long) / (2.0 * long)).clamp(-la, la);
+                let behind = world[body] * Vec3::NEG_Z;
+                let elbow = from + way * x + (behind - way * behind.dot(way)).normalize_or(Vec3::NEG_Z) * (la * la - x * x).max(0.0).sqrt();
+                let now = carried.inverse() * (knuckle - elbow);
+                f[4] + (libm::atan2f(now.y, now.z) - libm::atan2f(below.y, below.z)) * -stiff - f[4] * stiff
+            }
+        } else if v[TIED] < 0.001 { f[4] } else {
+            // Tendons tie the hock to the knee: both fold and both open by the same angle.
+            let apart = |a: Vec3, b: Vec3| libm::acosf(a.normalize_or(Vec3::Y).dot(b.normalize_or(Vec3::Y)).clamp(-1.0, 1.0));
+            let (knee, ankle) = (apart(-a, c), apart(-c, -cannon_up));
+            let ahead = carried * Vec3::Z;
+            let differs = |turned: f32| {
+                let hock = lies(turned);
+                let way = hock - from;
+                let long = way.length().clamp((la - lc).abs() * 1.05 + 0.01, (la + lc) * 0.998);
+                let way = way.normalize_or(Vec3::NEG_Y);
+                let x = (la * la - lc * lc + long * long) / (2.0 * long);
+                let bent = from + way * x + (ahead - way * ahead.dot(way)).normalize_or(Vec3::Z) * (la * la - x * x).max(0.0).sqrt();
+                (apart(bent - hock, knuckle - hock) - ankle) - (apart(from - bent, hock - bent) - knee)
+            };
+            let (mut low, mut high) = (-1.5f32, 1.2f32);
+            for _ in 0..18 { let m = (low + high) * 0.5; if differs(m) < 0.0 { low = m } else { high = m } }
+            f[4] + (low - f[4]) * v[TIED]
+        });
         let way = hock - from;
         let long = way.length().clamp((la - lc).abs() * 1.05 + 0.01, (la + lc) * 0.998);
         let way = way.normalize_or(Vec3::NEG_Y);
@@ -155,7 +191,7 @@ fn foot(g: &Gait, i: usize, t: f32, horse: bool) -> [f32; PER] {
         let (a, b) = (-reach, reach);
         let z = (2.0 * k * k * k - 3.0 * k * k + 1.0) * a + (k * k * k - 2.0 * k * k + k) * m * 0.6 + (3.0 * k * k - 2.0 * k * k * k) * b + (k * k * k - k * k) * m * 0.6 + bias;
         let up = sin(PI * powf(k, 0.8));
-        let fold = sin(PI * powf(k, 0.7)) * if front { 1.25 } else { 0.75 } * (g.lift / 0.12).min(1.6);
+        let fold = sin(PI * powf(k, 0.7)) * if front { 1.12 } else { 0.75 } * (g.lift / 0.12).min(1.6);
         let trail = 0.75 * step(0.45, 0.0, k) + if horse { 0.9 } else { 0.7 } * up * step(1.0, 0.6, k);
         [0.0, g.lift * up * if front { 1.0 } else { 0.85 }, z, 0.0, -z * 1.05 * step(0.0, 0.25, (k - 0.5).abs()) + fold + 0.10 * step(0.25, 0.0, k), trail]
     }
@@ -209,7 +245,7 @@ fn clips(s: &Shape, of: Species, age: Age, dead: bool) -> Vec<Clip> {
     // Walking: left hind, left front, right hind, right front.
     let walk = Gait { falls: [0.25, 0.75, 0.0, 0.5], down: 0.62, long: 0.86 * legs, lift: if horse { 0.09 } else { 0.075 }, seconds: if horse { 1.10 } else { 0.78 } * quick };
     let (sec, speed) = (walk.seconds, walk.long / walk.seconds);
-    let gait = move |t: f32, g: &Gait| (0..4).fold(Pose::rest(), |p, i| p.leg(i, foot(g, i, t, horse)));
+    let gait = move |t: f32, g: &Gait| (0..4).fold(Pose::rest().set(STIFF, &[0.0]), |p, i| p.leg(i, foot(g, i, t, horse)));
     add("Walk", sec, 24, speed, Box::new(move |t| {
         let p = gait(t, &walk).set(AT, &[0.010 * wave(t, 1.0, 0.10), -0.022 + 0.007 * wave(t, 2.0, 0.1), 0.0])
             .set(HIPS, &[0.0, 0.045 * wave(t, 1.0, 0.20), 0.035 * wave(t, 1.0, 0.0)]).set(SPINE, &[0.0, -0.05 * wave(t, 1.0, 0.20), -0.03 * wave(t, 1.0, 0.0)]).set(CHEST, &[0.0, -0.035 * wave(t, 1.0, 0.25), 0.025 * wave(t, 1.0, 0.75)])
@@ -240,7 +276,7 @@ fn clips(s: &Shape, of: Species, age: Age, dead: bool) -> Vec<Clip> {
     }));
 
     // Eating from the ground.
-    let (bow, low) = if horse { ([-1.05, -0.65, 1.20], -0.03) } else if cat { ([-0.85, -0.55, 0.95], -0.16) } else { ([-1.08, -0.62, 0.80], -0.12) };
+    let (bow, low) = if horse { ([-0.99, -0.64, 1.16], -0.03) } else if cat { ([-0.85, -0.55, 0.95], -0.16) } else { ([-1.08, -0.62, 0.80], -0.12) };
     // How far the neck of each species has to go down until the mouth is at the grass. Where it is too short, the whole
     // front comes down with it.
     let (bow, low, kneel) = if horse && of != Species::Horse {
@@ -272,7 +308,7 @@ fn clips(s: &Shape, of: Species, age: Age, dead: bool) -> Vec<Clip> {
         let chew = 0.5 + 0.5 * wave(t, if horse { 5.0 } else { 9.0 }, 0.0);
         let nod = 0.04 * wave(t, 2.0, 0.0);
         let p = Pose::rest().set(AT, &[0.0, low, -0.01]).set(HIPS, &[kneel, 0.0, 0.0]).set(CHEST, &[if horse { -0.07 } else { -0.16 }, 0.0, 0.0]).set(NECK, &[bow[0] + nod, 0.05 * wave(t, 1.0, 0.0), 0.0]).set(NECK2, &[bow[1], 0.0, 0.0]).set(HEAD, &[bow[2] - nod, 0.05 * wave(t, 1.0, 0.1), 0.0]).set(JAW, &[0.13 * chew])
-            .leg(0, [0.0, 0.0, if horse { 0.10 } else { 0.05 }, 0.0, -0.10, 0.0]).leg(1, [0.0, 0.0, if horse { -0.08 } else { 0.0 }, 0.0, 0.10, 0.0]);
+            .leg(0, [0.0, 0.0, if horse { 0.15 } else { 0.05 }, 0.0, -0.10, 0.0]).leg(1, [0.0, 0.0, if horse { -0.09 } else { 0.0 }, 0.0, 0.10, 0.0]);
         tail(p, 0.0, 0.14, t, 1.0)
     }));
 
@@ -291,7 +327,7 @@ fn clips(s: &Shape, of: Species, age: Age, dead: bool) -> Vec<Clip> {
         Pose::rest().set(AT, &[0.0, root.y - pelvis.y, root.z - pelvis.z]).set(HIPS, &[low, 0.0, 0.0]).set(SPINE, &[loin_bend, 0.0, 0.0]).set(CHEST, &[chest_bend, 0.0, 0.0])
             .set(NECK, &[-rest * 0.1, 0.0, 0.0]).set(NECK2, &[-rest * 0.2, 0.0, 0.0]).set(HEAD, &[-rest * 0.7, 0.0, 0.0])
             .legs(true, [-0.02, 0.0, front.z - shoulder.z - 0.03, 0.0, 0.05, 0.0]).legs(false, [0.07, 0.0, 0.46, 0.0, -1.35, 0.0])
-            .set(TAIL, &[-low - 0.75, 0.15, 0.25, 0.3, 0.3, 0.4, 0.2, 0.4])
+            .set(TAIL, &[-low - 0.75, 0.15, 0.25, 0.3, 0.3, 0.4, 0.2, 0.4]).loose()
     } else {
         let long = s.bones[s.bone("LeftUpperArm") as usize].at - s.bones[s.bone("LeftThigh") as usize].at;
         let seat = 0.22;
@@ -302,7 +338,7 @@ fn clips(s: &Shape, of: Species, age: Age, dead: bool) -> Vec<Clip> {
         let back = long.z * (1.0 - cos(up)) - 0.02;
         Pose::rest().set(AT, &[0.0, seat - hip, back]).set(HIPS, &[up, 0.0, 0.0]).set(SPINE, &[0.02, 0.0, 0.0]).set(CHEST, &[0.05, 0.0, 0.0])
             .set(NECK, &[-up * 0.35, 0.0, 0.0]).set(NECK2, &[-up * 0.2, 0.0, 0.0]).set(HEAD, &[-up * 0.5, 0.0, 0.0])
-            .legs(true, [-0.02, 0.0, back + long.z * (cos(up) - 1.0) - long.y * sin(up) - if cat { 0.06 } else { 0.03 }, 0.0, 0.05, 0.0]).legs(false, [0.085, 0.0, back + if cat { 0.36 } else { 0.40 }, 0.0, -1.25, 0.0])
+            .legs(true, [-0.02, 0.0, back + long.z * (cos(up) - 1.0) - long.y * sin(up) - if cat { 0.06 } else { 0.03 }, 0.0, 0.05, 0.0]).legs(false, [0.085, 0.0, back + if cat { 0.36 } else { 0.40 }, 0.0, -1.25, 0.0]).loose()
     };
     if !horse {
         add("Sit", 4.0, 32, 0.0, Box::new(move |t| {
@@ -322,6 +358,7 @@ fn clips(s: &Shape, of: Species, age: Age, dead: bool) -> Vec<Clip> {
     } else {
         Pose::rest().set(AT, &[0.0, sink, 0.0]).legs(true, [0.0, 0.0, 0.20, 0.0, -1.35, 0.0]).legs(false, [0.075, 0.0, 0.26, 0.0, -1.40, 0.0]).set(NECK, &[0.05, 0.0, 0.0])
     };
+    let lying = lying.loose();
     add("Lie", 5.0, 30, 0.0, Box::new(move |t| {
         let p = lying.add(CHEST, &[0.012 * breathe(t * 2.0 % 1.0), 0.0, 0.0]).add(NECK, &[0.0, 0.12 * wave(t, 1.0, 0.0), 0.0]).add(HEAD, &[0.0, 0.12 * wave(t, 1.0, 0.05), 0.0]);
         tail(p, if horse { 0.2 } else if cat { 0.0 } else { -0.7 }, 0.10, t, 1.0)
@@ -350,7 +387,7 @@ fn clips(s: &Shape, of: Species, age: Age, dead: bool) -> Vec<Clip> {
     // Dying: the knees give in, then the body falls on its left side and stays.
     let wide = s.body.lofts[0].high().x;
     let slack = |x: f32, z: f32| [x, 0.10, z, 1.0, 0.35, 0.5];
-    let fall = Pose::rest().set(AT, &[wide * 0.8, wide * 0.92 - s.bones[0].at.y, 0.0]).set(HIPS, &[0.0, 0.0, -PI * 0.5]).set(NECK, &[-0.15, -0.10, 0.0]).set(NECK2, &[-0.1, -0.12, 0.0]).set(HEAD, &[0.0, -0.10, 0.0]).set(JAW, &[0.2]).leg(0, slack(0.03, 0.10)).leg(1, slack(0.13, 0.02)).leg(2, slack(0.03, -0.05)).leg(3, slack(0.13, 0.05));
+    let fall = Pose::rest().set(AT, &[wide * 0.8, wide * 0.92 - s.bones[0].at.y, 0.0]).set(HIPS, &[0.0, 0.0, -PI * 0.5]).set(NECK, &[-0.15, -0.10, 0.0]).set(NECK2, &[-0.1, -0.12, 0.0]).set(HEAD, &[0.0, -0.10, 0.0]).set(JAW, &[0.2]).leg(0, slack(0.03, 0.10)).leg(1, slack(0.13, 0.02)).leg(2, slack(0.03, -0.05)).leg(3, slack(0.13, 0.05)).loose();
     let knees = Pose::rest().set(AT, &[0.03, -0.30, 0.02]).set(HIPS, &[-0.12, 0.0, -0.25]).set(NECK, &[0.12, 0.0, 0.0]).set(HEAD, &[0.1, 0.0, 0.2]).legs(true, [0.02, 0.03, -0.10, 0.0, 0.9, 0.6]).legs(false, [0.02, 0.0, 0.12, 0.0, -0.4, 0.0]);
     let death = vec![(0.0, Pose::rest()), (0.32, knees), (0.62, fall.add(NECK, &[0.0, 0.25, 0.0])), (0.72, fall.add(AT, &[0.0, 0.015, 0.0])), (0.80, fall), (1.0, fall)];
     add("Die", if horse { 2.2 } else { 1.5 }, 40, 0.0, Box::new(move |t| tail(keyed(&death, t), 0.1, 0.0, t, 1.0)));
@@ -369,7 +406,7 @@ fn clips(s: &Shape, of: Species, age: Age, dead: bool) -> Vec<Clip> {
         let (sec, speed) = (limp.seconds, limp.long / limp.seconds);
         add("DeadWalk", sec, 32, speed, Box::new(move |t| {
             let lame = step(0.72, 0.86, t) * step(1.15, 0.98, t) + step(0.12, 0.0, t);
-            let mut p = (0..4).fold(Pose::rest(), |p, i| p.leg(i, foot(&limp, i, t, horse)));
+            let mut p = (0..4).fold(Pose::rest().set(STIFF, &[0.0]), |p, i| p.leg(i, foot(&limp, i, t, horse)));
             // The right front foot is dragged on its knuckles.
             let i = LEGS + PER;
             p.0[i + 1] = p.0[i + 1].min(0.012);
