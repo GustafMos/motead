@@ -493,7 +493,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let puff = if has_jacket || covered || q.x.abs() > edge { 0.0 } else { 0.012 * bump(q.y, waist + 0.035 * u, 0.04 * u) };
         let cut = if has_jacket { 0.005 } else { 0.007 + roll + puff };
         // Under a waistcoat it lies closer, or few triangles would let it through.
-        let flat = if k.vest.is_some() && !has_jacket { step_at(edge, edge - 0.03 * u, q.x.abs()) } else { 0.0 };
+        let flat = if k.vest.is_some() && !has_jacket { step_at(edge, edge - 0.03 * u, q.x.abs()) * step_at(nape.y - 0.05 * u, nape.y - 0.09 * u, q.y) } else { 0.0 };
         let trunk = (shirt_shape(q) - cut * u * (1.0 - 0.8 * flat) - if has_jacket { 0.0 } else { fold(q) * (1.0 - flat) }).max(s).max({ let high = (q - nape).dot(up_neck); high.min(q.y - nape.y + 0.03 * u).min(0.072 * u - (q - nape - up_neck * high).length()) }).max(if s > -0.5 { -1.0 } else { shirt_low - q.y });
         trunk
     };
