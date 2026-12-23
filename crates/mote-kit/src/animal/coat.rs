@@ -73,6 +73,8 @@ pub struct Spot {
     pub head: Vec3,
     /// 0 deep in a fold .. 1 open.
     pub open: f32,
+    /// Roundness of a short-haired skin, broad and fine: above 0 a ridge, below a hollow.
+    pub curve: [f32; 2],
     /// Distance to the eye in its radius.
     pub eye: f32,
     pub mouth: bool,
@@ -91,6 +93,8 @@ pub struct Painter<'a> {
     pub gaunt: f32,
     pub old: f32,
     pub young: bool,
+    /// The coat lies so close that muscles show.
+    pub sleek: bool,
 }
 
 /// Soft noise in space, 0..1.
@@ -126,10 +130,12 @@ impl Painter<'_> {
         let (off, along) = if s.part == Part::Tail { (vec3(q.x, s.side * 0.05, 0.0), s.t * 0.62) } else { (q - lie * q.dot(lie), q.dot(lie)) };
         // Hair is no longer on a large animal than on a small one.
         let large = if self.species == Species::Cow { 0.6 } else { 1.0 };
-        let fine = { let w = if horse { 0.006 } else { (0.0052 + 0.0018 * c.shag) * large }; cloud(off / w + lie * (along / (w * 7.0)) + 50.0, seed + 11) };
+        // On the faces of animals with hoofs it is finer and much shorter.
+        let (large, long) = if face && self.species.hoofed() { (large * 0.62, 0.42) } else { (large, 1.0) };
+        let fine = { let w = if horse { 0.006 } else { (0.0052 + 0.0018 * c.shag) * large }; cloud(off / w + lie * (along / (w * 7.0 * long)) + 50.0, seed + 11) };
         let hair = if horse { 0.15 + 0.45 * fine + 0.25 * cloud(off / 0.02 + lie * (along / 0.11) + 90.0, seed + 13) } else {
             let w = (0.016 + 0.010 * c.shag) * large;
-            let broad = cloud(off / w + lie * (along / (w * 4.5)) + 90.0, seed + 13);
+            let broad = cloud(off / w + lie * (along / (w * 4.5 * long)) + 90.0, seed + 13);
             let much = 0.28 + 0.22 * step(0.2, 0.6, c.shag);
             step(0.12, 0.88, (1.0 - much) * fine + much * broad)
         };
@@ -171,7 +177,7 @@ impl Painter<'_> {
             Marks::Saddle => {
                 let up = if leg || s.part == Part::Trunk { step(0.655, 0.695, h + warp * 0.22 - 0.1 * step(0.35, 0.6, s.p.z)) } else if s.part == Part::Neck { step(-0.08, 0.12, s.side + warp * 0.8) } else if s.part == Part::Tail { step(0.2, -0.05, s.side + warp) } else { 0.0 };
                 col = c.base.lerp(c.light, 0.55 * below + 0.4 * inner).lerp(c.dark, up);
-                if face { col = col.lerp(c.dark, (step(0.165, 0.195, s.head.z - if self.young { 0.028 } else { 0.0 } + warp * 0.08) * if self.young { 0.6 } else { 0.9 }).max(0.55 * step(0.03, 0.07, s.head.y + warp * 0.05))) }
+                if face { col = col.lerp(c.dark, (if self.young { step(0.150, 0.230, s.head.z + warp * 0.12) } else { step(0.165, 0.195, s.head.z + warp * 0.08) } * 0.9).max(0.55 * step(0.03, 0.07, s.head.y + warp * 0.05))) }
                 if s.part == Part::Ear { col = c.base.lerp(c.dark, 0.85) }
             }
             Marks::Wolf => {
@@ -226,6 +232,11 @@ impl Painter<'_> {
             }
         }
 
+        if horse && !face {
+            // No horse is of one colour: paler where the hair is thin, in the flanks and behind the elbows, and clouded all over.
+            let thin = step(0.78, 0.60, h) * step(0.45, 0.60, h) * (step(-0.34, -0.20, s.p.z) * step(0.02, -0.10, s.p.z)).max(step(0.12, 0.20, s.p.z) * step(0.34, 0.26, s.p.z)) * if leg { 0.5 } else { 1.0 };
+            col = col.lerp(c.light, 0.22 * thin) * (0.93 + 0.14 * cloud(s.p * 3.2 + 7.0, seed + 97));
+        }
         let col0 = self.wild(s, h, warp, hair, below, inner);
         if let Some(v) = col0 { col = v }
 
@@ -238,7 +249,7 @@ impl Painter<'_> {
             white = step(0.545, 0.57, clouds(s.p * vec3(2.4, 2.0, 2.4) + 11.0, seed + 80) + (hair - 0.5) * 0.02 + 0.25 * step(0.35, 0.75, below));
             if leg { white = white.max(step(0.50, 0.42, h + frayed)) }
             // A white face with color around eyes and ears.
-            if face { white = step(0.050, 0.030, s.head.x - 0.6 * step(0.12, 0.20, s.head.z) + frayed * 0.3).max(step(-0.055, -0.075, s.head.y + frayed * 0.3)) * step(0.0, 0.03, s.head.z) }
+            if face { white = step(0.056, 0.036, s.head.x - 0.6 * step(0.10, 0.23, s.head.z + 1.6 * warp * 0.09 - 0.5 * s.head.y) + frayed * 0.6).max(step(-0.055, -0.075, s.head.y + frayed * 0.3)) * step(0.0, 0.03, s.head.z) }
             if s.part == Part::Tail { white = step(0.45, 0.6, s.t) }
             if s.part == Part::Ear { white = 0.0 }
         }
@@ -281,7 +292,7 @@ impl Painter<'_> {
         let skin = c.nose;
         let hoofed = self.species.hoofed();
         if hoofed && !horse && face && s.tint != Tint::Nose { let k = step(-0.008, 0.012, s.head.z - self.species.bare() + warp * 0.015 + 0.35 * (s.head.y + 0.045)); col = col.lerp(skin * (0.9 + 0.2 * cloud(s.p * 60.0, seed)), 0.9 * k); rough -= 0.3 * k }
-        if horse && face { let k = step(0.335, 0.375, s.head.z + warp * 0.02) * 0.65; col = col.lerp(skin, k * (1.0 - 0.6 * white)); col = col.lerp(skin * 0.55, step(0.62, 0.35, s.open) * step(0.29, 0.32, s.head.z) * step(0.008, 0.016, s.head.x)) }
+        if horse && face { let b = self.species.bare(); let k = step(b, b + 0.04, s.head.z + warp * 0.02) * 0.65; col = col.lerp(skin, k * (1.0 - 0.6 * white)); col = col.lerp(skin * 0.55, step(0.62, 0.35, s.open) * step(b - 0.045, b - 0.015, s.head.z) * step(0.008, 0.016, s.head.x)) }
         // The hair of the tail begins on its bone.
         if horse && s.part == Part::Tail { col = col.lerp(c.mane, step(0.10, 0.28, s.t + frayed)) }
         if !hoofed && face {
@@ -304,7 +315,7 @@ impl Painter<'_> {
             col = col.lerp(pink, into * 0.85);
         }
         // Lids are dark and bare.
-        if face { col = col.lerp(rgb("#1c1512"), step(1.34, 1.16, s.eye) * 0.9) }
+        if face { col = col.lerp(rgb("#1c1512"), if horse { step(1.75, 1.2, s.eye) * 0.92 } else if self.sleek { step(1.50, 1.12, s.eye) * 0.92 } else { step(1.34, 1.16, s.eye) * 0.9 }) }
         if s.mouth { (col, z, rough) = (rgb("#5a2c28") * (0.5 + 0.5 * s.open), 0.0, 0.4) }
         // Toes.
         if !hoofed && leg && s.p.y < 0.06 && s.n.y < 0.8 && s.n.z > -0.2 {
@@ -330,8 +341,18 @@ impl Painter<'_> {
         let grey = Vec3::splat(col.dot(vec3(0.35, 0.5, 0.15)));
         col = grey.lerp(col, 0.62) * (0.94 + 0.12 * cloud(s.p * 22.0 + 90.0, seed + 96)) * 0.86;
         // Shade in folds and below.
-        col *= (0.34 + 0.66 * step(0.0, 0.95, s.open)) * (0.93 + 0.07 * s.n.y);
+        col *= (0.34 + 0.66 * step(0.0, 0.95, s.open)) * if horse || self.sleek { self.modelled(s) } else { 0.93 + 0.07 * s.n.y };
         (col, z, rough)
+    }
+
+    /// Light and shade of a short coat, as a painter sets them: from above and a little from the front, lighter on
+    /// every muscle and darker between them.
+    fn modelled(&self, s: &Spot) -> f32 {
+        let lit = s.n.dot(vec3(0.0, 0.87, 0.49));
+        let [broad, fine] = s.curve;
+        // The forms of the head are small.
+        let (b, f) = if matches!(s.part, Part::Head | Part::Jaw) { (0.10, 0.22) } else { (0.24, 0.05) };
+        (0.90 + 0.20 * lit) * (1.0 + b * ((broad - 0.10) / 0.16).clamp(-1.0, 1.0) + f * ((fine - 0.03) / 0.10).clamp(-1.0, 1.0))
     }
 
     /// The patterns of wild animals and those near to them.
@@ -363,7 +384,7 @@ impl Painter<'_> {
                 // The mirror around the tail.
                 let rump = step(0.17, 0.13, (s.p - vec3(0.0, s.back - 0.14, -0.50)).length() + warp * 0.05);
                 v = v.lerp(c.light, 0.9 * rump);
-                if face { v = v.lerp(c.dark, 0.5 * step(0.035, 0.01, s.head.x) * step(0.02, 0.05, s.head.y)).lerp(c.light, 0.8 * step(-0.06, -0.075, s.head.y) + 0.7 * step(0.255, 0.275, s.head.z) * step(0.302, 0.285, s.head.z)) }
+                if face { v = v.lerp(c.dark, 0.5 * step(0.035, 0.01, s.head.x) * step(0.02, 0.05, s.head.y)).lerp(c.light, 0.6 * step(-0.055, -0.085, s.head.y + warp * 0.03) + 0.45 * step(0.255, 0.290, s.head.z + warp * 0.03) * step(0.322, 0.305, s.head.z)).lerp(c.light, 0.22 * step(2.6, 1.6, s.eye)) }
                 if self.young && matches!(s.part, Part::Trunk | Part::Hind | Part::Fore) && h > 0.6 {
                     let q = vec2(s.p.z / 0.075, h / 0.062);
                     let q = vec2(q.x + if (q.y.floor() as i32) & 1 == 0 { 0.5 } else { 0.0 }, q.y);

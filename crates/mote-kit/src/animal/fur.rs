@@ -18,7 +18,7 @@ pub struct Leaf {
     pub kind: usize,
     pub tone: f32,
     pub pull: Pull,
-    /// Grows on the mane or the tail of a horse.
+    /// Grows on the mane or the tail of a horse, or under the chin of a goat.
     pub mane: bool,
 }
 
@@ -114,6 +114,32 @@ pub fn leaves(s: &Shape, skin: &Skin, seed: u32, count: usize, fur: f32, horse: 
     out
 }
 
+/// Loose hair under the chin, longest in the middle and ending in a thin tip.
+pub fn beard(s: &Shape, seed: u32, count: usize) -> Vec<Leaf> {
+    let mut rng = Rng::new(seed, 613);
+    let jaw = s.bone("Jaw");
+    (0..count).map(|_| {
+        let (along, aside) = (rng.range(-1.0, 1.0f32), rng.range(-1.0, 1.0f32));
+        let edge = along * along * 0.55 + aside * aside * 0.45;
+        // Down to the skin under the chin.
+        let mut root = s.head.place(0.222 + 0.036 * along, -0.045, 0.020 * aside);
+        for _ in 0..12 { root.y += s.body.d(vec3(root.x.abs(), root.y, root.z)).min(0.0) }
+        root.y += 0.006;
+        let len = s.beard * rng.range(0.075, 0.145) * (1.0 - 0.6 * edge);
+        // The strands draw together and hang a little backwards.
+        let dir = vec3(-0.16 * aside + rng.range(-0.05, 0.05), -1.0, -0.22 - 0.10 * along + rng.range(-0.06, 0.06)).normalize();
+        let turn = rng.range(0.0, PI);
+        let side = vec3(cos(turn), 0.0, sin(turn));
+        let side = (side - dir * side.dot(dir)).normalize();
+        let wide = len * rng.range(0.09, 0.14);
+        Leaf {
+            p: [root + side * wide, root - side * wide, root + dir * len - side * wide, root + dir * len + side * wide],
+            n: vec3(0.7 * aside, 0.25, 0.6).normalize(), at: root + Vec3::Y * 0.01, kind: rng.below(KINDS), tone: rng.range(0.80, 1.10), mane: true,
+            pull: ([jaw, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
+        }
+    }).collect()
+}
+
 /// Strands on the locks of a mane, hanging down along them.
 pub fn strands(hair: &super::hair::Hair, seed: u32, count: usize) -> Vec<Leaf> {
     let mut rng = Rng::new(seed, 612);
@@ -137,8 +163,9 @@ pub fn strands(hair: &super::hair::Hair, seed: u32, count: usize) -> Vec<Leaf> {
             let way = way * cos(turn) + n.cross(way) * sin(turn);
             let dir = (way + n * rng.range(0.03, 0.16)).normalize();
             let side = n.cross(way).normalize_or(Vec3::X);
-            let len = rng.range(0.07, 0.13);
-            let wide = len * rng.range(0.13, 0.20);
+            let len = rng.range(0.08, 0.14);
+            // Slender: wisps of hair, not scraps.
+            let wide = len * rng.range(0.055, 0.085);
             let root = q - n * 0.004;
             out.push(Leaf {
                 p: [root + side * wide, root - side * wide, root + dir * len - side * wide, root + dir * len + side * wide],
