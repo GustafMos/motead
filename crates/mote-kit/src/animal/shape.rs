@@ -36,10 +36,12 @@ pub struct Build {
     pub gaunt: f32,
     pub udder: f32,
     pub beard: f32,
+    /// How far the fur stands out at the cheeks of a dog.
+    pub cheeks: f32,
 }
 
 impl Default for Build {
-    fn default() -> Build { Build { legs: 1.0, bone: 1.0, bulk: 1.0, belly: 0.0, neck: 1.0, lift: 0.0, head: 1.0, muzzle: 1.0, snout: 1.0, eyes: 1.0, ears: 1.0, droop: 0.0, tail: 1.0, brush: 0.0, curl: 0.0, fur: 0.0, feather: 0.0, gaunt: 0.0, udder: 0.0, beard: 0.0 } }
+    fn default() -> Build { Build { legs: 1.0, bone: 1.0, bulk: 1.0, belly: 0.0, neck: 1.0, lift: 0.0, head: 1.0, muzzle: 1.0, snout: 1.0, eyes: 1.0, ears: 1.0, droop: 0.0, tail: 1.0, brush: 0.0, curl: 0.0, fur: 0.0, feather: 0.0, gaunt: 0.0, udder: 0.0, beard: 0.0, cheeks: 1.0 } }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -102,57 +104,64 @@ pub struct Plan {
 }
 
 const HORSE: Plan = Plan {
+    // Measured on photographs of standing horses: the trunk hangs between high withers and a round croup, its lowest
+    // point behind the elbows; the neck is a deep wedge out of the shoulders, the head a little over a third of the height.
     trunk: &[
-        [-0.515, 0.825, 0.735, 0.045, 0.0], [-0.46, 0.90, 0.64, 0.115, 0.0], [-0.35, 0.968, 0.60, 0.158, 0.0], [-0.24, 0.985, 0.60, 0.150, -0.1], [-0.10, 0.955, 0.55, 0.170, -0.2],
-        [0.05, 0.945, 0.52, 0.176, -0.22], [0.17, 0.972, 0.505, 0.162, -0.32], [0.27, 1.0, 0.51, 0.138, -0.4], [0.38, 0.94, 0.55, 0.118, -0.2], [0.455, 0.83, 0.61, 0.08, 0.0],
+        [-0.505, 0.84, 0.745, 0.05, 0.0], [-0.455, 0.915, 0.66, 0.122, 0.0], [-0.35, 0.952, 0.615, 0.166, 0.0], [-0.22, 0.962, 0.605, 0.168, -0.1], [-0.10, 0.946, 0.565, 0.170, -0.2],
+        [0.05, 0.934, 0.530, 0.186, -0.22], [0.19, 0.955, 0.530, 0.166, -0.32], [0.30, 1.0, 0.540, 0.118, -0.4], [0.39, 0.935, 0.575, 0.104, -0.2], [0.46, 0.83, 0.625, 0.075, 0.0],
     ],
-    neck: &[[0.31, 0.79, 0.17, 0.20, 0.105], [0.42, 0.915, 0.145, 0.178, 0.085], [0.53, 1.06, 0.112, 0.130, 0.066], [0.62, 1.17, 0.082, 0.100, 0.057], [0.67, 1.225, 0.052, 0.074, 0.050]],
-    poll: (0.675, 1.245, 0.93),
+    neck: &[[0.235, 0.745, 0.150, 0.170, 0.090], [0.33, 0.80, 0.205, 0.210, 0.098], [0.45, 0.89, 0.176, 0.195, 0.080], [0.553, 0.98, 0.138, 0.150, 0.066], [0.640, 1.070, 0.094, 0.088, 0.056], [0.686, 1.122, 0.066, 0.058, 0.050]],
+    poll: (0.705, 1.175, 0.90),
     skull: &[
-        &[[-0.03, 0.0, 0.0, 0.036, 0.055, 0.042], [0.03, 0.004, 0.0, 0.048, 0.068, 0.056], [0.10, 0.004, 0.0, 0.053, 0.072, 0.065], [0.17, -0.004, 0.0, 0.049, 0.066, 0.056], [0.24, -0.014, 0.0, 0.042, 0.052, 0.045], [0.295, -0.020, 0.0, 0.040, 0.042, 0.041], [0.338, -0.025, 0.0, 0.042, 0.040, 0.045], [0.368, -0.033, 0.0, 0.034, 0.032, 0.040]],
-        // The round cheek, and the jaw that runs from it to the mouth.
-        &[[0.035, -0.052, 0.030, 0.040, 0.044, 0.022], [0.080, -0.066, 0.034, 0.054, 0.068, 0.030], [0.130, -0.064, 0.031, 0.048, 0.057, 0.028], [0.185, -0.054, 0.022, 0.030, 0.030, 0.022]],
-        &[[0.15, -0.068, 0.010, 0.030, 0.029, 0.024], [0.22, -0.066, 0.008, 0.026, 0.022, 0.022], [0.275, -0.068, 0.006, 0.022, 0.020, 0.024]],
+        &[[-0.02, -0.008, 0.0, 0.032, 0.055, 0.044], [0.03, 0.004, 0.0, 0.050, 0.072, 0.060], [0.095, 0.004, 0.0, 0.055, 0.076, 0.069], [0.16, -0.006, 0.0, 0.050, 0.066, 0.058], [0.22, -0.017, 0.0, 0.044, 0.050, 0.047], [0.268, -0.024, 0.0, 0.041, 0.042, 0.042], [0.310, -0.031, 0.0, 0.040, 0.044, 0.046], [0.342, -0.037, 0.0, 0.036, 0.038, 0.042]],
+        // The round cheek, deepest below and a little before the eye, and the jaw that runs from it to the mouth.
+        &[[0.055, -0.045, 0.032, 0.040, 0.045, 0.026], [0.110, -0.070, 0.038, 0.058, 0.073, 0.036], [0.162, -0.076, 0.038, 0.056, 0.075, 0.036], [0.215, -0.066, 0.030, 0.036, 0.048, 0.026]],
+        &[[0.19, -0.068, 0.010, 0.030, 0.034, 0.026], [0.24, -0.060, 0.008, 0.027, 0.022, 0.024], [0.275, -0.058, 0.006, 0.023, 0.020, 0.025]],
         // The bone above the eye, and the edge of the cheek.
-        &[[0.095, 0.032, 0.044, 0.012, 0.012, 0.012], [0.130, 0.032, 0.051, 0.013, 0.013, 0.013], [0.165, 0.020, 0.043, 0.010, 0.010, 0.010]],
-        &[[0.15, -0.010, 0.046, 0.011, 0.011, 0.010], [0.21, -0.016, 0.036, 0.009, 0.009, 0.008], [0.25, -0.020, 0.030, 0.006, 0.006, 0.006]],
+        &[[0.090, 0.036, 0.048, 0.014, 0.014, 0.014], [0.126, 0.036, 0.056, 0.015, 0.015, 0.015], [0.160, 0.022, 0.048, 0.011, 0.011, 0.011]],
+        &[[0.148, -0.010, 0.052, 0.014, 0.014, 0.013], [0.200, -0.017, 0.043, 0.012, 0.012, 0.011], [0.240, -0.022, 0.035, 0.008, 0.008, 0.008]],
         // The edge of the nostril, and the upper lip.
-        &[[0.325, -0.012, 0.026, 0.017, 0.017, 0.014], [0.352, -0.022, 0.026, 0.017, 0.017, 0.014]],
-        &[[0.325, -0.050, 0.0, 0.022, 0.017, 0.034], [0.362, -0.052, 0.0, 0.022, 0.017, 0.031]],
+        &[[0.300, -0.022, 0.026, 0.014, 0.014, 0.012], [0.328, -0.030, 0.026, 0.014, 0.014, 0.012]],
+        &[[0.300, -0.052, 0.0, 0.020, 0.016, 0.035], [0.336, -0.054, 0.0, 0.019, 0.015, 0.032]],
     ],
-    jaw: &[[0.245, -0.070, 0.0, 0.016, 0.018, 0.022], [0.290, -0.080, 0.0, 0.014, 0.018, 0.025], [0.325, -0.087, 0.0, 0.015, 0.020, 0.028], [0.348, -0.086, 0.0, 0.013, 0.015, 0.024]],
+    jaw: &[[0.228, -0.068, 0.0, 0.019, 0.020, 0.026], [0.268, -0.077, 0.0, 0.018, 0.020, 0.029], [0.300, -0.083, 0.0, 0.019, 0.021, 0.031], [0.325, -0.081, 0.0, 0.016, 0.016, 0.027]],
     hinge: (0.06, -0.03),
     stop: 0.16,
     fore: &[
-        &[[0.255, 0.88, 0.07, 0.05, 0.06, 0.03], [0.33, 0.78, 0.08, 0.075, 0.09, 0.042], [0.37, 0.69, 0.085, 0.075, 0.10, 0.045], [0.33, 0.61, 0.086, 0.07, 0.085, 0.046]],
-        &[[0.325, 0.66, 0.092, 0.08, 0.08, 0.05], [0.305, 0.565, 0.093, 0.062, 0.062, 0.047], [0.30, 0.47, 0.09, 0.045, 0.045, 0.038], [0.297, 0.37, 0.087, 0.031, 0.030, 0.028], [0.297, 0.32, 0.086, 0.033, 0.031, 0.031], [0.294, 0.275, 0.085, 0.029, 0.027, 0.028],
-          [0.290, 0.235, 0.085, 0.020, 0.023, 0.0195], [0.289, 0.17, 0.085, 0.0195, 0.0235, 0.0185], [0.292, 0.115, 0.085, 0.0245, 0.030, 0.025], [0.308, 0.082, 0.085, 0.022, 0.024, 0.022], [0.325, 0.05, 0.085, 0.024, 0.026, 0.026]],
+        &[[0.265, 0.875, 0.058, 0.05, 0.06, 0.034], [0.33, 0.80, 0.082, 0.08, 0.09, 0.048], [0.395, 0.70, 0.104, 0.072, 0.10, 0.052], [0.345, 0.61, 0.104, 0.07, 0.085, 0.050]],
+        &[[0.325, 0.66, 0.104, 0.085, 0.085, 0.052], [0.302, 0.565, 0.104, 0.074, 0.072, 0.052], [0.295, 0.47, 0.100, 0.056, 0.058, 0.044], [0.292, 0.385, 0.096, 0.039, 0.040, 0.033], [0.292, 0.325, 0.094, 0.042, 0.038, 0.038], [0.290, 0.275, 0.093, 0.032, 0.031, 0.032],
+          [0.288, 0.235, 0.093, 0.024, 0.027, 0.0215], [0.288, 0.17, 0.093, 0.0235, 0.0275, 0.021], [0.291, 0.112, 0.093, 0.030, 0.037, 0.029], [0.308, 0.078, 0.093, 0.026, 0.028, 0.025], [0.325, 0.05, 0.093, 0.027, 0.029, 0.028]],
     ],
     hind: &[
-        &[[-0.31, 0.90, 0.075, 0.12, 0.09, 0.05], [-0.305, 0.80, 0.09, 0.13, 0.190, 0.072], [-0.295, 0.69, 0.10, 0.130, 0.195, 0.072], [-0.285, 0.61, 0.104, 0.110, 0.160, 0.062]],
-        &[[-0.28, 0.64, 0.104, 0.090, 0.150, 0.056], [-0.325, 0.54, 0.102, 0.072, 0.100, 0.049], [-0.380, 0.455, 0.097, 0.048, 0.062, 0.038], [-0.425, 0.39, 0.093, 0.036, 0.034, 0.027], [-0.447, 0.345, 0.091, 0.036, 0.036, 0.029], [-0.448, 0.295, 0.09, 0.028, 0.028, 0.025],
-          [-0.443, 0.24, 0.09, 0.021, 0.025, 0.020], [-0.438, 0.17, 0.09, 0.0205, 0.024, 0.019], [-0.434, 0.115, 0.09, 0.0255, 0.030, 0.025], [-0.418, 0.082, 0.09, 0.022, 0.024, 0.022], [-0.402, 0.05, 0.09, 0.024, 0.026, 0.025]],
+        &[[-0.30, 0.91, 0.070, 0.13, 0.10, 0.055], [-0.30, 0.81, 0.095, 0.14, 0.185, 0.072], [-0.29, 0.70, 0.105, 0.135, 0.19, 0.074], [-0.275, 0.61, 0.108, 0.115, 0.165, 0.064]],
+        &[[-0.275, 0.64, 0.108, 0.100, 0.155, 0.064], [-0.325, 0.54, 0.104, 0.088, 0.115, 0.058], [-0.378, 0.455, 0.098, 0.070, 0.082, 0.048], [-0.422, 0.39, 0.094, 0.048, 0.050, 0.034], [-0.446, 0.345, 0.092, 0.040, 0.044, 0.034], [-0.448, 0.295, 0.091, 0.032, 0.034, 0.029],
+          [-0.443, 0.24, 0.09, 0.025, 0.029, 0.023], [-0.438, 0.17, 0.09, 0.024, 0.028, 0.022], [-0.434, 0.112, 0.09, 0.030, 0.037, 0.029], [-0.418, 0.078, 0.09, 0.026, 0.028, 0.025], [-0.402, 0.05, 0.09, 0.027, 0.029, 0.027]],
     ],
     relief: &[
-        (Part::Fore, &[[0.20, 0.74, 0.098, 0.035, 0.035, 0.034], [0.245, 0.67, 0.108, 0.05, 0.045, 0.036], [0.29, 0.59, 0.108, 0.035, 0.035, 0.028]]),
-        (Part::Fore, &[[0.420, 0.70, 0.045, 0.045, 0.045, 0.045], [0.390, 0.63, 0.06, 0.040, 0.040, 0.036]]),
-        (Part::Fore, &[[0.335, 0.55, 0.112, 0.024, 0.024, 0.018], [0.322, 0.46, 0.103, 0.022, 0.022, 0.017], [0.31, 0.37, 0.095, 0.012, 0.012, 0.010]]),
-        (Part::Neck, &[[0.635, 1.10, 0.036, 0.022, 0.022, 0.018], [0.54, 0.94, 0.056, 0.032, 0.032, 0.022], [0.44, 0.77, 0.078, 0.04, 0.04, 0.026]]),
-        (Part::Trunk, &[[-0.25, 0.905, 0.108, 0.022, 0.024, 0.022], [-0.19, 0.87, 0.120, 0.020, 0.024, 0.020]]),
-        (Part::Hind, &[[-0.42, 0.80, 0.080, 0.05, 0.055, 0.045], [-0.415, 0.70, 0.105, 0.05, 0.05, 0.042], [-0.36, 0.60, 0.115, 0.036, 0.04, 0.030]]),
-        (Part::Hind, &[[-0.225, 0.70, 0.125, 0.04, 0.04, 0.035], [-0.205, 0.625, 0.122, 0.034, 0.034, 0.028]]),
-        (Part::Hind, &[[-0.275, 0.55, 0.120, 0.028, 0.028, 0.022], [-0.345, 0.45, 0.108, 0.022, 0.022, 0.016]]),
-        (Part::Hind, &[[-0.40, 0.50, 0.097, 0.012, 0.012, 0.009], [-0.468, 0.395, 0.091, 0.011, 0.012, 0.010], [-0.482, 0.355, 0.090, 0.012, 0.012, 0.012]]),
+        // Behind the shoulder blade down to the elbow; the breast between the forelegs; the front of the forearm.
+        (Part::Fore, &[[0.20, 0.77, 0.108, 0.042, 0.042, 0.040], [0.245, 0.69, 0.124, 0.060, 0.054, 0.044], [0.29, 0.60, 0.123, 0.042, 0.042, 0.034]]),
+        (Part::Fore, &[[0.435, 0.69, 0.060, 0.050, 0.050, 0.052], [0.405, 0.61, 0.066, 0.046, 0.046, 0.044], [0.36, 0.555, 0.066, 0.030, 0.030, 0.030]]),
+        (Part::Fore, &[[0.338, 0.55, 0.124, 0.030, 0.030, 0.023], [0.324, 0.46, 0.114, 0.026, 0.026, 0.020], [0.31, 0.375, 0.103, 0.013, 0.013, 0.011]]),
+        (Part::Neck, &[[0.655, 1.07, 0.040, 0.024, 0.024, 0.020], [0.56, 0.92, 0.062, 0.036, 0.036, 0.025], [0.45, 0.76, 0.086, 0.045, 0.045, 0.030]]),
+        // The point of the hip.
+        (Part::Trunk, &[[-0.30, 0.90, 0.090, 0.030, 0.030, 0.030], [-0.235, 0.895, 0.110, 0.036, 0.036, 0.034], [-0.17, 0.86, 0.110, 0.030, 0.030, 0.030]]),
+        // The side of the croup and thigh, the buttock behind it, the front of the thigh down to the stifle,
+        // the gaskin, and the tendon to the point of the hock.
+        (Part::Hind, &[[-0.27, 0.90, 0.100, 0.060, 0.060, 0.045], [-0.33, 0.80, 0.135, 0.070, 0.070, 0.050], [-0.35, 0.69, 0.140, 0.065, 0.065, 0.048], [-0.33, 0.59, 0.130, 0.045, 0.045, 0.036]]),
+        (Part::Hind, &[[-0.435, 0.84, 0.070, 0.050, 0.050, 0.050], [-0.455, 0.74, 0.085, 0.045, 0.050, 0.050], [-0.42, 0.62, 0.100, 0.040, 0.040, 0.038]]),
+        (Part::Hind, &[[-0.215, 0.72, 0.135, 0.048, 0.048, 0.042], [-0.195, 0.63, 0.132, 0.040, 0.040, 0.034]]),
+        (Part::Hind, &[[-0.275, 0.55, 0.126, 0.032, 0.032, 0.025], [-0.345, 0.45, 0.112, 0.025, 0.025, 0.018]]),
+        (Part::Hind, &[[-0.40, 0.50, 0.099, 0.013, 0.013, 0.010], [-0.474, 0.395, 0.093, 0.013, 0.014, 0.012], [-0.490, 0.357, 0.092, 0.016, 0.016, 0.015]]),
     ],
-    fore_bones: [(0.25, 0.92), (0.42, 0.70), (0.30, 0.585), (0.297, 0.315), (0.291, 0.115), (0.335, 0.03)],
+    fore_bones: [(0.25, 0.92), (0.42, 0.70), (0.30, 0.585), (0.292, 0.32), (0.290, 0.115), (0.335, 0.03)],
     hind_bones: [(-0.31, 0.80), (-0.20, 0.60), (-0.445, 0.355), (-0.436, 0.115), (-0.39, 0.03)],
-    fore_x: 0.088, hind_x: 0.095, elbow: 0.55,
-    tail: (-0.485, 0.895, 0.62, 0.028),
-    eye: [0.130, 0.010, 0.0530, 0.0165, 0.34, 0.05],
-    ear: [0.0, 0.032, 0.032, 0.115, 0.034, 0.25, 0.25],
-    nostril: Some([0.368, -0.016, 0.024, 0.0133]),
+    fore_x: 0.096, hind_x: 0.095, elbow: 0.55,
+    tail: (-0.485, 0.905, 0.62, 0.028),
+    eye: [0.126, 0.012, 0.0560, 0.0170, 0.34, 0.05],
+    ear: [0.0, 0.032, 0.034, 0.104, 0.033, 0.25, 0.25],
+    nostril: Some([0.332, -0.024, 0.029, 0.0175]),
     ball: None,
-    bare: 0.335,
+    bare: 0.312,
     hoof: 1.0,
 };
 
@@ -295,6 +304,14 @@ pub struct Shape {
     pub nose: f32,
     /// How far the bones of trunk and legs share the skin between them.
     pub flesh: f32,
+    /// How far from the stifle and the hock their skin begins to bend.
+    pub fold: f32,
+    /// A short coat: the forms under it are painted with light and shade.
+    pub sleek: bool,
+    /// How long the hair under the chin is.
+    pub beard: f32,
+    /// How far the tail of the made shape stands off from where it hangs, radians.
+    pub hang: f32,
 }
 
 fn turn(v: Vec3, a: f32) -> Vec3 { vec3(v.x, v.y * cos(a) - v.z * -sin(a), v.z * cos(a) - v.y * sin(a)) }
@@ -327,7 +344,9 @@ pub fn shape(species: Species, b: &Build) -> Shape {
         let hair = b.fur * 0.035 * (1.0 - k * 0.4);
         Ring { at: raise(z, h, k), up: up * b.neck + hair * 0.6, down: down * (0.4 + 0.6 * b.neck) + hair * 1.3, wide: wide * b.neck + hair * 0.8, egg: if horse { -0.25 } else { 0.0 } }
     }).collect();
-    let crest: Vec<Vec3> = neck.iter().enumerate().map(|(i, r)| { let along = (neck[(i + 1).min(n - 1)].at - neck[i.max(1) - 1].at).normalize(); r.at + along.cross(Vec3::X) * r.up }).collect();
+    let mut crest: Vec<Vec3> = neck.iter().enumerate().map(|(i, r)| { let along = (neck[(i + 1).min(n - 1)].at - neck[i.max(1) - 1].at).normalize(); r.at + along.cross(Vec3::X) * r.up }).collect();
+    // The neck of a horse begins inside its shoulders; its mane does not.
+    if horse { crest.remove(0); }
     body.lofts.push(Loft::new(Part::Neck, Tint::Coat, 0.12, Vec3::X, &neck).cap(0.35));
 
     // Head.
@@ -344,7 +363,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
     for (i, rows) in p.skull.iter().enumerate() {
         let mut rings: Vec<Ring> = rows.iter().map(place).collect();
         // Long fur makes the cheeks broad.
-        if !hoofed && i == 2 { for r in &mut rings { r.wide += b.fur * if species == Species::Cat { 0.028 } else { 0.020 } * b.head; r.down += b.fur * 0.016 * b.head } }
+        if !hoofed && i == 2 { for r in &mut rings { r.wide += b.fur * if species == Species::Cat { 0.028 } else { 0.020 * b.cheeks } * b.head; r.down += b.fur * 0.016 * b.head } }
         body.lofts.push(Loft::new(Part::Head, Tint::Coat, if i == 0 { 0.045 } else if species == Species::Cat { 0.034 } else { 0.022 } * b.head, Vec3::X, &rings));
     }
     // The jaw is made a little open, so that the mouth can move.
@@ -413,11 +432,6 @@ pub fn shape(species: Species, b: &Build) -> Shape {
         body.lofts.push(Loft::new(Part::Trunk, Tint::Nose, 0.02, Vec3::X, &[ring(-0.36, y(0.485), 0.0, 0.05, 0.04 * k, 0.075), ring(-0.27, y(0.45), 0.0, 0.05, 0.085 * k, 0.095), ring(-0.17, y(0.44), 0.0, 0.05, 0.045 * k, 0.075)]));
         for z in [-0.30, -0.225] { body.lofts.push(Loft::new(Part::Trunk, Tint::Nose, 0.008, Vec3::X, &[ring(z, y(0.40), 0.042, 0.013, 0.013, 0.013), ring(z, y(0.45 - 0.115 * k), 0.046, 0.010, 0.010, 0.010)])) }
     }
-    if species == Species::Goat && b.beard > 0.0 {
-        let at = |a: f32, down: f32, r: f32| Ring { at: head.place(a, -0.085, 0.0) - vec3(0.0, down * b.beard, 0.0), up: r, down: r, wide: r, egg: 0.0 };
-        body.lofts.push(Loft::new(Part::Jaw, Tint::Coat, 0.010, Vec3::X, &[at(0.225, 0.0, 0.026), at(0.215, 0.045, 0.026), at(0.200, 0.095, 0.018), at(0.19, 0.145, 0.006)]));
-    }
-
     // Legs.
     let grow = |rows: &[[f32; 6]], front: bool, first: bool| -> Vec<Ring> {
         rows.iter().map(|&[z, h, x, f, k, w]| {
@@ -438,10 +452,10 @@ pub fn shape(species: Species, b: &Build) -> Shape {
     }
     for (part, rows) in p.relief {
         // Hair hides them, hunger shows them.
-        let k = (1.0 - b.fur * 0.45).max(0.5) * if horse { 0.90 } else { 1.0 } * (1.0 + b.gaunt * 0.1);
+        let k = (1.0 - b.fur * 0.45).max(0.5) * (1.0 + b.gaunt * 0.1);
         let mut rings = if *part == Part::Trunk || *part == Part::Neck { rows.iter().map(|&[z, h, x, f, n, w]| { let q = if *part == Part::Neck { raise(z, h, ((z - 0.42) / 0.2).clamp(0.0, 1.0)) } else { vec3(0.0, y(h), z) }; Ring { at: q + Vec3::X * x * if *part == Part::Neck { b.neck } else { b.bulk * (1.0 - b.gaunt * 0.24) }, up: f, down: n, wide: w, egg: 0.0 } }).collect() } else { grow(rows, *part == Part::Fore, true) };
         for r in &mut rings { (r.up, r.down, r.wide) = (r.up * k, r.down * k, r.wide * k) }
-        body.lofts.push(Loft::new(*part, Tint::Coat, if b.gaunt > 0.5 { 0.022 } else { 0.045 }, Vec3::X, &rings));
+        body.lofts.push(Loft::new(*part, Tint::Coat, if b.gaunt > 0.5 { 0.022 } else if horse { 0.030 } else { 0.045 }, Vec3::X, &rings));
     }
     if hoofed {
         for (part, z, x) in [(Part::Fore, p.fore_bones[5].0 + 0.005, p.fore[1][p.fore[1].len() - 1][2]), (Part::Hind, p.hind_bones[4].0 + 0.003, p.hind[1][p.hind[1].len() - 1][2])] {
@@ -454,7 +468,9 @@ pub fn shape(species: Species, b: &Build) -> Shape {
         }
     }
 
-    // Tail: hangs, and turns up by `curl` over its length.
+    // Tail: hangs, and turns up by `curl` over its length. One that hangs close to the thighs is made standing off, or it
+    // would grow together with the rump and pull its skin along; every move then lets it hang.
+    let hang = match species { Species::Cow => 1.15, Species::Pig | Species::Sheep => 0.9, Species::Goat | Species::Deer => 0.5, _ => 0.0 };
     let (tz, ty, long, thick) = p.tail;
     let long = long * b.tail;
     let mut line = vec![vec3(0.0, y(ty) - 0.01, tz + 0.06), vec3(0.0, y(ty), tz)];
@@ -464,7 +480,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
     let dock = if horse { 0.30 } else { 1.0 };
     for i in 0..parts {
         let t = i as f32 / (parts - 1) as f32;
-        let a = start + if horse { 0.55 * step(0.0, 0.5, t) } else { 0.30 * (1.0 - t) } - b.curl * t;
+        let a = start + if horse { 0.55 * step(0.0, 0.5, t) } else { 0.30 * (1.0 - t) } - hang - b.curl * t;
         let last = line[line.len() - 1];
         line.push(last + vec3(0.0, -sin(a), -cos(a)) * (long * dock / parts as f32));
     }
@@ -491,10 +507,12 @@ pub fn shape(species: Species, b: &Build) -> Shape {
     let front = vec3(0.0, mid[2].y - 0.02, trunk[trunk.len() - 1].at.z);
     chains.push(Chain { part: Part::Trunk, bones: vec![pelvis, loin, chest], points: vec![spine(trunk[0].at.z), mid[1], mid[2], front] });
     let along = |t: f32| { let v = t * (n - 1) as f32; let i = (v as usize).min(n - 2); neck[i].at.lerp(neck[i + 1].at, v - i as f32) };
-    let neck1 = add("Neck", Some(chest), along(0.12));
+    // The neck turns deep between the shoulders, not at its upper edge.
+    let deep = if matches!(species, Species::Cow | Species::Sheep | Species::Goat | Species::Deer) { 0.07 } else { 0.0 };
+    let neck1 = add("Neck", Some(chest), along(0.12) - Vec3::Y * deep);
     let neck2 = add("Neck2", Some(neck1), along(0.55));
     let skull = add("Head", Some(neck2), at);
-    chains.push(Chain { part: Part::Neck, bones: vec![chest, neck1, neck2, skull], points: vec![root - vec3(0.0, 0.12, 0.12), along(0.12), along(0.55), at, head.place(0.2, 0.0, 0.0)] });
+    chains.push(Chain { part: Part::Neck, bones: vec![chest, neck1, neck2, skull], points: vec![root - vec3(0.0, 0.12, 0.12), along(0.12) - Vec3::Y * deep, along(0.55), at, head.place(0.2, 0.0, 0.0)] });
     chains.push(Chain { part: Part::Head, bones: vec![skull], points: vec![at, head.place(0.3, 0.0, 0.0)] });
     let jaw_bone = add("Jaw", Some(skull), hinge);
     chains.push(Chain { part: Part::Jaw, bones: vec![jaw_bone], points: vec![hinge, head.place(0.3, -0.08, 0.0)] });
@@ -520,7 +538,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
     let mut points: Vec<Vec3> = places.to_vec();
     points.push(if horse { vec3(0.0, y(0.25), line[m].z) } else { line[m] });
     chains.push(Chain { part: Part::Tail, bones: tail_bones, points });
-    Shape { body, bones, chains, eye, head, crest, tail: line, open: shut, back: withers, nose: p.skull[0][p.skull[0].len() - 1][0], flesh: if species == Species::Cat { 0.045 } else { 0.022 } }
+    Shape { body, bones, chains, eye, head, crest, tail: line, open: shut, back: withers, nose: p.skull[0][p.skull[0].len() - 1][0], flesh: match species { Species::Cat => 0.045, Species::Horse | Species::Dog => 0.022, _ => 0.040 }, fold: if matches!(species, Species::Horse | Species::Dog | Species::Cat) { 0.05 } else { 0.10 }, sleek: horse || matches!(species, Species::Cow | Species::Deer | Species::Goat), beard: b.beard, hang }
 }
 
 impl Shape {

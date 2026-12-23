@@ -53,8 +53,8 @@ const BREEDS: &[Breed] = &[
     Breed { name: "racka", of: Species::Sheep, tall: 0.70, coats: &["wool", "black-wool"], build: |b| { (b.fur, b.bulk, b.ears, b.head) = (1.1, 0.95, 0.85, 1.08) } },
     Breed { name: "goat", of: Species::Goat, tall: 0.75, coats: &["chamois", "chamois", "white"], build: |b| { (b.fur, b.brush, b.beard) = (0.62, 0.5, 1.0) } },
     // Wild animals with hoofs.
-    Breed { name: "stag", of: Species::Deer, tall: 1.25, coats: &["red-deer"], build: |b| { (b.fur, b.neck, b.bulk, b.bone, b.brush, b.muzzle) = (0.62, 1.22, 1.06, 1.12, 0.3, 0.92) } },
-    Breed { name: "hind", of: Species::Deer, tall: 1.10, coats: &["red-deer"], build: |b| { (b.fur, b.brush, b.muzzle) = (0.45, 0.3, 0.92) } },
+    Breed { name: "stag", of: Species::Deer, tall: 1.25, coats: &["red-deer"], build: |b| { (b.fur, b.neck, b.bulk, b.bone, b.brush, b.head) = (0.62, 1.14, 1.06, 1.12, 0.3, 1.12) } },
+    Breed { name: "hind", of: Species::Deer, tall: 1.10, coats: &["red-deer"], build: |b| { (b.fur, b.brush, b.head) = (0.45, 0.3, 1.06) } },
     Breed { name: "roebuck", of: Species::Deer, tall: 0.72, coats: &["roe"], build: |b| { (b.fur, b.brush, b.muzzle, b.head, b.eyes, b.tail) = (0.50, 0.2, 0.86, 1.06, 1.12, 0.4) } },
     Breed { name: "roe", of: Species::Deer, tall: 0.70, coats: &["roe"], build: |b| { (b.fur, b.brush, b.muzzle, b.head, b.eyes, b.tail, b.neck) = (0.48, 0.2, 0.86, 1.05, 1.14, 0.4, 0.95) } },
 ];
@@ -163,15 +163,15 @@ pub fn choose(k: &Animal, rng: &mut Rng) -> Result<Kind, Bad> {
     let mut tall = breed.tall * (1.0 + rng.about(0.03));
     match k.age {
         Age::Young => {
-            let (legs, head, muzzle, bulk, size) = match breed.of { Species::Cow => (1.16, 1.10, 0.82, 0.78, 0.60), Species::Pig => (0.95, 1.16, 0.80, 0.86, 0.36), Species::Sheep | Species::Goat => (1.20, 1.14, 0.80, 0.72, 0.52), Species::Deer => (1.15, 1.14, 0.80, 0.78, 0.55), Species::Horse => (1.22, 1.06, 0.80, 0.80, 0.66), Species::Dog => (0.84, 1.36, 0.66, 1.20, 0.46), Species::Cat => (0.84, 1.42, 0.84, 1.08, 0.50) };
+            let (legs, head, muzzle, bulk, size) = match breed.of { Species::Cow => (1.16, 1.10, 0.82, 0.78, 0.60), Species::Pig => (0.95, 1.16, 0.80, 0.86, 0.36), Species::Sheep | Species::Goat => (1.20, 1.14, 0.80, 0.72, 0.52), Species::Deer => (1.15, 1.14, 0.80, 0.78, 0.55), Species::Horse => (1.22, 1.06, 0.80, 0.80, 0.66), Species::Dog => (0.84, 1.28, 0.80, 1.14, 0.46), Species::Cat => (0.84, 1.42, 0.84, 1.08, 0.50) };
             b.legs *= legs; b.head *= head; b.muzzle *= muzzle; b.bulk *= bulk; tall *= size;
             b.eyes *= if breed.of == Species::Cat { 1.10 } else { 1.22 }; b.snout *= 0.92; b.udder = 0.0; b.beard = 0.0; b.neck *= 0.9; b.tail *= 0.72; b.feather = 0.0;
             b.bone *= if breed.of.hoofed() { 1.02 } else { 1.18 };
             b.ears *= if breed.of == Species::Cat { 0.92 } else { 0.86 };
             b.belly = if breed.of.hoofed() { 0.0 } else { 0.55 };
             b.fur = if breed.of == Species::Horse { b.fur * 0.5 } else if breed.of.hoofed() { b.fur * 0.8 } else { b.fur * 0.3 + 0.62 };
-            // Puppies are round: hardly a neck, a short face.
-            if breed.of == Species::Dog { b.neck *= 1.22; b.lift -= 0.22; b.eyes *= 0.9 }
+            // Puppies are round: hardly a neck, a short face, but no fat cheeks.
+            if breed.of == Species::Dog { b.neck *= 1.22; b.lift -= 0.22; b.eyes *= 0.80; b.cheeks = 0.45 }
             b.brush *= 0.4;
         }
         Age::Old => { b.belly += 0.35; b.gaunt += 0.35; b.lift -= 0.12; b.bulk *= 0.96 }

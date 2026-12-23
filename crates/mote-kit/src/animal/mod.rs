@@ -86,6 +86,7 @@ pub fn build(k: &Animal) -> Result<Scene, Bad> {
     let skin = skin::skin(&s, 0.0066, k.triangles.saturating_sub(hair.tris.len() + (leaves + strands) * 2 + 80).max(250));
     let mut leaves = fur::leaves(&s, &skin, k.seed, leaves, fur, horse, kind.coat.wool > 0.5);
     leaves.extend(fur::strands(&hair, k.seed, strands));
+    if s.beard > 0.0 && k.triangles > 800 { leaves.extend(fur::beard(&s, k.seed, if k.triangles > 2000 { 60 } else { 16 })) }
 
     // The picture: skin above, below it the eye and a lock of hair.
     let keep = k.texture / 8;
@@ -94,7 +95,7 @@ pub fn build(k: &Animal) -> Result<Scene, Bad> {
         if matches!(s.body.parts(q)[0].0.part, Part::Head | Part::Jaw) && s.head.local(q).z > 0.03 { 1.9 } else { 1.0 }
     }).collect();
     let sheet = sheet::sheet(&skin.p, &skin.tris, k.texture, keep, &fine);
-    let painter = Painter { species: kind.of, coat: &kind.coat, seed: k.seed, dead: k.dead, wounds: k.dead && k.age != Age::Young, dirt: k.dirt, gaunt: (kind.build.gaunt - 0.2).max(0.0), young: k.age == Age::Young, old: if k.age == Age::Old && !k.dead { 1.0 } else { 0.0 } };
+    let painter = Painter { species: kind.of, coat: &kind.coat, seed: k.seed, dead: k.dead, wounds: k.dead && k.age != Age::Young, dirt: k.dirt, gaunt: (kind.build.gaunt - 0.2).max(0.0), young: k.age == Age::Young, sleek: s.sleek, old: if k.age == Age::Old && !k.dead { 1.0 } else { 0.0 } };
     let size = k.texture;
     let leaf: Vec<AtomicU8> = (0..size * keep).map(|_| AtomicU8::new(255)).collect();
     let row = |y: usize| -> Vec<(Vec3, f32, f32)> {
@@ -284,10 +285,18 @@ fn spots(s: &Shape, p: Vec3, n: Vec3) -> Vec<(f32, Spot)> {
     let q = vec3(p.x.abs(), p.y, p.z);
     let m = vec3(if p.x < 0.0 { -n.x } else { n.x }, n.y, n.z);
     let open = [0.018f32, 0.05, 0.12].iter().map(|&r| (s.body.d(q + m * r) / r).clamp(0.0, 1.0)).sum::<f32>() / 3.0;
+    // How round the skin is here, over a hand's width and over a finger's: above 0 a ridge, below a hollow.
+    let curve = if s.sleek {
+        let a = m.cross(if m.y.abs() < 0.9 { Vec3::Y } else { Vec3::Z }).normalize();
+        let b = m.cross(a);
+        // Measured from the skin itself: the triangles lie a little beside it.
+        let on = q - m * s.body.d(q);
+        [0.045f32, 0.018].map(|r| [a, -a, b, -b].iter().map(|&t| s.body.d(on + t * r)).sum::<f32>() / (4.0 * r))
+    } else { [0.0; 2] };
     let head = s.head.local(q);
     let facing = m.dot(s.head.up);
     s.body.parts(p).into_iter().map(|(form, hit, share)| {
     let mouth = head.z > 0.12 && open < 0.55 && match form.part { Part::Jaw => facing > 0.45, Part::Head => facing < -0.6 && head.y < -0.03, _ => false };
-    (share, Spot { p, n, part: form.part, tint: if form.tint == Tint::Nose && hit.d > 0.004 { Tint::Coat } else { form.tint }, t: hit.t, side: hit.side, head, open, eye: q.distance(s.eye.at) / s.eye.r, mouth, back: s.back })
+    (share, Spot { p, n, part: form.part, tint: if form.tint == Tint::Nose && hit.d > 0.004 { Tint::Coat } else { form.tint }, t: hit.t, side: hit.side, head, open, curve, eye: q.distance(s.eye.at) / s.eye.r, mouth, back: s.back })
     }).collect()
 }
