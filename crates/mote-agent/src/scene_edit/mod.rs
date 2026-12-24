@@ -186,6 +186,9 @@ pub fn toggle(s: &mut Session) {
     with(s, |x, s| if x.open { x.close(s) } else { x.start(s) });
 }
 
+/// Metres above the ground where rising ends.
+const HIGHEST: f32 = 600.0;
+
 /// Once per frame, after the ticks and before drawing. `dt` is real time in seconds.
 pub fn update(s: &mut Session, dt: f64) {
     with(s, |x, s| x.update(s, dt));
@@ -465,6 +468,9 @@ impl Editor {
         let ray = space::sight(s, self.mouse.x, self.mouse.y);
         let far = space::reach(s, ray);
         let along = ray.map_or(Vec3::NEG_Z, |r| r.1);
+        if steps < 0.0 && along.y < 0.0 && matches!(self.eye(s), Eye::Deep { orthogonal: false, .. }) && space::above_ground(s, ray) > HIGHEST {
+            return;
+        }
         let mouse = self.mouse - s.game.world.screen_size() / 2.0;
         self.eye(s).zoom(steps, along, far, mouse);
     }
@@ -1334,7 +1340,12 @@ impl Editor {
                 let middle = s.game.world.screen_size() / 2.0;
                 let ray = space::sight(s, middle.x, middle.y);
                 self.pace += (space::reach(s, ray).min(1500.0) * 0.8 - self.pace) * (dt * 4.0).min(1.0);
-                self.pace.max(2.0)
+                let pace = self.pace.max(2.0);
+                // The higher, the faster would end in the haze within seconds, so rising has a pace and an end of its own.
+                if v.y > 0.0 {
+                    v.y = if space::above_ground(s, ray) > HIGHEST { 0.0 } else { v.y * (60.0 / pace).min(1.0) };
+                }
+                pace
             }
         };
         self.eye(s).fly(v * k * dt);

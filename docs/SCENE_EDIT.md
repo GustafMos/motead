@@ -8,7 +8,7 @@ it; Control+F6 then opens the editor.
 
 ## Looking around
 
-W A S D fly, Q and E go down and up, Shift is faster. The right button looks around (in 2D it moves the picture), the
+W A S D fly, Q and E go down and up (up to 600 m above the ground), Shift is faster. The right button looks around (in 2D it moves the picture), the
 middle button slides, the wheel goes to what the mouse points at. **Game's view** goes back to the game's camera. Space
 lets the game run while you edit.
 
