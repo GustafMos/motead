@@ -209,9 +209,15 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64) -> Buil
                     5 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.6, 0.8), rng.range(0.2, 0.4), ink("#8a9550", tone, sort::GRAIN), own),
                     4 => f.pair(at, turn, long as f32, rng.range(0.16, 0.26), 0.4, ink("#b89f68", tone, sort::GRAIN), own),
                     3 => {
-                        let green = ink("#5c8433", tone, sort::LEAFY);
-                        f.card(at, turn + 0.7, 1.15, 0.36, 1.3, green, own);
-                        f.card(at, turn + 0.7 + std::f32::consts::PI, 1.15, 0.36, 1.3, green, own + 1);
+                        // Roots of every size, not quite in line; some never came up.
+                        if rng.f() < 0.12 {
+                            continue;
+                        }
+                        let green = ink("#5a7238", tone * rng.range(0.8, 1.15), sort::LEAFY);
+                        let at = at + DVec2::new(rng.range(-0.22, 0.22) as f64, rng.range(-0.22, 0.22) as f64);
+                        let (turn, size) = (rng.range(0.0, 6.28), rng.range(0.6, 1.2));
+                        f.card(at, turn, 1.15 * size, 0.36 * size, 1.1, green, own);
+                        f.card(at, turn + rng.range(2.4, 3.8), 1.15 * size, 0.36 * size, 1.1, green, own + 1);
                     }
                     _ => match rng.below(5) {
                         0 => f.card(at, turn + rng.range(0.0, 3.0), 1.2, rng.range(0.4, 0.7), 0.1, ink(["#d8402c", "#5b7fd0"][rng.below(2)], 1.0, sort::FLOWER), own),
@@ -233,7 +239,7 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
     let many = (size / CELL) as i64;
     let first = (corner / CELL).floor();
     let warm = { let m = mix(&land.recipe, seed, corner + size / 2.0); land.recipe.bands[if m.2 < 0.5 { m.0 } else { m.1 }].stony > 0.6 };
-    let colors: &[&str] = if warm { &["#5f6b3a", "#74793f", "#4b5c32", "#7f8a5c"] } else { &["#4b6a2c", "#5d7a33", "#3f5a2c", "#6b7a36"] };
+    let colors: &[&str] = if warm { &["#5f6b3a", "#74793f", "#4b5c32", "#7f8a5c"] } else { &["#42592a", "#4f6530", "#384e2a", "#566430"] };
     for k in 0..many * many {
         let (x, z) = (first.x as i64 + k % many, first.y as i64 + k / many);
         let mut rng = Rng::new(seed ^ 341, x, z);
@@ -266,7 +272,7 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
 /// One bush of radius `r`: cards of leaves over half a ball.
 #[allow(clippy::too_many_arguments)]
 fn bush(b: &mut Build, base: Vec3, r: f32, high: f32, color: &str, bloom: Option<&str>, full: bool, rng: &mut Rng) {
-    let leaves = if full { 15 } else { 5 };
+    let leaves = if full { 26 } else { 5 };
     for i in 0..leaves {
         let up = (i as f32 + 0.5) / leaves as f32;
         let (sin, cos) = libm::sincosf(i as f32 * 2.399_963 + rng.range(-0.4, 0.4));
@@ -274,11 +280,11 @@ fn bush(b: &mut Build, base: Vec3, r: f32, high: f32, color: &str, bloom: Option
         let out = Vec3::new(cos * around, up, sin * around);
         let p = base + Vec3::new(out.x * r * 0.8, 0.25 + out.y * high * 0.72, out.z * r * 0.8);
         let look = (out + Vec3::new(rng.range(-1.0, 1.0), rng.range(-0.3, 1.0), rng.range(-1.0, 1.0)) * 0.8).normalize_or(Vec3::Y);
-        let wide = r * if full { 0.56 } else { 0.95 } * rng.range(0.85, 1.2);
+        let wide = r * if full { 0.46 } else { 0.95 } * rng.range(0.85, 1.2);
         let u = look.cross(if look.y.abs() > 0.9 { Vec3::X } else { Vec3::Y }).normalize_or(Vec3::X) * wide;
         let v = look.cross(u).normalize_or(Vec3::Y) * wide;
         let normal = Vec3::new(out.x * 0.7, out.y + 0.55, out.z * 0.7).normalize();
-        let c = if let (Some(blossom), true) = (bloom, up > 0.3 && i % 2 == 0) { paint(blossom, rng.range(0.85, 1.0), kind::LEAVES) } else { paint(color, rng.range(0.7, 1.3), kind::LEAVES) };
+        let c = if let (Some(blossom), true) = (bloom, up > 0.3 && i % 2 == 0) { paint(blossom, rng.range(0.85, 1.0), kind::LEAVES) } else { paint(color, rng.range(0.7, 1.2), kind::LEAVES) };
         b.quad_with([normal; 4], [p - u - v, p + u - v, p + u + v, p - u + v], [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y], c, [lerp(0.45, 1.0, up); 4]);
     }
 }
