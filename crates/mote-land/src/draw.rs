@@ -58,6 +58,10 @@ pub mod kind {
     pub const METAL: f32 = 1.0;
 
     pub const STEM: f32 = 0.0;
+    /// Limbs and branches inside the leaves.
+    pub const BRANCH: f32 = 0.1;
+    /// A card with the thin twigs at the end of a branch, for trees that have lost their leaves. It lies along the branch.
+    pub const TWIGS: f32 = 0.35;
     pub const NEEDLES: f32 = 0.25;
     pub const LEAVES: f32 = 0.5;
     pub const FAR_POINTED: f32 = 0.75;
@@ -1043,6 +1047,83 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
     }
 }
 
+/// A round piece of wood from `p` to `q`, three sides.
+fn limb(b: &mut Build, p: Vec3, q: Vec3, thick: f32, thin: f32, bark: [u8; 4]) {
+    let color = [bark[0], bark[1], bark[2], byte(kind::BRANCH)];
+    let along = (q - p).normalize_or(Vec3::Y);
+    let u = along.cross(if along.y.abs() > 0.9 { Vec3::X } else { Vec3::Y }).normalize_or(Vec3::X);
+    let v = along.cross(u);
+    let long = p.distance(q);
+    for i in 0..3 {
+        let ray = |i: usize| { let (s, c) = libm::sincosf(i as f32 / 3.0 * std::f32::consts::TAU); u * c + v * s };
+        let (m, n) = (ray(i + 1), ray(i));
+        b.quad_with([m, n, n, m], [p + m * thick, p + n * thick, q + n * thin, q + m * thin], [Vec2::ZERO, Vec2::X, Vec2::new(1.0, long), Vec2::new(0.0, long)], color, [0.55, 0.55, 0.8, 0.8]);
+    }
+}
+
+/// A card of twigs that grows from `p` to `q`, turned to the sky as far as its direction allows. uv.y runs along it.
+pub(crate) fn twigs(b: &mut Build, p: Vec3, q: Vec3, wide: f32, bark: [u8; 4], own: f32) {
+    let color = [bark[0], bark[1], bark[2], byte(kind::TWIGS)];
+    let along = (q - p).normalize_or(Vec3::Y);
+    let (s, c) = libm::sincosf(own * 2.4);
+    let side = along.cross(Vec3::Y + Vec3::new(c, 0.0, s) * 0.7).normalize_or(Vec3::X);
+    let face = side.cross(along);
+    let face = if face.y < 0.0 { -face } else { face };
+    // A step in the number of the card is a whole step in uv.x, by which every card is drawn differently.
+    let first = libm::floorf(own * 7.0) * 2.0;
+    let w = side * wide * 0.5;
+    b.quad_with([face; 4], [p - w, p + w, q + w, q - w], [Vec2::new(first, 0.0), Vec2::new(first + 1.0, 0.0), Vec2::new(first + 1.0, 1.0), Vec2::new(first, 1.0)], color, [0.7, 0.7, 1.0, 1.0]);
+}
+
+/// What holds the leaves of a round tree: limbs from the stem into every clump of leaves, branches on those, and twigs.
+fn limbs(b: &mut Build, t: &crate::recipe::Tree, seed: u64, clumps: &[(Vec3, f32)], bark: [u8; 4], full: bool) {
+    let mut rng = Rng::new(seed, 11, 4);
+    let tall = t.height;
+    let thick = (tall * 0.018).max(0.12);
+    let hangs = if t.name == "willow" { 0.75 } else { 0.0 };
+    let mut number = 0.0;
+    for (i, (middle, r)) in clumps.iter().enumerate() {
+        // Where the limb leaves the stem, and its bend on the way: out first, then up.
+        let far = Vec2::new(middle.x, middle.z).length();
+        let start = Vec3::Y * if t.pointed { (middle.y - r * 1.5).max(tall * 0.05) } else { (middle.y - far * 0.9 - r * 0.45).clamp(tall * 0.16, tall * 0.62) };
+        let bend = start.lerp(*middle, 0.5) + Vec3::new(middle.x, 0.0, middle.z) * 0.12 + Vec3::new(rng.range(-0.1, 0.1), rng.range(-0.05, 0.05), rng.range(-0.1, 0.1)) * *r;
+        let on = |f: f32| if f < 0.5 { start.lerp(bend, f * 2.0) } else { bend.lerp(*middle, f * 2.0 - 1.0) };
+        let w = thick * if far > 0.1 { 0.62 } else { 0.45 };
+        if !t.pointed {
+            limb(b, start, bend, w, w * 0.72, bark);
+            limb(b, bend, *middle, w * 0.72, w * 0.3, bark);
+        }
+        let many = if full { 9 } else { 4 };
+        for k in 0..many {
+            let y = 1.0 - 1.45 * (k as f32 + 0.5) / many as f32;
+            let (s, c) = libm::sincosf(k as f32 * 2.399_963 + i as f32 + rng.range(-0.3, 0.3));
+            let around = (1.0 - y * y).sqrt();
+            let out = Vec3::new(c * around, y, s * around);
+            let end = *middle + out * *r * rng.range(0.6, 0.8) * if t.pointed { Vec3::new(1.0, 1.7, 1.0) } else { Vec3::ONE };
+            let foot = if t.pointed { Vec3::Y * (end.y - r * rng.range(0.9, 1.5)).max(tall * 0.05) } else { on(rng.range(0.45, 0.95)) };
+            // Up at first, over the straight line.
+            let knee = foot.lerp(end, 0.5) + Vec3::Y * r * if hangs > 0.0 { 0.25 } else { -0.06 };
+            let w = w * rng.range(0.2, 0.32);
+            limb(b, foot, knee, w, w * 0.7, bark);
+            limb(b, knee, end, w * 0.7, w * 0.35, bark);
+            let way = ((end - knee).normalize_or(Vec3::Y) + out * 0.35 + Vec3::Y * (0.22 - hangs * 2.2)).normalize_or(Vec3::Y);
+            let long = r * rng.range(0.6, 0.85) * if hangs > 0.0 { 1.5 } else { 1.0 };
+            number += 1.0;
+            twigs(b, end - way * long * 0.22, end + way * long * 0.8, long * 0.95, bark, number);
+            let side = way.cross(Vec3::Y).normalize_or(Vec3::X);
+            for (from, turn) in [(0.35, 1.0), (0.7, -1.0)] {
+                let at = knee.lerp(end, from);
+                let way = (way + side * turn * rng.range(0.6, 1.1) + Vec3::Y * rng.range(-0.1, 0.35)).normalize_or(Vec3::Y);
+                let long = long * rng.range(0.65, 0.9);
+                number += 1.0;
+                if full || turn > 0.0 {
+                    twigs(b, at, at + way * long, long * 0.9, bark, number);
+                }
+            }
+        }
+    }
+}
+
 /// A leaf-covered shape: `full` for close by.
 pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool) -> Mesh {
     let mut rng = Rng::new(seed, 11, 3);
@@ -1079,6 +1160,13 @@ pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool) -> Mesh {
                 let (root, tip) = (Vec3::Y * (y + 0.3), out * r + Vec3::Y * (y - droop));
                 let normal = (out * 0.75 + Vec3::Y).normalize();
                 let color = ink(rng.range(0.75, 1.2), kind::NEEDLES);
+                if full || a % 2 == 0 {
+                    // The arm itself, and what hangs on it.
+                    let foot = Vec3::Y * (y + 0.1);
+                    let end = out * r * 0.85 + Vec3::Y * (y - droop * 0.8);
+                    limb(&mut b, foot, end, 0.035 * (1.0 - f * 0.6), 0.008, bark);
+                    twigs(&mut b, foot.lerp(end, 0.25), end + (end - foot) * 0.12, reach * 0.5, bark, a as f32);
+                }
                 b.quad_with([normal, normal, (Vec3::Y + out * 0.3).normalize(), (Vec3::Y + out * 0.3).normalize()], [tip - side, tip + side, root + side * 0.35, root - side * 0.35], [Vec2::new(0.0, 1.0), Vec2::new(1.0, 1.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 0.0)], color, [1.0, 1.0, 0.35, 0.35]);
             }
         }
@@ -1095,6 +1183,7 @@ pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool) -> Mesh {
                 (middle + Vec3::new(c * r * half, rng.range(-0.35, 0.5) * crown.y + if i == 0 { crown.y * 0.45 } else { 0.0 }, s * r * half), half * rng.range(0.5, 0.68))
             }).collect()
         };
+        limbs(&mut b, t, seed, &clumps, bark, full);
         let many = if full { if t.pointed { 26 } else { 30 } } else { 11 };
         for (m, r) in clumps {
             for i in 0..many {

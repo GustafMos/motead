@@ -296,6 +296,15 @@ fn bush(b: &mut Build, base: Vec3, r: f32, high: f32, color: &str, bloom: Option
         let c = if let (Some(blossom), true) = (bloom, up > 0.3 && i % 2 == 0) { paint(blossom, rng.range(0.85, 1.0), kind::LEAVES) } else { paint(color, rng.range(0.7, 1.2), kind::LEAVES) };
         b.quad_with([normal; 4], [p - u - v, p + u - v, p + u + v, p - u + v], [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y], c, [lerp(0.45, 1.0, up); 4]);
     }
+    // Its rods, from the ground outwards, for when it has no leaves.
+    let rods = if full { 11 } else { 3 };
+    for i in 0..rods {
+        let (sin, cos) = libm::sincosf(i as f32 * 2.399_963 + rng.range(-0.4, 0.4));
+        let lean = 0.25 + 0.7 * ((i as f32 + 0.5) / rods as f32).sqrt();
+        let foot = base + Vec3::new(cos, 0.0, sin) * r * 0.12;
+        let tip = base + Vec3::new(cos * r * lean, 0.1 + high * (1.12 - lean * 0.45) * rng.range(0.8, 1.05), sin * r * lean);
+        crate::draw::twigs(b, foot, tip, r * if full { 0.75 } else { 1.3 }, paint("#5a4a3a", 1.0, kind::TWIGS), i as f32);
+    }
 }
 
 /// Stones of a square: all of them, with gravel between, for close by, or only the large ones.

@@ -107,6 +107,7 @@ pub static RESOURCES: &[ResourceDef] = &[
             "Sampling: linear or nearest." filter: Str = "\"linear\"";
             "WGSL file with `fn surface(in: SurfaceIn, base: Surface) -> Surface`, and optionally `displace` to move vertices. See docs/RENDERING.md." shader: Asset = "\"\"";
             "Up to 16 numbers, vectors or colors for the shader, by name in alphabetical order." params: Map = "{}";
+            "On a model of a file: keep the colors and images of the file, and only add `shader` and `params`." keep: Bool = "false";
         },
         items: None,
         example: r##"{"albedo": "#c84", "roughness": 0.6}"##,

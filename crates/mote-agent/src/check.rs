@@ -292,6 +292,13 @@ impl Checker {
 
     fn others(&mut self, w: &World) {
         let shaders: Vec<_> = self.files.iter().filter(|f| f.ends_with(".wgsl")).map(|f| (f.clone(), self.text(f).unwrap_or_default())).collect();
+        // What a material file hands to its shader, where no scene has said it already.
+        for f in self.files.iter().filter(|f| f.ends_with(".mat")) {
+            let Some(v) = self.text(f).and_then(|t| serde_json::from_str::<serde_json::Value>(&strip_comments(&t)).ok()) else { continue };
+            if let (Some(shader), Ok(p)) = (v["shader"].as_str(), mote_model::params(&mote_core::Value::from_json(&v["params"]), false)) {
+                self.params.entry(shader.into()).or_insert(p);
+            }
+        }
         for (f, text) in &shaders {
             // A file that others include is checked with them.
             if shaders.iter().any(|(_, t)| t.lines().any(|l| l.trim().strip_prefix("#include").is_some_and(|n| n.trim().trim_matches('"') == f.as_str()))) {
