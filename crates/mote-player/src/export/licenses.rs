@@ -22,6 +22,9 @@ pub fn text(root: &Path, settings: &Settings, scripts: bool, compiler: bool) -> 
     if compiler {
         part("The C# compiler, Microsoft.CodeAnalysis (MIT)\n  https://github.com/dotnet/roslyn", "Copyright (c) .NET Foundation and Contributors. The licence is the one of .NET above.");
     }
+    if settings.steam.app_id != 0 {
+        part("Steamworks", "The library steam_api64.dll, libsteam_api.so or libsteam_api.dylib, where it comes with the game, is by Valve Corporation, all rights reserved.");
+    }
     let assets = DirAssets(root.into());
     let all = assets.list();
     let texts = texts(root, &all);

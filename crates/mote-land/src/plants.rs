@@ -121,6 +121,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
     let works = land.built();
     let built = |p: DVec2| mown.iter().any(|m| m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.7) || works.has_floor(p, 0.7);
     let warm = { let m = mix(&land.recipe, seed, corner + size / 2.0); let b = &land.recipe.bands[if m.2 < 0.5 { m.0 } else { m.1 }]; (b.stony > 0.6, b.relief < 60.0) };
+    let ways = land.ways(corner, corner + size, true);
     const CELL: f64 = 1.15;
     let many = (size / CELL) as i64;
     let first = (corner / CELL).floor();
@@ -131,6 +132,17 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
         let y = s.value(&s.height, at);
         let (road, river, paved) = (s.value(&s.road, at), s.value(&s.river, at), s.value(&s.paved, at));
         if river < -1.2 || y < 1.3 || y > 1900.0 {
+            continue;
+        }
+        // Between the points of the surface a path would be missed.
+        let spot = (road < 6.0).then(|| ways.at(at)).flatten();
+        let road = spot.map_or(road, |s| s.edge);
+        // Nobody steps between the ruts of a track.
+        if spot.is_some_and(|s| s.kind < 0.5 && s.edge < -1.15) {
+            if rng.f() < 0.55 && !built(at) {
+                let tone = rng.range(0.42, 0.56);
+                f.pair(at, rng.range(0.0, 6.28), rng.range(0.4, 0.8), rng.range(0.12, 0.3), rng.range(0.5, 0.9), colored(Vec3::new(tone, tone, tone * 0.9), sort::GRASS), rng.next() as u32);
+            }
             continue;
         }
         // The edge of a road is no line: grass comes in from the side in tufts, in towns out of the joints along the kerb.

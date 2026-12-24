@@ -1,5 +1,6 @@
 //! A tile set: which tiles there are, how they may be turned and which sides fit together.
 
+use crate::net::Net;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -50,6 +51,8 @@ struct File {
     border: Option<String>,
     #[serde(default)]
     fits: Vec<[String; 2]>,
+    #[serde(default)]
+    net: Option<Net>,
     tiles: BTreeMap<String, Tile>,
 }
 fn metre() -> [f32; 3] {
@@ -68,6 +71,8 @@ pub struct Set {
     pub cell: [f32; 3],
     /// By name, in alphabetical order.
     pub tiles: Vec<(String, Tile)>,
+    /// Which side forms one net, see `Net`.
+    pub net: Option<Net>,
     pub(crate) variants: Vec<Variant>,
     /// By variant. A tile does not become more frequent because it has more turns.
     pub(crate) weights: Vec<f64>,
@@ -103,8 +108,10 @@ impl Set {
             return Err("tile set: `tiles` is empty".into());
         }
         let known: std::collections::BTreeSet<&str> = file.tiles.values().flat_map(|t| t.sides.iter().chain([&t.up, &t.down])).map(String::as_str).collect();
-        for name in file.fits.iter().flatten().chain(&file.border) {
-            if !known.contains(name.as_str()) {
+        // Only the border may have a name of its own, for `fits`.
+        for name in file.fits.iter().flatten().chain(&file.border).chain(file.net.as_ref().map(|n| &n.side)) {
+            let edge = file.border.as_ref() == Some(name) && file.fits.iter().flatten().any(|f| f == name);
+            if !known.contains(name.as_str()) && !edge {
                 return Err(format!("tile set: no tile has a side {name:?}; there are {known:?}"));
             }
         }
@@ -153,14 +160,14 @@ impl Set {
         let edge = std::array::from_fn(|side| {
             let mut set = vec![0; words];
             for (i, v) in variants.iter().enumerate() {
-                if side > 3 || file.border.as_ref().is_none_or(|b| fit(b, socket(v, side), &file.fits)) {
+                if side > 3 || file.border.as_ref().is_none_or(|b| fit(b, socket(v, side), &file.fits) || file.net.as_ref().is_some_and(|n| n.side == socket(v, side))) {
                     put(&mut set, i);
                 }
             }
             set
         });
         let weights = variants.iter().map(|v| tiles[v.tile].1.weight / variants.iter().filter(|o| o.tile == v.tile).count() as f64).collect();
-        Ok(Set { cell: file.cell, tiles, variants, weights, words, beside, edge })
+        Ok(Set { cell: file.cell, net: file.net, tiles, variants, weights, words, beside, edge })
     }
 
     /// The turns that a tile may take, by its place in `tiles`.

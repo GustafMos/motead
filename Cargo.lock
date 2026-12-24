@@ -1987,6 +1987,7 @@ dependencies = [
  "mote-render",
  "mote-runtime",
  "mote-script",
+ "mote-steam",
  "serde",
  "serde_json",
  "tar",
@@ -2033,6 +2034,7 @@ dependencies = [
  "mote-physics",
  "mote-render",
  "mote-script",
+ "mote-steam",
  "mote-text",
  "mote-ui",
  "serde",
@@ -2060,6 +2062,16 @@ dependencies = [
  "mote-runtime",
  "mote-script",
  "serde_json",
+]
+
+[[package]]
+name = "mote-steam"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "mote-core",
+ "serde_json",
+ "zip",
 ]
 
 [[package]]

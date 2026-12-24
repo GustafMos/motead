@@ -70,6 +70,7 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
                 bring_dotnet(job, "win-x64", false)?;
                 job.notes.push("scripts were made on another system than the game is for, so .NET's runtime comes along (about 70 MB, 30 compressed); an export on that system is smaller".into());
             }
+            steam(job, target, out)?;
             job.notes.push("the program is not signed, so Windows warns when it was downloaded; sign it with signtool and your certificate".into());
         }
         "macos" => {
@@ -81,6 +82,7 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
             if let Some(l) = library {
                 write(&contents.join("Frameworks/scripts.dylib"), read(&l)?)?;
             }
+            steam(job, target, &contents.join("Frameworks"))?;
             sign(job, &out.join(format!("{name}.app")));
         }
         _ => {
@@ -90,8 +92,21 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
             if let Some(l) = library {
                 write(&out.join("scripts.so"), read(&l)?)?;
             }
+            steam(job, target, out)?;
             job.notes.push("the program needs a C library at least as new as this system's; build on an old distribution to reach more computers".into());
         }
+    }
+    Ok(())
+}
+
+/// Valve's library for a game on Steam. A release without it is whole and plays without Steam.
+fn steam(job: &mut Job, target: &str, to: &Path) -> Result<(), String> {
+    if job.settings.steam.app_id == 0 {
+        return Ok(());
+    }
+    match mote_steam::sdk::library(target) {
+        Ok(l) => write(&to.join(l.file_name().unwrap_or_default()), read(&l)?)?,
+        Err(e) => job.notes.push(format!("this release has no Steam, although mote.toml has an app_id: {e}")),
     }
     Ok(())
 }
@@ -115,6 +130,8 @@ fn open(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), String> {
         bring_dotnet(job, &rid, true)?;
         project::deliver(&job.out.join(ASSEMBLIES), &there)?;
     }
+    let out = job.out;
+    steam(job, target, out)?;
     let icon = icon(job)?;
     if target == "windows" {
         write(&job.out.join(format!("{}.exe", job.slug)), brand(&read(&exe)?, job, &icon)?)?;
