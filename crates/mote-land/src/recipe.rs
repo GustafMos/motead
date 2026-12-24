@@ -299,6 +299,9 @@ pub struct House {
     /// Flat for ruins and factories.
     #[serde(default)]
     pub flat: bool,
+    /// Towers of the simple shape, so that a town keeps its outline from far away.
+    #[serde(default)]
+    pub towers: Vec<Tower>,
     /// Stands wall to wall with its neighbours: no windows at its sides, and the ridge runs along the street.
     #[serde(default)]
     pub row: bool,
@@ -306,6 +309,20 @@ pub struct House {
     pub walls: Vec<String>,
     #[serde(default = "tiles")]
     pub roof: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tower {
+    /// From the middle of the house whose front looks along -z.
+    pub at: (f32, f32),
+    pub width: f32,
+    pub height: f32,
+    /// The roof over it, round as an onion or pointed.
+    pub cap: f32,
+    #[serde(default)]
+    pub pointed: bool,
+    pub color: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

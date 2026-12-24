@@ -56,6 +56,25 @@ to bridges, fords, gates and breaches and goes around mines and great forests wh
 are 100 m apart, so a game that shows the way finds the bridge between two of them with `Land.Bridges`.
 How much longer the ways of a recipe are: `cargo run --release -p mote-land --example ways -- <recipe.json> <seed>`.
 
+## Old towns
+
+`"layout": "old_town"` makes closed blocks: houses with `"row": true` stand wall to wall around yards, and a market square
+with the church lies beside the main crossing. Keys of the place:
+
+- `rows`, `corners`, `around_market`: houses with weights. Corners are as deep as wide, and their second front is on the
+  left of the first one. `houses` stand loosely around the old centre, which is `core` of the radius.
+- `once`: the first is the church in the square, the second the town hall that looks at it.
+- `market`: smallest and largest side of the square. `ring`: two boulevards and a wide road around the centre.
+- `tram`: tram lines along the boulevard from north to south and on the ring; rails, poles and wires are drawn.
+  `metro`: a line below the other boulevard, of which nothing is drawn.
+
+`Land.Lines()` gives the lines with their points and stops, `Land.Squares(point, radius)` the squares and parks. What
+drives, stands or waits there is up to the game.
+
+`"floors": [{"at": [x, z], "size": [w, d], "height": -30}]` keeps flat ground for cellars and tunnels, best where nobody
+comes, such as in the sea at the edge. It is solid until a script opens cells with `Crowd.SetCells`; where two overlap the
+later one counts, so platforms can be higher than the track.
+
 ## What is saved
 
 The recipe's path, the seed, which chunks are loaded, changed cells, felled trees and people. The land
@@ -115,7 +134,8 @@ for each tenth of a metre of half its width: `to_road` in `ground.wgsl` reads bo
 A kind of house in the recipe can name meshes of the project for close by: `"near": ["meshes/inn.mesh"]`, with the
 front along -z and the middle of the floor at the origin. A `LandMesh3D` with the part `near_houses`, placed before
 the one with `houses`, draws them within 130 m times `detail`, colored through the instance; farther away stands
-the simple shape. `"hip": 3.5` gives that one a roof with four slopes, 3.5 m high.
+the simple shape. `"hip": 3.5` gives that one a roof with four slopes, 3.5 m high,
+and `"towers": [{"at": [x, z], "width": 5, "height": 25, "cap": 9, "color": "#..."}]` towers with a round roof (`"pointed": true` for a spire).
 
 `Land.Sketch(corner, metres, cells)` gives rows of letters for a map: roads, water, woods, fields, paving.
 

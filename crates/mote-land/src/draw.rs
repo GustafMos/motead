@@ -1075,6 +1075,21 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
         // Down into the ground, so slopes show no gap.
         b.quad([p - up * 2.5, q - up * 2.5, q + up * tall, p + up * tall], [Vec2::new(-half, -2.5), Vec2::new(half, -2.5), Vec2::new(half, tall), Vec2::new(-half, tall)], if i == front_side { front } else if kind_.row && (i + front_side) % 2 == 1 { blank } else { wall }, [0.35, 0.35, 1.0, 1.0]);
     }
+    for t in &kind_.towers {
+        let (x, z) = match h.quarter % 4 { 0 => t.at, 1 => (t.at.1, -t.at.0), 2 => (-t.at.0, -t.at.1), _ => (-t.at.1, t.at.0) };
+        let (m, half) = (at + Vec3::new(x, 0.0, z), t.width / 2.0);
+        b.block(m, Vec3::X * half, Vec3::Z * half, 0.0, t.height, wall, wall);
+        let sheet = paint(&t.color, 1.0, kind::FLAT);
+        let rings: &[(f32, f32)] = if t.pointed { &[(1.2, 0.0), (0.8, 0.22), (0.0, 1.0)] } else { &[(1.12, 0.0), (0.88, 0.14), (1.06, 0.3), (0.26, 0.6), (0.0, 1.0)] };
+        for w in rings.windows(2) {
+            let ring = |(r, y): (f32, f32)| [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, z)| m + Vec3::new(x * r * half, t.height + y * t.cap, z * r * half));
+            let (lo, hi) = (ring(w[0]), ring(w[1]));
+            for i in 0..4 {
+                let (p, q, r, o) = (lo[(i + 1) % 4], lo[i], hi[i], hi[(i + 1) % 4]);
+                if w[1].0 == 0.0 { b.tri([p, q, r], [Vec2::ZERO; 3], sheet) } else { b.quad([p, q, r, o], [Vec2::ZERO; 4], sheet, [1.0; 4]) }
+            }
+        }
+    }
     let roof = paint(&kind_.roof, rng.range(0.75, 1.15), kind::ROOF);
     if let Some(rise) = kind_.hip {
         let over = 0.5;
