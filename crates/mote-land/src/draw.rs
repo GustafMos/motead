@@ -13,7 +13,8 @@
 //! | plants, rocks | see `plants.rs` | | `custom.y`: metres from which they are left out |
 
 use crate::ground::{For, Land, Surface, TreeAt, CHUNK};
-use crate::noise::{lerp, Rng};
+use crate::noise::{lerp, smoothstep, Rng};
+use crate::ways::{Ways, RISES};
 use crate::plants::{bushes, plants, stones};
 use mote_core::draw::{Made, Placed};
 use mote_core::glam::{DVec2, Vec2, Vec3, Vec4};
@@ -25,8 +26,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 const CELLS: usize = 32;
 /// Metres along the smallest and the largest tile.
 const LEAF: i32 = 64;
-/// Parts of a side of a square where roads meet.
-const MEETING: usize = 4;
+/// Parts of a side of a square with a road in it.
+const PARTS: usize = 4;
 const ROOT: i32 = 65536;
 /// Largest tile with single trees, with trees at all, and with houses.
 const TREES_NEAR: i32 = 128;
@@ -484,13 +485,20 @@ pub(crate) fn vertex(position: Vec3, normal: Vec3, uv: Vec2, color: [u8; 4]) -> 
     Vertex { position: position.into(), normal: normal.into(), tangent: [1.0, 0.0, 0.0, 1.0], uv: uv.into(), color, shade: [255; 4] }
 }
 
-/// The points of a square cut into `MEETING` by `MEETING`, on the same two triangles. `edge` gets the place in the
-/// square, 0 to 1, and what the corners say about the metres to the road there.
-fn meeting([a, b, c, d]: [Vertex; 4], edge: impl Fn(DVec2, f32) -> f32) -> Vec<Vertex> {
-    (0..(MEETING + 1) * (MEETING + 1)).map(|i| {
-        let f = DVec2::new((i % (MEETING + 1)) as f64, (i / (MEETING + 1)) as f64) / MEETING as f64;
-        let (x, z) = (f.x as f32, f.y as f32);
-        let mix = |a: f32, b: f32, c: f32, d: f32| if x >= z { a + x * (b - a) + z * (d - b) } else { a + z * (c - a) + x * (d - c) };
+/// The points of a square with a road in it, as finely as the road needs. Its corners are `v`, and at its sides it lies as
+/// they do, because wheels wear the ground down only where the squares are small.
+fn worn(v: [Vertex; 4], ways: &Ways, corner: DVec2, size: f64) -> Vec<Vertex> {
+    let part = size / PARTS as f64;
+    let wide = PARTS + 3;
+    // One more point on each side for the normals.
+    let spots: Vec<_> = (0..wide * wide).map(|i| ways.at(corner + (DVec2::new((i % wide) as f64, (i / wide) as f64) - 1.0) * part)).collect();
+    let rise = |i: usize| spots[i].map_or(0.0, |s| s.rise);
+    let [a, b, c, d] = v;
+    (0..(PARTS + 1) * (PARTS + 1)).map(|i| {
+        let (x, z) = (i % (PARTS + 1), i / (PARTS + 1));
+        let here = x + 1 + (z + 1) * wide;
+        let (u, w) = (x as f32 / PARTS as f32, z as f32 / PARTS as f32);
+        let mix = |a: f32, b: f32, c: f32, d: f32| if u >= w { a + u * (b - a) + w * (d - b) } else { a + w * (c - a) + u * (d - c) };
         let mut v = a;
         for k in 0..3 {
             v.position[k] = mix(a.position[k], b.position[k], c.position[k], d.position[k]);
@@ -500,11 +508,21 @@ fn meeting([a, b, c, d]: [Vertex; 4], edge: impl Fn(DVec2, f32) -> f32) -> Vec<V
             v.color[k] = mix(a.color[k] as f32, b.color[k] as f32, c.color[k] as f32, d.color[k] as f32).round() as u8;
         }
         v.uv = [0, 1].map(|k| mix(a.uv[k], b.uv[k], c.uv[k], d.uv[k]));
-        v.uv[0] = edge(f, v.uv[0]).clamp(-6.0, 30.0);
+        if let Some(s) = spots[here] {
+            v.uv[0] = s.edge.clamp(-6.0, 30.0);
+            if s.edge < 3.0 {
+                v.uv[1] = s.kind;
+            }
+            // Paving does not sink in.
+            let soft = 1.0 - 0.85 * smoothstep(0.6, 0.9, v.color[0] as f32 / 255.0);
+            v.position[1] += s.rise * soft;
+            let up = v.normal[1].max(0.05);
+            let lean = |k: usize, step: usize| v.normal[k] / up + (rise(here - step) - rise(here + step)) * soft / (2.0 * part as f32);
+            v.normal = Vec3::new(lean(0, 1), 1.0, lean(2, wide)).normalize().to_array();
+        }
         v
     }).collect()
 }
-
 fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> Tile {
     let step = k.0 as f64 / CELLS as f64;
     let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
@@ -516,6 +534,7 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> T
     // Woods far away are a layer of tops on the ground.
     let canopy = |i: usize| if step * CELLS as f64 > TREES as f64 { s.woods[i] * 9.0 } else { 0.0 };
     let height = |i: usize| s.height[i] + canopy(i);
+    let ways = if fine { land.ways(corner, corner + k.0 as f64, true) } else { Ways::default() };
     let mut v = Vec::with_capacity(n * n + n * 4);
     for z in 0..n {
         for x in 0..n {
@@ -555,37 +574,16 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> T
                     v.push(copy);
                 }
             }
-            // Between two points on either side of a road the distance to it does not just fall and rise
-            // again, so there the shader gets metres from the middle, and the width in hundreds.
             let near = points.iter().map(|p| s.road[*p]).fold(f32::MAX, f32::min);
-            let across = points.iter().any(|p| s.road_side[*p] > 0.0) && points.iter().any(|p| s.road_side[*p] <= 0.0);
-            // Where a road ends, its middle runs on but the road does not: the plain distance closes it there.
-            let goes_on = points.iter().all(|p| (s.road_side[*p].abs() - s.road_half[*p] - s.road[*p]).abs() < 1.0);
-            let one = points.iter().all(|p| s.road_of[*p] == s.road_of[points[0]]);
-            if fine && near < step as f32 * 0.5 && !one {
-                // Where roads meet, the nearest edge changes within the square, which only smaller ones can tell.
-                let mut roads: Vec<u32> = (0..16).map(|k| at(x, z) - 1 - s.n + k % 4 + k / 4 * s.n).filter(|p| s.road[*p] < step as f32 * 2.0).map(|p| s.road_of[p]).collect();
-                roads.sort_unstable();
-                roads.dedup();
-                let small = meeting(q.map(|q| v[q as usize]), |f, was| {
-                    let p = corner + (DVec2::new(x as f64, z as f64) + f) * step;
-                    roads.iter().filter_map(|of| land.to_edge(*of, p)).fold(None, |n: Option<f32>, d| Some(n.map_or(d, |n| n.min(d)))).unwrap_or(was)
-                });
+            if fine && near < RISES + step as f32 * 0.75 {
                 let first = v.len() as u32;
-                v.extend(small);
-                let row = MEETING as u32 + 1;
+                v.extend(worn(q.map(|q| v[q as usize]), &ways, corner + DVec2::new(x as f64, z as f64) * step, step));
+                let row = PARTS as u32 + 1;
                 for k in (0..row * (row - 1)).filter(|k| k % row < row - 1) {
                     let [a, b, c, d] = [k, k + 1, k + row, k + row + 1].map(|k| first + k);
                     idx.extend([a, d, b, a, c, d]);
                 }
                 continue;
-            } else if fine && near < step as f32 * 0.5 && across && one && goes_on && s.road_of[points[0]] < 1 << 31 {
-                for (q, p) in q.iter_mut().zip(points) {
-                    let mut copy = v[*q as usize];
-                    copy.uv[0] = (s.road_half[p] * 10.0).round() * 100.0 + s.road_side[p].clamp(-40.0, 40.0);
-                    *q = v.len() as u32;
-                    v.push(copy);
-                }
             }
             // Split as the crowd's ground is.
             let [a, b, c, d] = q;
