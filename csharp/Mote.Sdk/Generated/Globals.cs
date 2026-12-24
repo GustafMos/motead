@@ -41,6 +41,8 @@ public static partial class Crowd
 {
     /// <summary>New unit; returns its id. <c>team</c> is 0..31. <c>look</c> is a set of 64 bits, in C# <c>1L &lt;&lt; n</c>: every <c>CrowdInstance3D</c> whose <c>look</c> shares a bit draws the unit. <c>seed</c> only reaches the shader.</summary>
     public static int Add(Vector3 position, int team = 0, double speed = 1.5, double radius = 0.3, long look = 1, Color? color = null, double seed = 0, double scale = 1) { using var c = new Call("crowd.add"u8, 8); c.Add(position); c.Add(team); c.Add(speed); c.Add(radius); c.Add(look); c.Add(color ?? new Color(1f, 1f, 1f, 1f)); c.Add(seed); c.Add(scale); return c.Int(); }
+    /// <summary>Take a unit along in a boat or on a cart: at that height instead of on the ground, turned that way, and drawn smoothly between ticks. Make it a ghost first and call this each tick; <c>place</c> puts it back on the ground.</summary>
+    public static void Carry(int id, Vector3 position, double yaw) { using var c = new Call("crowd.carry"u8, 3); c.Add(id); c.Add(position); c.Add(yaw); c.Run(); }
     /// <summary>Follow another unit until the gap between both is <c>reach</c>, and stay with it.</summary>
     public static void Chase(int id, int target, double reach = 0.5, bool breaks = false) { using var c = new Call("crowd.chase"u8, 4); c.Add(id); c.Add(target); c.Add(reach); c.Add(breaks); c.Run(); }
     /// <summary>Remove all units and all ground.</summary>
