@@ -41,6 +41,7 @@ hit nothing but the floor, so aim them away from walls with `direction` and `spr
 `scale_curve` below 1 for smoke that swells at once and then slowly, `shaded` for light and shadow of the scene,
 `softness` so that clouds do not end in a line on the ground, `stretch` for sparks, `collide_floor` to let them bounce, and
 `hframes`, `vframes`, `random_turn` so that no two puffs are alike. A `seed` makes the same effect everywhere.
+`clear_view` names boxes that one looks into, such as houses without their roof: no rain or snow is drawn in front of or in them.
 
 A blast that looks heavy: a flash of 0.1 s, fire for less than half a second, earth thrown up with `damping`, a ring of
 dust for three seconds, a few sparks, debris, an `OmniLight3D` for as long as the flash, and `shake` of the camera.

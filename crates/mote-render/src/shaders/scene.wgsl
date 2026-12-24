@@ -261,7 +261,7 @@ fn revealed(at: vec3<f32>) -> f32 {
         }
         most = max(most, (1.0 - smoothstep(0.6, 1.0, aside / r.w)) * smoothstep(0.2, 1.0, far - along) * step(0.0, along));
     }
-    return most;
+    return most * g.origin.w;
 }
 /// How much of the sun a cloud takes away over a place, 0..1.
 fn cloud(at: vec3<f32>) -> f32 {

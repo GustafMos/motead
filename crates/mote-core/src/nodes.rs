@@ -765,6 +765,7 @@ Particles3D: GeometryInstance3D {
         "Bounce off a floor at the height of the node. `damping` has no effect then." collide_floor: Bool = false;
         "Way up out of that floor, for slopes." floor_normal: Vec3 = v3(0.0, 1.0, 0.0);
         "Speed that a bounce leaves." bounce: Float = 0.3, Range(0.0, 1.0);
+        "Boxes that are looked into, such as open houses, as their middle, half size, middle, half size and so on in the world. No particle is drawn in front of or inside them, so rain never seems to fall in a room." clear_view: List = list();
         "Same number, same particles. 0 takes one from the node." seed: Int = 0;
         "Counts up at each restart." restart_count: Int = 0, State;
         "Game time of the last restart in seconds." start_time: Float = 0.0, State;
@@ -809,6 +810,7 @@ Camera3D: Node3D {
         "Nearest visible distance." near: Float = 0.05, Range(0.001, 1000.0);
         "Farthest visible distance." far: Float = 1000.0, Range(0.1, 1e7);
         "Places that should stay in sight as [[x, y, z, radius], ...], the first 16. Shaders open up in front of them with `revealed`." reveal: List = list();
+        "How much of what opens for `reveal` also lets the light of the sun through, so that such a place in a wood is not dark. 0 keeps the whole shadow." reveal_light: Float = 0.0, Range(0.0, 1.0);
         "Remaining shake strength." shake_strength: Float = 0.0, State;
         "How fast the shake fades, per second." shake_decay: Float = 5.0;
         "Current shake offset." shake_offset: Vec3 = Vec3::ZERO, State;

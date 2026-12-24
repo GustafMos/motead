@@ -1303,12 +1303,14 @@ public partial class Particles3D : GeometryInstance3D
     public Vector3 FloorNormal { get => Prop.Vec3(this, 46); set => Prop.Set(this, 46, value); }
     /// <summary>Speed that a bounce leaves. Range 0..1. Default 0.3.</summary>
     public float Bounce { get => Prop.Float(this, 47); set => Prop.Set(this, 47, value); }
+    /// <summary>Boxes that are looked into, such as open houses, as their middle, half size, middle, half size and so on in the world. No particle is drawn in front of or inside them, so rain never seems to fall in a room. Reading gives a copy; assign it again to change it. Default [].</summary>
+    public List<Vector3> ClearView { get => Prop.Variant(this, 48).ToList<Vector3>(); set => Prop.Set(this, 48, Variant.FromList(value)); }
     /// <summary>Same number, same particles. 0 takes one from the node. Default 0.</summary>
-    public int Seed { get => Prop.Int(this, 48); set => Prop.Set(this, 48, value); }
+    public int Seed { get => Prop.Int(this, 49); set => Prop.Set(this, 49, value); }
     /// <summary>Counts up at each restart. Kept by the engine.</summary>
-    public int RestartCount { get => Prop.Int(this, 49); set => Prop.Set(this, 49, value); }
+    public int RestartCount { get => Prop.Int(this, 50); set => Prop.Set(this, 50, value); }
     /// <summary>Game time of the last restart in seconds. Kept by the engine.</summary>
-    public double StartTime { get => Prop.Double(this, 50); set => Prop.Set(this, 50, value); }
+    public double StartTime { get => Prop.Double(this, 51); set => Prop.Set(this, 51, value); }
     /// <summary>Emit from the start.</summary>
     public void Restart() { using var c = new Call(this, "restart"u8, 0); c.Run(); }
     /// <summary>For the engine.</summary>
@@ -1394,12 +1396,14 @@ public partial class Camera3D : Node3D
     public float Far { get => Prop.Float(this, 18); set => Prop.Set(this, 18, value); }
     /// <summary>Places that should stay in sight as [[x, y, z, radius], ...], the first 16. Shaders open up in front of them with <c>revealed</c>. Reading gives a copy; assign it again to change it. Default [].</summary>
     public List<Variant> Reveal { get => Prop.Variant(this, 19).ToList<Variant>(); set => Prop.Set(this, 19, Variant.FromList(value)); }
+    /// <summary>How much of what opens for <c>reveal</c> also lets the light of the sun through, so that such a place in a wood is not dark. 0 keeps the whole shadow. Range 0..1. Default 0.</summary>
+    public float RevealLight { get => Prop.Float(this, 20); set => Prop.Set(this, 20, value); }
     /// <summary>Remaining shake strength. Kept by the engine.</summary>
-    public float ShakeStrength { get => Prop.Float(this, 20); set => Prop.Set(this, 20, value); }
+    public float ShakeStrength { get => Prop.Float(this, 21); set => Prop.Set(this, 21, value); }
     /// <summary>How fast the shake fades, per second. Default 5.</summary>
-    public float ShakeDecay { get => Prop.Float(this, 21); set => Prop.Set(this, 21, value); }
+    public float ShakeDecay { get => Prop.Float(this, 22); set => Prop.Set(this, 22, value); }
     /// <summary>Current shake offset. Kept by the engine.</summary>
-    public Vector3 ShakeOffset { get => Prop.Vec3(this, 22); set => Prop.Set(this, 22, value); }
+    public Vector3 ShakeOffset { get => Prop.Vec3(this, 23); set => Prop.Set(this, 23, value); }
     /// <summary>Shake the view.</summary>
     public void Shake(double strength, double decay = 5) { using var c = new Call(this, "shake"u8, 2); c.Add(strength); c.Add(decay); c.Run(); }
     /// <summary>World position to window pixels; z is the distance, negative when behind.</summary>
