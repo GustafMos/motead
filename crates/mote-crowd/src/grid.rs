@@ -218,6 +218,21 @@ impl Grid {
             }
         }
     }
+    /// New ground for a tile that is there, because water froze or thawed. Of a tile that the game has changed, only cells
+    /// that are of the kinds in `of` both there and in `g` follow it: water that the game made on dry land stays.
+    pub fn swap(&mut self, at: (i32, i32), g: &Given, of: &[Kind]) {
+        let Some(i) = self.table.get(at) else { return };
+        let t = &mut self.tiles[i];
+        let (kinds, heights) = (g.kinds.clone(), g.heights.clone());
+        if t.given {
+            t.kinds = kinds;
+        } else {
+            t.kinds.iter_mut().zip(kinds.iter()).filter(|(k, new)| of.contains(k) && of.contains(new)).for_each(|(k, new)| *k = *new);
+            t.packed.replace(None);
+        }
+        t.heights = Some(heights);
+        self.note(Some(at));
+    }
     /// A tile that was changed, packed for [`Grid::restore`]. `None` when it is as it was given.
     pub fn changes(&self, tile: (i32, i32)) -> Option<Vec<u8>> {
         let t = &self.tiles[self.table.get(tile)?];
