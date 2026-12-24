@@ -513,7 +513,7 @@ impl Module for Lands {
     fn placed(&self, w: &World, node: NodeId, _alpha: f32, out: &mut Vec<Placed>) {
         let n = w.node(node);
         let (Some(land), true) = (&self.land, n.is(CrowdInstance3D::ID)) else { return };
-        let bits = n.i64(CrowdInstance3D::look);
+        let (bits, mask) = (n.i64(CrowdInstance3D::look), n.i64(CrowdInstance3D::look_mask));
         let mut heights = self.heights.borrow_mut();
         if heights.len() > 60_000 {
             heights.clear();
@@ -521,7 +521,7 @@ impl Module for Lands {
         self.folk.far(SEEN, |p, at, yaw, speed, walked| {
             let k = &self.folk.kinds[self.folk.kind[p as usize] as usize];
             let look = self.folk.look(p);
-            if look.bits & bits == 0 {
+            if !mote_core::draw::shares_look(look.bits, bits, mask) {
                 return;
             }
             let y = *heights.entry(((at.x / 2.0).floor() as i32, (at.y / 2.0).floor() as i32)).or_insert_with(|| land.height(at));

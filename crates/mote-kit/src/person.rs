@@ -37,6 +37,7 @@ pub struct Person {
     character: f32,
     skin: Option<String>,
     hair: Option<String>,
+    eyes: Option<String>,
     hair_style: Option<Hair>,
     beard: Option<Beard>,
     shirt: Option<String>,
@@ -92,7 +93,7 @@ pub enum Age { Baby, Child, Teen, Adult, Old }
 enum Features { European, African, Asian }
 #[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
-enum Hair { Short, Side, Long, Waves, Bun, Bald, Balding }
+enum Hair { Short, Side, Long, Waves, Bun, Bald, Balding, Coils, Curls, Rows }
 #[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Beard { None, Stubble, Moustache, Full }
@@ -110,7 +111,7 @@ impl Default for Person {
     fn default() -> Person {
         Person {
             kind: String::new(), seed: 1, outfit: None, figure: None, age: Age::Adult, family: None, height: None, weight: None, muscle: None, features: Features::European, character: 0.7,
-            skin: None, hair: None, hair_style: None, beard: None, shirt: None, jacket: None, vest: None, legs: None, shoes: None, boots: false, barefoot: false, sleeves: Sleeves::Long,
+            skin: None, hair: None, eyes: None, hair_style: None, beard: None, shirt: None, jacket: None, vest: None, legs: None, shoes: None, boots: false, barefoot: false, sleeves: Sleeves::Long,
             coat: 0.0, skirt: 0.0, stockings: None, hat: None, hat_style: HatStyle::Cap, scarf: None, gloves: None, pack: None, apron: None, belt: None, strap: None, armband: None, gas_mask: false,
             without: None, dirt: 0.3, dead: Dead::Is(false), faces: false, fingers: true, triangles: 8000,
         }
@@ -256,18 +257,26 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let mut pick = |given: &Option<String>, from: &[&str]| { let r = rng.below(from.len()); lin(given.as_deref().unwrap_or(from[r])) };
     let skin = blend(&k.skin, match k.features { Features::European => &SKINS, Features::African => &["#6b4632", "#4f3325", "#7d5540"], Features::Asian => &["#d3a57e", "#c69468", "#dcb48f"] }, &mut kin);
     let hair = blend(&k.hair, if k.age == Age::Old { &["#8e8a84", "#b5b1a9", "#6f6a64"] } else if k.features == Features::European { &HAIRS } else { &["#17130f", "#221a14"] }, &mut kin);
+    // In a dark face the white of the eyes is in the shade of the lids, or the eyes seem to glow.
+    let fair = ((skin.x + skin.y + skin.z) / 3.0 / 0.30).min(1.0);
+    let lip_red = if k.features == Features::African || fair < 0.45 { lin("#74332f") } else { lin("#a3473f") };
     let (shirt, jacket, legs, shoes) = (pick(&k.shirt, if k.age == Age::Baby { &["#a9b4bd", "#c4bda9", "#b7a7a2"] } else { &SHIRTS }), pick(&k.jacket, &JACKETS), pick(&k.legs, &LEGS), pick(&k.shoes, &SHOES));
     let woman = k.figure.unwrap_or(if rng.chance(0.5) { Figure::Woman } else { Figure::Man }) == Figure::Woman;
     let grown = matches!(k.age, Age::Adult | Age::Old);
     let baby = k.age == Age::Baby;
     let years = match k.age { Age::Baby => 1.0, Age::Child => 8.0, Age::Teen => 15.0, Age::Adult => rng.range(24.0, 50.0), Age::Old => rng.range(66.0, 82.0) };
+    // Tight curls: they are painted as small coils, not as strands.
+    let tight_curls = k.features == Features::African || matches!(k.hair_style, Some(Hair::Coils | Hair::Curls | Hair::Rows));
     let style = k.hair_style.unwrap_or(match (k.age, woman) {
         (Age::Baby, _) => Hair::Bald,
+        (_, true) if tight_curls => [Hair::Curls, Hair::Rows, Hair::Coils][rng.below(3)],
+        (Age::Old, _) if tight_curls => [Hair::Balding, Hair::Coils, Hair::Bald][rng.below(3)],
+        _ if tight_curls => [Hair::Coils, Hair::Coils, Hair::Curls][rng.below(3)],
         (_, true) => [Hair::Waves, Hair::Bun, Hair::Long][rng.below(3)],
         (Age::Old, _) => [Hair::Balding, Hair::Side, Hair::Bald][rng.below(3)],
         _ => [Hair::Side, Hair::Short, Hair::Side][rng.below(3)],
     });
-    let style = if k.gas_mask && k.hat.is_some() && matches!(style, Hair::Waves | Hair::Long | Hair::Bun) { Hair::Short } else { style };
+    let style = if k.gas_mask && k.hat.is_some() && matches!(style, Hair::Waves | Hair::Long | Hair::Bun) { Hair::Short } else if k.gas_mask && k.hat.is_some() && matches!(style, Hair::Curls | Hair::Rows) { Hair::Coils } else { style };
     let beard = k.beard.unwrap_or(if woman || !grown { Beard::None } else { [Beard::Stubble, Beard::None, Beard::Moustache, Beard::Stubble, Beard::Full][rng.below(5)] });
     let mut make = Build {
         man: if woman { 0.0 } else { 1.0 }, years,
@@ -286,7 +295,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     if rot == 0.0 {
         // At ease: lids a little lower than wide open, brows up in the middle, the corners of the mouth not hanging.
         let (lid, smile, brow) = (rng.range(0.03, 0.14), rng.range(0.08, 0.30), rng.range(0.05, 0.25));
-        for (n, v) in [("eyeBlink", lid), ("mouthSmile", smile), ("eyeSquint", 0.05)] {
+        // Narrow eyes are drawn on few points of the picture: open wide, they still have an iris.
+        let narrow = k.features == Features::Asian;
+        if narrow { make.more.push(("eye-scale-incr".to_string(), 0.8)); }
+        for (n, v) in [("eyeBlink", if narrow { 0.0 } else { lid }), ("eyeWide", if narrow { 0.45 } else { 0.0 }), ("mouthSmile", smile), ("eyeSquint", if narrow { 0.0 } else { 0.05 })] {
             for side in ["Left", "Right"] { make.more.push((format!("face:{n}{side}"), v)); }
         }
         make.more.push(("face:browInnerUp".to_string(), brow));
@@ -682,12 +694,12 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let line = if woman { 0.225 } else { 0.24 + 0.05 * bump(q.x.abs(), 0.27, 0.10) } + recede * 0.4 + 0.02 * step_at(0.12, 0.0, q.x.abs());
         // Parted hair falls to both sides over the forehead.
         let part = q.x + 0.11;
-        let line = if soft_hair { line - step_at(0.03, 0.34, part.abs()) * if part > 0.0 { 0.150 } else { 0.125 } } else { line } + (ragged.at(p.x + 5.0, p.z + 5.0) - 0.5) * 0.03;
+        let line = if soft_hair { line - step_at(0.03, 0.34, part.abs()) * if part > 0.0 { 0.150 } else { 0.125 } } else { line } + (ragged.at(p.x + 5.0, p.z + 5.0) - 0.5) * if tight_curls { 0.012 } else { 0.03 };
         let side = if woman { step_at(-0.04, -0.15, q.z) } else { step_at(-0.08, -0.22, q.z) };
         let behind = step_at(-0.40, -0.62, q.z);
         let mut low = line * (1.0 - side) + if woman { -0.10 } else { -0.03 } * side;
         low = low * (1.0 - behind) - 0.20 * behind;
-        if waves || style == Hair::Bun { low -= (low + 0.12).max(0.0) * step_at(-0.26, -0.34, q.z); }
+        if waves || matches!(style, Hair::Bun | Hair::Rows) { low -= (low + 0.12).max(0.0) * step_at(-0.26, -0.34, q.z); }
         low
     };
     // Where the crown of a balding man is bare: 0..1.
@@ -696,22 +708,30 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let mut hat_piece: Option<usize> = None;
     let mut hair_field: Option<Field> = None;
     let locks = Noise { cell: vec2(1.0 / 22.0, 0.8), seed: seed + 29, octaves: 2, wrap: 22 };
+    let knots = Noise { cell: vec2(1.0 / 15.0, 0.16), seed: seed + 30, octaves: 2, wrap: 15 };
     if has_hair {
         let covered = hat.is_some();
         let f = move |p: Vec3| {
             let q = q_of(p);
             let low = hair_low(p);
-            let mut t = match style { Hair::Short => 0.035, Hair::Side => 0.045 + 0.035 * step_at(0.15, 0.5, q.y), Hair::Balding => 0.028, Hair::Bun => 0.05, _ => 0.075 };
+            let mut t = match style { Hair::Short => 0.035, Hair::Side => 0.045 + 0.035 * step_at(0.15, 0.5, q.y), Hair::Balding => 0.028, Hair::Bun => 0.05, Hair::Coils => 0.045 + 0.025 * step_at(0.1, 0.5, q.y), Hair::Curls => if woman { 0.16 } else { 0.115 }, Hair::Rows => 0.035, _ => 0.075 };
             t += (-0.03 - t) * bare_top(q);
             if style == Hair::Side { t += 0.03 * step_at(-0.02, 0.1, q.x) * step_at(-0.1, 0.1, q.z) * step_at(0.3, 0.5, q.y); }
             // The parting.
-            if !matches!(style, Hair::Short | Hair::Balding) { t -= 0.022 * bump(q.x, -0.11, 0.02) * step_at(0.25, 0.4, q.y) * step_at(-0.5, -0.3, q.z); }
-            let rise = if style == Hair::Bun { 0.20 } else { 0.15 };
+            if !matches!(style, Hair::Short | Hair::Balding | Hair::Coils | Hair::Curls | Hair::Rows) { t -= 0.022 * bump(q.x, -0.11, 0.02) * step_at(0.25, 0.4, q.y) * step_at(-0.5, -0.3, q.z); }
+            let rise = match style { Hair::Bun => 0.20, Hair::Curls => 0.42, Hair::Coils => 0.28, _ => 0.15 };
             // Below the line it sinks into the head, and further down there is none, also not in the hollows of the neck.
-            let mut d = (scalp.at(p) - (t * step_at(low, low + rise, q.y) - 0.035 * step_at(low + 0.04, low, q.y)) * hs).max((low - 0.02 - q.y) * 1.5 * hs);
+            let mut d = (scalp.at(p) - (t * step_at(low, low + rise, q.y) - if tight_curls { 0.08 } else { 0.035 } * step_at(low + 0.04, low, q.y)) * hs).max((low - 0.02 - q.y) * 1.5 * hs);
             // Hair lies in locks: shallow furrows that run down it, deeper towards the ends.
             let lock = (locks.at(libm::atan2f(q.x, q.z + 0.30) / TAU + 0.5 + 0.03 * sin(q.y * 7.0), q.y * 0.5 + 3.0) - 0.5) * step_at(0.10, 0.30, vec2(q.x, q.z + 0.30).length());
-            d -= lock * if style == Hair::Short { 0.012 } else { 0.024 } * hs;
+            d -= match style {
+                // Small knots of curls all over, more of them where the hair is long.
+                Hair::Coils | Hair::Curls => (knots.at(libm::atan2f(q.x, q.z + 0.30) / TAU + 0.5, q.y + 3.0) - 0.5) * step_at(0.05, 0.25, vec2(q.x, q.z + 0.30).length()) * if style == Hair::Curls { 0.050 } else { 0.012 },
+                // Plaited rows from the forehead to the knot behind.
+                Hair::Rows => 0.008 * libm::cosf((libm::atan2f(q.x, q.z + 0.30) / TAU + 0.5) * 20.0 * TAU),
+                Hair::Short => lock * 0.012,
+                _ => lock * 0.024,
+            } * hs;
             if waves {
                 let end = hair_end;
                 // Long hair falls straight down from where the head is widest, and lies on shoulders and back.
@@ -725,7 +745,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 for cut in [(end - q.y) * hs, (q.y - 0.22) * hs, (q.z - front) * hs] { fall = -joined(-fall, -cut, 0.06 * hs); }
                 d = joined(d, fall, 0.045 * hs);
             }
-            if style == Hair::Bun { d = joined(d, ball(q, vec3(0.0, 0.08, (skull.z - between.z - long) / hs - 0.10), vec3(0.18, 0.16, 0.13)) * hs, 0.03 * hs); }
+            if matches!(style, Hair::Bun | Hair::Rows) { d = joined(d, ball(q, vec3(0.0, if style == Hair::Rows { 0.12 } else { 0.08 }, (skull.z - between.z - long) / hs - if style == Hair::Rows { 0.05 } else { 0.10 }), vec3(0.18, 0.16, 0.13)) * hs, 0.03 * hs); }
             if hood { return d.max(scalp.at(p) - 0.028 * hs).max((-0.22 - q.z) * hs).max((0.02 - q.y).max(q.y - 0.30) * hs); }
             // Under a hat it lies flat, and swells again slowly below the edge.
             if covered { d = d.max(scalp.at(p).max(-1.0) - (0.018 + 0.035 * step_at(-0.01, -0.09, brow(q)) + if waves { 0.12 * step_at(-0.05, -0.40, brow(q)) } else { 0.0 }) * hs); }
@@ -999,7 +1019,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                         let warm = 0.5 * bump(q.x.abs(), ex * 1.25, 0.10) * bump(q.y, -0.20, 0.09) + 0.55 * bump(q.x, 0.0, 0.07) * bump(q.y, -0.20, 0.08) + 0.5 * ear(i);
                         c = c.lerp(c * vec3(1.10, 0.72, 0.66), warm * (1.0 - rot));
                         let lip = d.mark("lips", i);
-                        c = c.lerp(if woman && grown && rot == 0.0 { lin("#a3473f") } else { skin * vec3(0.80, 0.50, 0.46) }, lip * 0.75);
+                        c = c.lerp(if woman && grown && rot == 0.0 { lip_red } else { skin * vec3(0.80, 0.50, 0.46) }, lip * 0.75);
                         // A shade in the corners of the eyes.
                         let socket = bump(q.x.abs(), ex, 0.10) * bump(q.y, 0.0, 0.06);
                         c *= 1.0 - (if woman { 0.12 } else { 0.18 } + 0.60 * rot) * socket;
@@ -1201,12 +1221,12 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let mut head_tris = fit(&sheet, &gone, &lost, (all * if hair_field.is_some() { 0.24 } else { 0.30 }) as usize, &want);
 
     // The picture: the head on top, a white band, and below it strands of hair that repeat sideways.
-    let (band, strip) = (0.885f32, 0.90f32);
+    let (band, strip) = if tight_curls { (0.785f32, 0.80f32) } else { (0.885, 0.90) };
     let cloth = paint::detail("cloth", 128, 0.8);
     // Hands are colored points under the weave of the cloth; the face must match them.
     let weave = cloth.color.iter().fold(Vec3::ZERO, |a, c| a + paint::linear(*c)) / cloth.color.len() as f32;
-    let eye_color = lin(if rot > 0.0 { "#8f9a8c" } else { ["#4a321c", "#3f5a68", "#4f593a", "#33210f", "#56707e"][if k.gas_mask { 0 } else { rng.below(5) }] });
-    let eye_white = lin(if rot > 0.0 { "#a3906c" } else { "#c9c0b0" });
+    let eye_color = lin(if rot > 0.0 { "#8f9a8c" } else { let i = if k.gas_mask { 0 } else { rng.below(5) }; k.eyes.as_deref().unwrap_or(if k.features == Features::European { ["#4a321c", "#3f5a68", "#4f593a", "#33210f", "#56707e"] } else { ["#2c1a0e", "#23140b", "#38220f", "#1e120a", "#2c1a0e"] }[i]) });
+    let eye_white = lin(if rot > 0.0 { "#a3906c" } else { "#c9c0b0" }) * (0.45 + 0.55 * fair);
     let ex = (eye[0].x - between.x) / hs;
     let brows = (!k.gas_mask && !baby).then(|| {
         let full = if woman { 0.016 } else { 0.021 } * rng.range(0.75, 1.4) * if k.age == Age::Child { 0.7 } else { 1.0 };
@@ -1315,7 +1335,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         }
         // Under a beard the skin has its color, so that no edge shows.
         c = c.lerp(hair * 0.74, 0.92 * step_at(-0.0095, -0.003, beard_thick(p, false)) * (1.0 - lips_on));
-        c = c.lerp(if woman && grown && rot == 0.0 { lin("#a3473f") } else { skin * vec3(0.80, 0.50, 0.46) }, lips_on * 0.78);
+        c = c.lerp(if woman && grown && rot == 0.0 { lip_red } else { skin * vec3(0.80, 0.50, 0.46) }, lips_on * 0.78);
         // The line between the lips.
         c *= 1.0 - 0.62 * bump(q.y, seam_at(q.x), 0.0065) * step_at(seam_l - 0.012, seam_l + 0.02, q.x) * step_at(seam_r + 0.012, seam_r - 0.02, q.x) * step_at(0.0, 0.05, q.z);
         if let Some((full, slant, arch, high)) = brows {
@@ -1329,7 +1349,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         }
         // Where hair grows, the scalp has its color: the hair itself begins a little further in.
         if has_hair || baby {
-            let root = q.y - hair_low(p) + (roots.at(p.x + p.z * 0.6 + 5.0, p.y + 5.0) - 0.5) * 0.028;
+            let root = q.y - hair_low(p) + (roots.at(p.x + p.z * 0.6 + 5.0, p.y + 5.0) - 0.5) * if tight_curls { 0.008 } else { 0.028 };
             let much = if baby { 0.4 * step_at(0.28, 0.42, q.y - 0.3 * (q.z + 0.3).min(0.0)) } else if hood { 0.0 } else { step_at(-0.015, 0.045, root) * (1.0 - bare_top(q)) * (1.0 - ear) };
             c = c.lerp(hair * 0.62, much * 0.94);
         }
@@ -1361,6 +1381,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 let out = (way + Vec3::Z * 0.7).normalize();
                 let free = [0.3f32, 0.9, 1.5, 2.1, 2.7, 3.5, 4.5].iter().map(|t| skin_finder.nearest(&body.p, &lid_t, e + way * eye_r + out * t * 0.001 * (hs / 0.21)).map_or(1.0, |f| f.2)).fold(1.0, f32::min);
                 let open = step_at(0.00022, 0.00034, free / (hs / 0.21));
+                // The fold under the lower lid lies as deep, but is no eye.
+                let open = open * step_at(-0.46, -0.38, way.y);
                 if open <= 0.0 { continue }
                 let look = vec3(x * 0.03, -0.02, 1.0).normalize();
                 let a = libm::acosf(way.dot(look).clamp(-1.0, 1.0));
@@ -1373,7 +1395,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 ball = ball.lerp(if rot > 0.0 { eye_white * 0.4 } else { Vec3::splat(0.006) }, step_at(0.215, 0.165, a));
                 // A small light in it, and the shade of the upper lid.
                 let spark = (way - vec3(x * 0.03 + 0.20, 0.20, 1.0).normalize()).length();
-                if rot == 0.0 { ball = ball.lerp(Vec3::splat(0.75), 0.8 * step_at(0.075, 0.04, spark)); }
+                if rot == 0.0 { ball = ball.lerp(Vec3::splat(0.35 + 0.40 * fair), 0.8 * step_at(0.075, 0.04, spark)); }
                 ball *= 1.0 - 0.5 * step_at(-0.05, 0.42, way.y);
                 c = c.lerp(ball * (0.75 + 0.25 * light), open);
                 eyed = (open, way.y);
@@ -1439,12 +1461,21 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         }
     }
     let (coarse, thin) = (Noise { cell: vec2(1.0 / 9.0, 0.9), seed: seed + 18, octaves: 3, wrap: 9 }, Noise { cell: vec2(1.0 / 37.0, 0.6), seed: seed + 19, octaves: 2, wrap: 37 });
+    let tuft = Noise { cell: vec2(1.0 / 32.0, 0.04), seed: seed + 32, octaves: 1, wrap: 32 };
+    let coil = Noise { cell: vec2(1.0 / 62.0, 0.021), seed: seed + 31, octaves: 1, wrap: 62 };
     for y in head_rows..high_px {
         for x in 0..side_px {
             let (a, v) = ((x as f32 + 0.5) / s_px, (y as f32 + 0.5) / high_px as f32);
             picture.push(if v < strip { Vec3::ONE } else {
                 let w = (v - strip) / (1.0 - strip);
-                hair * (0.76 + 0.32 * coarse.at(a, w) + 0.16 * thin.at(a, w * 1.7 + 3.0))
+                hair * if tight_curls {
+                    // Coils: bright specks with dark between them. Plaited rows have a dark parting and a bend every few millimetres.
+                    let speck = 0.45 * step_at(0.35, 0.70, coil.at(a, w + 5.0)) + 0.55 * step_at(0.35, 0.65, tuft.at(a, w + 9.0));
+                    let row = if style == Hair::Rows { let t = (a * 20.0).fract(); (0.45 + 0.75 * sin(t * PI)) * (0.85 + 0.25 * sin(w * 90.0 + (t - 0.5).abs() * 5.0)) } else { 1.0 };
+                    (0.45 + 1.25 * speck) * row
+                } else {
+                    0.76 + 0.32 * coarse.at(a, w) + 0.16 * thin.at(a, w * 1.7 + 3.0)
+                }
             });
         }
     }
@@ -1595,7 +1626,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         }
         for i in tris.iter().flatten().map(|&i| i as usize) {
             let uv = sheet.uv(i);
-            hv.push(Vertex { p: sheet.p[i], n: sheet.n[i], uv: vec2(uv.x * 2.0, strip + (1.0 - strip) * (0.30 + 0.60 * uv.y)), c: tint });
+            hv.push(Vertex { p: sheet.p[i], n: sheet.n[i], uv: vec2(uv.x * if tight_curls { 1.0 } else { 2.0 }, strip + (1.0 - strip) * if tight_curls { 0.06 + 0.88 * uv.y } else { 0.30 + 0.60 * uv.y }), c: tint });
             hw.push(four(&hung[i * count..(i + 1) * count]));
         }
         head_used += tris.len();
