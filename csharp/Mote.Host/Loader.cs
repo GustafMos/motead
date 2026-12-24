@@ -11,13 +11,14 @@ namespace Mote.Host;
 /// <summary>
 /// Loads game assemblies for mote-script's `CoreClr`. Each load gets its own collectible context with
 /// its own copy of Mote.Sdk, so dropping the context drops all code and state of that version. This
-/// assembly itself knows nothing about the SDK.
+/// assembly itself knows nothing about the SDK. In a release (`Mote.Release` in the runtime's settings)
+/// nothing is ever replaced, so files are mapped as they are and the machine code inside them is used.
 /// </summary>
 public static unsafe class Loader
 {
     delegate int DispatchFn(int op, nint input, int len, nint output, int cap);
 
-    sealed class Game(string path) : AssemblyLoadContext(Path.GetFileName(path), isCollectible: true)
+    sealed class Game(string path) : AssemblyLoadContext(Path.GetFileName(path), isCollectible: !Release)
     {
         readonly AssemblyDependencyResolver _resolver = new(path);
         internal DispatchFn? Dispatch;
@@ -25,6 +26,7 @@ public static unsafe class Loader
         /// <summary>Read into memory, so that a build can replace the files while they are in use.</summary>
         internal Assembly LoadFile(string file)
         {
+            if (Release) return LoadFromAssemblyPath(file);
             using var dll = new MemoryStream(File.ReadAllBytes(file));
             var pdb = Path.ChangeExtension(file, ".pdb");
             using var symbols = File.Exists(pdb) ? new MemoryStream(File.ReadAllBytes(pdb)) : null;
@@ -34,6 +36,7 @@ public static unsafe class Loader
         protected override nint LoadUnmanagedDll(string name) => _resolver.ResolveUnmanagedDllToPath(name) is { } p ? LoadUnmanagedDllFromPath(p) : 0;
     }
 
+    static readonly bool Release = AppContext.TryGetSwitch("Mote.Release", out var on) && on;
     static readonly object _lock = new();
     static Game?[] _games = new Game?[4];
 
@@ -63,7 +66,7 @@ public static unsafe class Loader
         catch (Exception e)
         {
             while (e is TargetInvocationException or TypeInitializationException && e.InnerException != null) e = e.InnerException;
-            g?.Unload();
+            if (!Release) g?.Unload();
             var text = Encoding.UTF8.GetBytes($"{e.GetType().Name}: {e.Message}");
             var n = Math.Min(text.Length, cap);
             Marshal.Copy(text, 0, (nint)error, n);
@@ -85,7 +88,7 @@ public static unsafe class Loader
             _games[handle] = null;
             if (g == null) return;
             g.Dispatch = null;
-            g.Unload();
+            if (!Release) g.Unload();
         }
     }
 }

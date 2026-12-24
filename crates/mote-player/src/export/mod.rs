@@ -30,7 +30,7 @@ pub struct ExportOptions {
     /// Player to use: a `mote-game` program, or a folder made by [`web_player`]. Without it the
     /// one that came with the engine is used, or one is built from the engine's source.
     pub player: Option<PathBuf>,
-    /// Compiled scripts to use. Needed to export for another system than this one, because
+    /// Compiled scripts to use. Needed for macOS on another system, and smaller for Windows, because
     /// .NET compiles machine code only for the system it runs on.
     pub scripts: Option<PathBuf>,
     /// Web: compile scripts to wasm code. Several times faster scripts, larger download.
@@ -90,8 +90,8 @@ pub fn export(root: &Path, target: &str, out: &Path, options: &ExportOptions) ->
     let root = &mote_script::project::real_path(root).map_err(|e| format!("{}: {e}", root.display()))?;
     let settings = read_settings(root)?;
     let has_scripts = has_scripts(root)?;
-    if has_scripts && target != "web" && target != host() && options.scripts.is_none() {
-        let script = match target { "windows" => "scripts.dll", "macos" => "scripts.dylib", _ => "scripts.so" };
+    if has_scripts && !["web", "windows", host()].contains(&target) && options.scripts.is_none() {
+        let script = if target == "macos" { "scripts.dylib" } else { "scripts.so" };
         return Err(format!(
             "this game has C# scripts, and .NET compiles them to machine code only on the system they are for. Either run `mote export {target}` on {target}, or let \
              GitHub build all systems: `mote export --ci` writes the workflow. If you already have a {script} from there, pass it as the scripts option."

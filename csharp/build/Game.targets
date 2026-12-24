@@ -13,6 +13,29 @@
     <CompilerVisibleProperty Include="MSBuildProjectDirectory" />
   </ItemGroup>
 
+  <!-- .NET for the players' system, in the folders in which its starter looks for it. Without the parts for
+       debuggers, one of which may not be passed on. -->
+  <ItemGroup Condition="'$(MoteTarget)' == 'bundled'">
+    <PackageDownload Include="$(MoteRuntimePack)" Version="[$(BundledNETCoreAppPackageVersion)]" />
+  </ItemGroup>
+  <Target Name="MoteRuntime" AfterTargets="Publish" Condition="'$(MoteTarget)' == 'bundled'">
+    <PropertyGroup>
+      <_MotePack>$(NuGetPackageRoot)/$(MoteRuntimePack.ToLowerInvariant())/$(BundledNETCoreAppPackageVersion)</_MotePack>
+      <_MoteFiles>$(_MotePack)/runtimes/$(RuntimeIdentifier)</_MoteFiles>
+      <_MoteDotnet>$(PublishDir)/../dotnet</_MoteDotnet>
+    </PropertyGroup>
+    <ItemGroup>
+      <_MoteStarter Include="$(_MoteFiles)/native/*hostfxr.*" />
+      <_MoteRuntime Include="$(_MoteFiles)/native/*;$(_MoteFiles)/lib/net10.0/*"
+                    Exclude="$(_MoteFiles)/native/*hostfxr.*;$(_MoteFiles)/native/*DiaSymReader*;$(_MoteFiles)/native/*mscordaccore*;$(_MoteFiles)/native/*mscordbi*;$(_MoteFiles)/native/createdump*;$(_MoteFiles)/native/*clrgc*;$(_MoteFiles)/native/*.a;$(_MoteFiles)/native/*.lib;$(_MoteFiles)/native/*.dbg" />
+      <_MoteNotices Include="$(_MotePack)/LICENSE.TXT;$(_MotePack)/THIRD-PARTY-NOTICES.TXT" />
+    </ItemGroup>
+    <RemoveDir Directories="$(_MoteDotnet)" />
+    <Copy SourceFiles="@(_MoteStarter)" DestinationFolder="$(_MoteDotnet)/host/fxr/$(BundledNETCoreAppPackageVersion)" />
+    <Copy SourceFiles="@(_MoteRuntime)" DestinationFolder="$(_MoteDotnet)/shared/Microsoft.NETCore.App/$(BundledNETCoreAppPackageVersion)" />
+    <Copy SourceFiles="@(_MoteNotices)" DestinationFolder="$(_MoteDotnet)" />
+  </Target>
+
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" Condition="'$(MoteTarget)' != 'web'" />
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk.WebAssembly" Condition="'$(MoteTarget)' == 'web'" />
 </Project>

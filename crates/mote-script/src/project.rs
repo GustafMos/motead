@@ -51,10 +51,10 @@ pub fn dotnet_root() -> Option<PathBuf> {
 
 const INSTALL: &str = "Install the .NET 10 SDK from https://dotnet.microsoft.com/download, or set DOTNET_ROOT to where it is.";
 
-/// The library that starts the runtime, in its newest version.
+/// The library that starts the runtime, in its newest version, from this .NET or the installed one.
 #[cfg(feature = "native")]
-pub(crate) fn hostfxr() -> Result<PathBuf, String> {
-    let root = dotnet_root().ok_or("no .NET found")?;
+pub(crate) fn hostfxr(root: Option<&Path>) -> Result<PathBuf, String> {
+    let root = root.map(Path::to_path_buf).or_else(dotnet_root).ok_or("no .NET found")?;
     let version = |p: &Path| -> Vec<u32> { p.file_name().unwrap_or_default().to_string_lossy().split(['.', '-']).map_while(|x| x.parse().ok()).collect() };
     let dir = std::fs::read_dir(root.join("host/fxr")).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).max_by_key(|p| version(p)).ok_or("host/fxr is empty")?;
     Ok(dir.join(if cfg!(windows) { "hostfxr.dll" } else if cfg!(target_os = "macos") { "libhostfxr.dylib" } else { "libhostfxr.so" }))
@@ -306,6 +306,30 @@ pub fn publish_native(root: &Path, rid: &str, static_lib: bool) -> Result<BuildR
     };
     let file = out.join(project.file_stem().unwrap_or_default()).with_extension(ext);
     run(root, &project, &["publish", "-c", "Release", "-r", rid, "-p:MoteTarget=native", kind, "-o", &out.to_string_lossy()], file)
+}
+
+/// Compile for a desktop system that need not be this one, `rid` being `win-x64` for example, and
+/// fetch .NET's runtime for it. `scripts` and `dotnet` in the result's folder both belong next to the
+/// game, see [`crate::CoreClr::bundled`]. Larger than [`publish_native`], and quick to start all the same,
+/// because the scripts hold machine code already.
+pub fn publish_bundled(root: &Path, rid: &str) -> Result<BuildResult, String> {
+    let project = prepare(root)?;
+    let base = plain(root).join(format!(".mote/bin/bundled-{rid}"));
+    let _ = std::fs::remove_dir_all(&base);
+    let out = base.join("scripts");
+    let r = run(root, &project, &["publish", "-c", "Release", "-r", rid, "-p:MoteTarget=bundled", "-o", &out.to_string_lossy()], base)?;
+    if !r.ok {
+        return Ok(r);
+    }
+    let sdk = sdk_binaries()?;
+    let read = |f: &str| std::fs::read(sdk.join(f)).map_err(|e| format!("{}: {e}", sdk.join(f).display()));
+    let config = "Mote.Host.runtimeconfig.json";
+    let mut settings: serde_json::Value = serde_json::from_slice(&read(config)?).map_err(|e| format!("{config}: {e}"))?;
+    settings["runtimeOptions"]["configProperties"]["Mote.Release"] = true.into();
+    for (name, data) in [("Mote.Host.dll", read("Mote.Host.dll")?), (config, settings.to_string().into_bytes())] {
+        std::fs::write(out.join(name), data).map_err(|e| format!("{}: {e}", out.join(name).display()))?;
+    }
+    Ok(r)
 }
 
 /// Compile for browsers. `.mote/bin/web/wwwroot/_framework` then goes next to the page as

@@ -6,6 +6,8 @@
 //!   game.pack                              Resources/game.pack
 //!   scripts.dll|so                         Frameworks/scripts.dylib
 //! ```
+//!
+//! Instead of the library there may be `scripts/` with .NET assemblies and `dotnet/` with the runtime for them.
 
 use mote_runtime::{Game, Options};
 use mote_script::CSharpHost;
@@ -14,11 +16,19 @@ use std::rc::Rc;
 
 pub const PACK: &str = "game.pack";
 pub const SCRIPTS: &str = if cfg!(windows) { "scripts.dll" } else if cfg!(target_os = "macos") { "scripts.dylib" } else { "scripts.so" };
+/// Folders of a release that brings .NET along.
+pub const ASSEMBLIES: &str = "scripts";
+pub const DOTNET: &str = "dotnet";
+
+fn bundled(dir: &Path) -> Option<PathBuf> {
+    Some(dir.join(ASSEMBLIES)).filter(|d| d.join("Mote.Host.dll").is_file())
+}
 
 /// The files of a released game on this computer.
 #[derive(Clone, Debug)]
 pub struct Release {
     pub pack: PathBuf,
+    /// A library, or the folder `scripts` with assemblies, which has `dotnet` beside it.
     pub scripts: Option<PathBuf>,
 }
 
@@ -27,13 +37,14 @@ impl Release {
     pub fn beside(exe: &Path) -> Option<Release> {
         let dir = exe.parent()?;
         let find = |name: &str, folder: &str| [dir.join(name), dir.join("..").join(folder).join(name)].into_iter().find(|p| p.is_file());
-        Some(Release { pack: find(PACK, "Resources")?, scripts: find(SCRIPTS, "Frameworks") })
+        Some(Release { pack: find(PACK, "Resources")?, scripts: find(SCRIPTS, "Frameworks").or_else(|| bundled(dir)) })
     }
 
     /// A pack given by name; scripts lie next to it.
     pub fn of_pack(pack: &Path) -> Release {
         let scripts = pack.with_file_name(SCRIPTS);
-        Release { pack: pack.into(), scripts: scripts.is_file().then_some(scripts) }
+        let folder = || bundled(pack.parent()?);
+        Release { pack: pack.into(), scripts: scripts.is_file().then_some(scripts).or_else(folder) }
     }
 
     /// `scripted`: a recording must not depend on the player's saved games, nor change them.
@@ -51,6 +62,7 @@ impl Release {
             options.store = mote_runtime::Storage(Rc::new(mote_runtime::FileStore::new(data_dir(&settings.id).join("saves"))));
         }
         let host = match &self.scripts {
+            Some(p) if p.is_dir() => Some(Rc::new(CSharpHost::new(mote_script::CoreClr::bundled(p, &p.with_file_name(DOTNET))?)?)),
             Some(p) => Some(Rc::new(CSharpHost::new(mote_script::NativeLibrary::load(p)?)?)),
             None => None,
         };

@@ -7,7 +7,7 @@ test plays the sample games there and compares fingerprints of the game's state 
 |---|---|---|---|
 | Linux x64 | Checked here on X11 with a software renderer. Wayland and arm64 should work, not tried. | Vulkan, OpenGL | NativeAOT library |
 | Web | Checked here in Chromium, with WebGL2 and with WebGPU. Firefox and Safari not tried. | WebGPU, else WebGL2 | .NET's wasm runtime |
-| Windows x64 | Checked by the CI job `windows` on real Windows with a software renderer, with scripts. Without scripts also here under Wine (Vulkan; Direct3D 12 does not work there). No real graphics card tried. | Direct3D 12, Vulkan, OpenGL | NativeAOT library |
+| Windows x64 | Checked by the CI job `windows` on real Windows with a software renderer, with scripts. Also here under Wine (Vulkan; Direct3D 12 does not work there). No real graphics card tried. | Direct3D 12, Vulkan, OpenGL | NativeAOT library; .NET's runtime when exported from another system |
 | macOS 12+ | Checked by the CI job `macos` in `.github/workflows/tests.yml` on macOS 15, with scripts. | Metal | NativeAOT library |
 | Consoles | No port exists. See below for what one needs and what can be checked today. | | NativeAOT, static |
 | Android, iOS | Not supported as apps. The web release takes touch input. | | |
@@ -43,9 +43,11 @@ next to pictures and sounds by others. Show their makers in the game too where t
 `scripts/licenses.py` renews the part of the engine after a change of its packages.
 
 **What needs what.** Scripts are compiled by .NET's NativeAOT, which works only for the system it runs
-on. So a game with scripts is exported for Windows on Windows and for macOS on macOS; `--ci` does this
-without owning the computers. A game without scripts, or with `--scripts <library>` from such a build, can
-be exported from Linux to Windows (`rustup target add x86_64-pc-windows-gnu`, package `mingw-w64`). The
+on. So a game with scripts is exported for macOS on macOS, and best for Windows on Windows; `--ci` does this
+without owning the computers. From Linux to Windows (`rustup target add x86_64-pc-windows-gnu`, package
+`mingw-w64`) the scripts go as .NET assemblies with machine code inside, in `scripts/`, and .NET's runtime for
+Windows, from NuGet, in `dotnet/`. That adds about 70 MB, 30 compressed; players install nothing, and the game
+plays the same. With `--scripts <library>` from a build on Windows neither is needed. The
 macOS player links Apple's frameworks and can only be built on a Mac. The web can be exported anywhere
 (`rustup target add wasm32-unknown-unknown`; `wasm-opt` 120 or later, from
 binaryen's releases, makes it a quarter smaller; scripts with `--aot`

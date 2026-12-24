@@ -108,7 +108,7 @@ fn a_web_release_plays_like_the_project() {
     }
 }
 
-/// Another system made here: no scripts, because .NET cannot compile them for it.
+/// Another system made here, once without scripts.
 #[test]
 fn a_windows_release_plays_like_the_project() {
     if !has("which", &["wine"]) || !has("which", &["x86_64-w64-mingw32-gcc"]) || !has("which", &["Xvfb"]) {
@@ -125,6 +125,26 @@ fn a_windows_release_plays_like_the_project() {
     }
     let replay = reference(&root, &BTreeMap::new(), 300).unwrap();
     println!("{:#?}", verify(&out, &replay, Some(&root), Some(&root.join("dist/windows.png"))).unwrap());
+}
+
+/// Scripts for another system: .NET's runtime comes along, and none has to be installed.
+#[test]
+fn a_windows_release_brings_dotnet_for_its_scripts() {
+    if !ready() || !has("which", &["wine"]) || !has("which", &["x86_64-w64-mingw32-gcc"]) || !has("which", &["Xvfb"]) {
+        return skip("Wine, MinGW and Xvfb");
+    }
+    let root = game("coins", "windows/coins");
+    let out = root.join("dist/windows");
+    let r = export(&root, "windows", &out, &ExportOptions::default()).unwrap();
+    let has = |f: &str| r.files.keys().any(|k| k.ends_with(f));
+    for f in ["scripts/Game.dll", "scripts/Mote.Sdk.dll", "scripts/Mote.Host.dll", "/hostfxr.dll", "/coreclr.dll", "dotnet/LICENSE.TXT", "dotnet/THIRD-PARTY-NOTICES.TXT"] {
+        assert!(has(f), "{f} is missing");
+    }
+    // What is only for debuggers stays out; Microsoft's own licence covers one of these.
+    for f in ["Microsoft.DiaSymReader.Native.amd64.dll", "mscordbi.dll", "createdump.exe", ".pdb", "Mote.Sdk.xml"] {
+        assert!(!has(f), "{f} is in the release");
+    }
+    println!("{:#?}", verify(&out, &recording(&root), Some(&root), Some(&root.join("dist/windows.png"))).unwrap());
 }
 
 /// The talk of a page on claude.ai, with a stand-in for what claude.ai offers.
@@ -360,7 +380,7 @@ fn errors_stop_an_export() {
 fn exports_explain_what_they_cannot_do() {
     let root = game("coins", "refuse/coins");
     let to = |target: &str| export(&root, target, &root.join("dist/x"), &ExportOptions::default()).unwrap_err();
-    assert!(to("windows").contains("--ci"), "{}", to("windows"));
+    assert!(to("macos").contains("--ci"), "{}", to("macos"));
     assert!(to("console").contains("PLATFORMS.md"));
     assert!(to("ps5").contains("web, windows, macos, linux"));
     let (file, text) = workflow(&root).unwrap();
