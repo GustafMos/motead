@@ -150,6 +150,12 @@ pub enum InputEvent {
     Screen { width: f32, height: f32 },
     /// Release everything, for example when the window loses focus.
     ReleaseAll,
+    /// Something a player wants in the shared game. On every computer in the same beat.
+    Order(crate::net::Order),
+    /// The shared game stands still in this tick, see `net.rs`.
+    Waiting,
+    /// The connection to the other players changed.
+    Link(Box<crate::net::Link>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,8 +191,17 @@ pub struct Input {
     pub screen: Option<(f32, f32)>,
     /// Script request: hide and lock the mouse.
     pub mouse_captured: bool,
+    /// Ticks in which the shared game went on, see `net.rs`.
+    #[serde(default)]
+    pub beat: u64,
+    #[serde(default, skip_serializing_if = "is_plain")]
+    pub link: crate::net::Link,
     /// Events of this tick, for `_Input` and the UI.
     pub events: Vec<InputEvent>,
+}
+
+fn is_plain(l: &crate::net::Link) -> bool {
+    *l == Default::default()
 }
 
 impl Input {
@@ -295,6 +310,8 @@ impl Input {
                 }
             },
             InputEvent::Text { .. } => {}
+            InputEvent::Link(l) => self.link = (**l).clone(),
+            InputEvent::Order(_) | InputEvent::Waiting => {}
             InputEvent::Screen { width, height } => self.screen = Some((width.max(1.0), height.max(1.0))),
             InputEvent::Action { action, strength } => {
                 if *strength > 0.0 {

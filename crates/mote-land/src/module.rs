@@ -426,8 +426,8 @@ impl Module for Lands {
         "land"
     }
     fn tick(&mut self, w: &mut World, phase: Phase, dt: f64) {
-        let Some(land) = self.land.clone().filter(|_| phase == Phase::Input && !w.paused) else { return };
-        let tick = w.tick;
+        let Some(land) = self.land.clone().filter(|_| phase == Phase::Input && !w.still()) else { return };
+        let tick = w.beat();
         w.with_module::<Crowd, _>(|_, crowd| {
             self.stream(crowd, tick);
             self.folk.tick(&land, crowd, dt);
@@ -468,6 +468,9 @@ impl Module for Lands {
             });
         }
         view.draw(land, &self.felled, &self.hidden, part, n.f32(LandMesh3D::detail), eye, out);
+    }
+    fn shared(&self) -> bool {
+        true
     }
     fn save(&self) -> Vec<u8> {
         if self.path.is_empty() {
