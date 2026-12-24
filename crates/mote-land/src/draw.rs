@@ -1486,42 +1486,61 @@ pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool, dress: Dress)
     let thick = (tall * 0.018).max(0.12);
     let bark = paint(if t.name == "birch" { "#c9c4b8" } else { "#5a4a3a" }, 1.0, kind::STEM);
     let sides = if full { 6 } else { 3 };
-    let top = tall * if conifer { 0.95 } else { 0.7 };
+    let (top, tip) = if conifer { (tall * 0.96, 0.08) } else { (tall * 0.7, 0.3) };
     for i in 0..if stem { sides } else { 0 } {
         let ray = |i: usize| { let (s, c) = libm::sincosf(i as f32 / sides as f32 * std::f32::consts::TAU); Vec3::new(c, 0.0, s) };
         let (p, q) = (ray(i + 1), ray(i));
-        b.quad_with([p, q, q, p], [p * thick * 1.3 - Vec3::Y * 0.6, q * thick * 1.3 - Vec3::Y * 0.6, q * thick * 0.3 + Vec3::Y * top, p * thick * 0.3 + Vec3::Y * top], [Vec2::ZERO, Vec2::new(1.0, 0.0), Vec2::new(1.0, top), Vec2::new(0.0, top)], bark, [0.8, 0.8, 0.4, 0.4]);
+        b.quad_with([p, q, q, p], [p * thick * 1.3 - Vec3::Y * 0.6, q * thick * 1.3 - Vec3::Y * 0.6, q * thick * tip + Vec3::Y * top, p * thick * tip + Vec3::Y * top], [Vec2::ZERO, Vec2::new(1.0, 0.0), Vec2::new(1.0, top), Vec2::new(0.0, top)], bark, [0.8, 0.8, 0.4, 0.4]);
     }
     if conifer {
-        let tiers = if full { 13 } else { 7 };
-        let mut turn = rng.range(0.0, 6.0);
-        for k in 0..tiers {
-            let f = k as f32 / (tiers - 1) as f32;
-            let y = lerp(tall * bare, tall * 0.97, f);
-            let reach = half * (1.0 - f).powf(0.8) * rng.range(0.85, 1.12) + 0.35;
-            let arms = if full { 7 } else { 5 };
-            turn += 0.9;
-            for a in 0..arms {
-                let (s, c) = libm::sincosf(turn + (a as f32 + rng.range(-0.2, 0.2)) / arms as f32 * std::f32::consts::TAU);
-                let out = Vec3::new(c, 0.0, s);
-                let side = Vec3::new(-s, 0.0, c) * reach * std::f32::consts::PI / arms as f32 * 1.25;
-                let r = reach * rng.range(0.85, 1.1);
-                let droop = r * lerp(0.55, 0.2, f);
-                let (root, tip) = (Vec3::Y * (y + 0.3), out * r + Vec3::Y * (y - droop));
-                let normal = (out * 0.75 + Vec3::Y).normalize();
-                let color = ink(rng.range(0.75, 1.2), kind::NEEDLES);
-                if wood && (full || a % 2 == 0) {
-                    // The arm itself, and what hangs on it.
-                    let foot = Vec3::Y * (y + 0.1);
-                    let end = out * r * 0.85 + Vec3::Y * (y - droop * 0.8);
-                    limb(&mut b, foot, end, 0.035 * (1.0 - f * 0.6), 0.008, bark);
-                    twigs(&mut b, foot.lerp(end, 0.25), end + (end - foot) * 0.12, reach * 0.5, bark, a as f32);
-                }
-                if !leaves {
-                    continue;
-                }
-                b.quad_with([normal, normal, (Vec3::Y + out * 0.3).normalize(), (Vec3::Y + out * 0.3).normalize()], [tip - side, tip + side, root + side * 0.35, root - side * 0.35], [Vec2::new(0.0, 1.0), Vec2::new(1.0, 1.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 0.0)], color, [1.0, 1.0, 0.35, 0.35]);
+        // Dark inside, so that nobody sees through to the stem.
+        let foot = tall * bare;
+        if leaves {
+            for i in 0..5 {
+                let ray = |i: usize| { let (s, c) = libm::sincosf(i as f32 / 5.0 * std::f32::consts::TAU); Vec3::new(c, 0.0, s) };
+                let (p, q, up) = (ray(i + 1), ray(i), Vec3::Y * tall * 0.8);
+                let (low, r) = (Vec3::Y * (foot + 0.4), half * 0.22);
+                // The middle of a card of needles has no holes.
+                b.quad_with([p, q, q, p], [low + p * r, low + q * r, up + q * 0.05, up + p * 0.05], [Vec2::new(0.5, 0.45); 4], ink(0.7, kind::NEEDLES), [0.3, 0.3, 0.6, 0.6]);
             }
+        }
+        // Arms go round the stem in a loose spiral, some long and some short, so that no two sides are alike.
+        let arms = if full { 104 } else { 40 };
+        let mut turn = rng.range(0.0, 6.0);
+        let lean = rng.range(0.0, 6.0);
+        for a in 0..arms {
+            let f = ((a as f32 + rng.range(0.0, 1.0)) / arms as f32).powf(0.98);
+            let y = lerp(foot, tall * 0.97, f);
+            turn += 2.399_963 + rng.range(-0.35, 0.35);
+            let (s, c) = libm::sincosf(turn);
+            let out = Vec3::new(c, 0.0, s);
+            // One side had more light than the other.
+            let sunny = 1.0 + 0.12 * libm::cosf(turn - lean);
+            let r = (half * (1.0 - f).powf(0.85) * sunny * rng.range(0.7, 1.15) + 0.42).min(half * 1.25);
+            let droop = r * lerp(0.6, 0.05, f) * rng.range(0.7, 1.25);
+            let (root, tip) = (Vec3::Y * (y + 0.3), out * r + Vec3::Y * (y - droop));
+            let wide = (r * if full { 0.42 } else { 0.62 }).max(0.22);
+            let side = Vec3::new(-s, 0.0, c) * wide;
+            let normal = (out * 0.75 + Vec3::Y).normalize();
+            let color = ink(rng.range(0.85, 1.4), kind::NEEDLES);
+            if wood && (full || a % 2 == 0) {
+                // The arm itself, and what hangs on it.
+                let foot = Vec3::Y * (y + 0.1);
+                let end = out * r * 0.85 + Vec3::Y * (y - droop * 0.8);
+                limb(&mut b, foot, end, 0.035 * (1.0 - f * 0.6), 0.008, bark);
+                twigs(&mut b, foot.lerp(end, 0.25), end + (end - foot) * 0.12, r * 0.5, bark, a as f32);
+            }
+            if !leaves {
+                continue;
+            }
+            let uv = [Vec2::new(0.0, 1.0), Vec2::new(1.0, 1.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 0.0)];
+            let inner = (Vec3::Y + out * 0.3).normalize();
+            b.quad_with([normal, normal, inner, inner], [tip - side, tip + side, root + side * 0.5, root - side * 0.5], uv, color, [1.0, 1.0, 0.35, 0.35]);
+            // Twigs hang from it like a curtain: that is what one sees from the side.
+            let down = Vec3::Y * wide * if full { 0.75 } else { 0.85 };
+            let hangs = Vec3::Y * wide * 0.3;
+            let normal = (out + Vec3::Y * 0.8).normalize();
+            b.quad_with([normal, normal, inner, inner], [tip - down - hangs, tip + down - hangs, root + down * 0.7 - hangs, root - down * 0.7 - hangs], uv, color, [0.8, 0.95, 0.35, 0.3]);
         }
     } else {
         // Bunches of leaves on the shell of a few round clumps.
