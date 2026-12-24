@@ -11,7 +11,7 @@ mote-core = { path = "../mote-core" }
 mote-model = { path = "../mote-model" }
 serde_json = { workspace = true }
 ufbx = "0.11"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 mote-runtime = { path = "../mote-runtime" }

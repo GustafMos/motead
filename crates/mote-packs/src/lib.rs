@@ -250,7 +250,7 @@ fn files(source: &Path) -> Result<Files, String> {
         let mut z = zip::ZipArchive::new(std::fs::File::open(source).map_err(|e| fail(&e))?).map_err(|e| fail(&e))?;
         for i in 0..z.len() {
             let mut f = z.by_index(i).map_err(|e| fail(&e))?;
-            let name = f.name().replace('\\', "/");
+            let name = f.name().map_err(|e| fail(&e))?.replace('\\', "/");
             // Apple's zips hold a shadow of every file.
             if !f.is_file() || !wanted(&name) || name.starts_with("__MACOSX/") || f.size() > LIMIT {
                 continue;

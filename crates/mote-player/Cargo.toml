@@ -53,7 +53,7 @@ image = { version = "0.25", optional = true, default-features = false, features 
 # The same version as the `wasm-bindgen` library, by Cargo.lock.
 wasm-bindgen-cli-support = { version = "0.2", optional = true }
 editpe = { version = "0.2", optional = true }
-zip = { version = "2", optional = true, default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", optional = true, default-features = false, features = ["deflate"] }
 tar = { version = "0.4", optional = true, default-features = false }
 flate2 = { version = "1", optional = true }
 
