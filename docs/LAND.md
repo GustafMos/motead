@@ -107,7 +107,7 @@ In a browser there are no threads and the picture makes them itself. `detail` se
 | ground with more than 4 m between points | share of road; minus the share of water | the same | |
 | water | depth; metres from the bank | | metres between points |
 | houses | metres along the wall from its middle, metres above the floor | color; kind: 0 wall, 0.2 wall with the door, 0.4 roof, 0.6 flat, 0.8 stone, 1 metal and wood | |
-| trees | across and along a bunch of leaves | color; kind: 0 stem, 0.25 needles, 0.5 leaves, far away 0.75 pointed, 1 round | |
+| trees | across and along a bunch of leaves | color; kind: 0 stem, 0.1 branches inside the leaves, 0.25 needles, 0.35 twigs (a card along its branch, for trees without leaves: leave it out while there are any), 0.5 leaves, far away 0.75 pointed, 1 round | |
 
 Where the middle of a road runs through a square of ground, `uv.x` is metres from that middle plus a hundred
 for each tenth of a metre of half its width: `to_road` in `ground.wgsl` reads both. Otherwise narrow tracks zigzag.
