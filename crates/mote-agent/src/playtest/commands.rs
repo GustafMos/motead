@@ -95,7 +95,7 @@ fn report(s: &mut Session, a: &Args) -> Result<Reply, String> {
         if !all.iter().any(|n| n == name) {
             return Err(format!("no session `{name}`. There are: {}", all.join(", ")));
         }
-        let file = root.join("playtests").join(name);
+        let file = super::folder(&root).join(name);
         // The present session is ahead of its file.
         let mut t = match &s.playtest {
             Some(p) if p.store.dir == file => p.page(),
@@ -113,7 +113,7 @@ fn report(s: &mut Session, a: &Args) -> Result<Reply, String> {
 /// Folder names, oldest first.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn sessions(root: &std::path::Path) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(root.join("playtests")).into_iter().flatten().flatten().filter(|e| e.path().join("notes.md").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut v: Vec<String> = std::fs::read_dir(super::folder(root)).into_iter().flatten().flatten().filter(|e| e.path().join("notes.md").is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     v.sort();
     v
 }
@@ -121,7 +121,7 @@ pub fn sessions(root: &std::path::Path) -> Vec<String> {
 /// First paragraph below the head.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn summary(root: &std::path::Path, name: &str) -> String {
-    let t = std::fs::read_to_string(root.join("playtests").join(name).join("notes.md")).unwrap_or_default();
+    let t = std::fs::read_to_string(super::folder(root).join(name).join("notes.md")).unwrap_or_default();
     t.split("\n\n").nth(2).unwrap_or("").trim().to_string()
 }
 
