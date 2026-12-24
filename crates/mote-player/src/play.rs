@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 
 #[cfg(feature = "tools")]
 pub use mote_agent::Session;
+#[cfg(all(feature = "tools", not(target_arch = "wasm32")))]
+use mote_agent::scene_edit;
 
 /// A game and its picture. Development builds have the agent's `Session` in this place.
 #[cfg(not(feature = "tools"))]
@@ -112,6 +114,18 @@ impl Play {
         if self.scripted.is_some() {
             return;
         }
+        #[cfg(all(feature = "tools", not(target_arch = "wasm32")))]
+        {
+            let before = scene_edit::is_open(&self.session);
+            let used = scene_edit::event(&mut self.session, &e);
+            if !before && scene_edit::is_open(&self.session) {
+                // Keys that are down now go up unseen by the game.
+                self.queue.push(InputEvent::ReleaseAll);
+            }
+            if used {
+                return;
+            }
+        }
         #[cfg(feature = "tools")]
         if self.tools.event(&mut self.session, &e) {
             return;
@@ -169,6 +183,10 @@ impl Play {
         if self.session.playtest.as_ref().is_some_and(|p| p.wants_pointer()) {
             return false;
         }
+        #[cfg(all(feature = "tools", not(target_arch = "wasm32")))]
+        if scene_edit::is_open(&self.session) {
+            return false;
+        }
         self.session.game.world.input.mouse_captured && self.scripted.is_none()
     }
     /// CSS name of the mouse cursor.
@@ -176,6 +194,10 @@ impl Play {
         #[cfg(feature = "tools")]
         if let Some(p) = self.session.playtest.as_mut().filter(|p| p.wants_pointer()) {
             return p.cursor();
+        }
+        #[cfg(all(feature = "tools", not(target_arch = "wasm32")))]
+        if let Some(e) = self.session.editor.as_mut().filter(|e| e.is_open()) {
+            return e.cursor();
         }
         self.session.game.ui(|_, u| u.cursor())
     }
@@ -185,11 +207,19 @@ impl Play {
         if self.session.playtest.as_ref().is_some_and(|p| p.wants_text()) {
             return true;
         }
+        #[cfg(all(feature = "tools", not(target_arch = "wasm32")))]
+        if scene_edit::is_open(&self.session) {
+            return self.session.editor.as_ref().is_some_and(|e| e.wants_text());
+        }
         self.session.game.ui(|_, u| u.wants_text())
     }
     pub fn take_copied(&mut self) -> Option<String> {
         #[cfg(feature = "tools")]
         if let Some(t) = self.session.playtest.as_mut().and_then(|p| p.take_copied()) {
+            return Some(t);
+        }
+        #[cfg(all(feature = "tools", not(target_arch = "wasm32")))]
+        if let Some(t) = self.session.editor.as_mut().and_then(|e| e.take_copied()) {
             return Some(t);
         }
         self.session.game.ui(|_, u| u.take_copied())
@@ -231,6 +261,8 @@ impl Play {
         }
         #[cfg(feature = "tools")]
         self.tools.after(&mut self.session, seconds);
+        #[cfg(all(feature = "tools", not(target_arch = "wasm32")))]
+        scene_edit::update(&mut self.session, seconds);
         crash::sync(&self.session.game);
         self.show_log();
         if draw { self.draw() } else { Ok(()) }
@@ -264,14 +296,25 @@ impl Play {
     fn draw(&mut self) -> Result<(), String> {
         let alpha = if self.session.held || self.scripted.is_some() { 1.0 } else { self.pacer.alpha() };
         let s = &mut self.session;
+        #[allow(unused_mut)]
+        let mut view = View { alpha, ..Default::default() };
+        #[cfg(all(feature = "tools", not(target_arch = "wasm32")))]
+        scene_edit::view(s, &mut view);
         #[cfg(feature = "tools")]
         let text = s.game.text.clone();
         let Some(r) = &mut s.renderer else { return Ok(()) };
         #[cfg(feature = "tools")]
-        let overlay = |r: &Renderer| s.playtest.as_mut().map(|p| p.overlay(r, &text)).unwrap_or_default();
+        let overlay = |r: &Renderer| {
+            #[allow(unused_mut)]
+            let mut lists = vec![];
+            #[cfg(not(target_arch = "wasm32"))]
+            lists.extend(s.editor.as_mut().map(|e| e.overlay(r)).unwrap_or_default());
+            lists.extend(s.playtest.as_mut().map(|p| p.overlay(r, &text)).unwrap_or_default());
+            lists
+        };
         #[cfg(not(feature = "tools"))]
         let overlay = |_: &Renderer| vec![];
-        let res = s.game.draw(r, &View { alpha, ..Default::default() }, overlay);
+        let res = s.game.draw(r, &view, overlay);
         if let Some((_, report)) = &mut self.scripted {
             report.frames += 1;
         }
