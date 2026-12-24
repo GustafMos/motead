@@ -384,6 +384,16 @@ impl Land {
                 }
             }
         }
+        for f in &r.floors {
+            if end.x < f.at.0 - f.size.0 || at.x > f.at.0 + f.size.0 || end.y < f.at.1 - f.size.1 || at.y > f.at.1 + f.size.1 {
+                continue;
+            }
+            for i in 0..all {
+                if f.has(place(i)) {
+                    s.height[i] = f.height;
+                }
+            }
+        }
         s
     }
 
@@ -426,7 +436,7 @@ impl Land {
                 let deep = if s.river[i] < 2.0 { mid(&s.water, x, z) - h } else { -1.0 }.max(-0.15 - h);
                 let rise = (s.height[i + 1] - s.height[i]).abs().max((s.height[i + n] - s.height[i]).abs()).max((s.height[i + n + 1] - s.height[i]).abs() * 0.7) / STEP as f32;
                 let road = mid(&s.road, x, z);
-                kinds[x + z * size] = if p.x.abs() > half || p.y.abs() > half {
+                kinds[x + z * size] = if p.x.abs() > half || p.y.abs() > half || self.recipe.floors.iter().any(|f| f.has(p)) {
                     SOLID
                 } else if road < 0.0 {
                     b'0'

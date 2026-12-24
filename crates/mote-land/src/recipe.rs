@@ -43,6 +43,24 @@ pub struct Recipe {
     /// Kinds of trees; bands pick from them by name.
     #[serde(default)]
     pub trees: Vec<Tree>,
+    /// Flat ground out of everybody's way, for cellars and tunnels that a script opens.
+    #[serde(default)]
+    pub floors: Vec<Floor>,
+}
+
+/// A level rectangle, best far out in the sea. Nobody can walk there until a script writes cells into the crowd's ground.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Floor {
+    /// Its middle, and metres from side to side, along x and z.
+    pub at: (f64, f64),
+    pub size: (f64, f64),
+    pub height: f32,
+}
+impl Floor {
+    pub fn has(&self, p: mote_core::glam::DVec2) -> bool {
+        (p.x - self.at.0).abs() <= self.size.0 / 2.0 && (p.y - self.at.1).abs() <= self.size.1 / 2.0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
