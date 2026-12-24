@@ -39,6 +39,8 @@ pub struct Material {
     pub nearest: bool,
     pub shader: Arc<str>,
     pub params: Vec<(String, Param)>,
+    /// Only `shader` and `params` count, on top of what the file of the model says.
+    pub keep: bool,
 }
 
 impl Default for Material {
@@ -94,7 +96,13 @@ impl Material {
             nearest,
             shader: tex("shader"),
             params: params(v.field("params"), true)?,
+            keep: f("keep").as_bool(),
         })
+    }
+    /// This material of a node on a part whose file says `file`.
+    pub fn on(&self, file: &Material) -> Material {
+        if !self.keep { return self.clone(); }
+        Material { shader: self.shader.clone(), params: self.params.clone(), ..file.clone() }
     }
 }
 
