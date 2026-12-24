@@ -4,7 +4,7 @@ use super::{pack, player, scripts, web_player, Job};
 use crate::release::{ASSEMBLIES, DOTNET, PACK};
 use mote_script::project;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 fn write(path: &Path, data: impl AsRef<[u8]>) -> Result<(), String> {
     if let Some(d) = path.parent() {
@@ -193,13 +193,14 @@ fn sign(job: &mut Job, app: &Path) {
 // ---------------------------------------------------------------- web
 
 pub fn web(job: &mut Job, has_scripts: bool) -> Result<(), String> {
-    let player: PathBuf = match &job.options.player {
-        Some(p) => p.clone(),
+    let (player, turn) = match &job.options.player {
+        Some(p) => (p.clone(), None),
         None => web_player(job.options.dev || job.options.talk, &mut job.notes)?,
     };
     let out = job.out;
     let wasm = read(&player.join("mote_player_bg.wasm"))?;
     let glue = read(&player.join("mote_player.js"))?;
+    drop(turn);
     let data = pack(job.root, &job.settings, &mut job.notes)?;
     let icon = icon(job)?;
     if has_scripts {

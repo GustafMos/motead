@@ -2,6 +2,7 @@
 //! its source.
 
 use super::host;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -58,12 +59,17 @@ pub fn player(target: &str) -> Result<PathBuf, String> {
     Ok(target_dir().join(triple.unwrap_or("")).join("release").join(file))
 }
 
-/// Folder with `mote_player.js` and `mote_player_bg.wasm`.
-pub fn web_player(dev: bool, notes: &mut Vec<String>) -> Result<PathBuf, String> {
+/// Folder with `mote_player.js` and `mote_player_bg.wasm`. Another export may build it anew as soon
+/// as the file that comes with it is dropped, so read both before.
+pub fn web_player(dev: bool, notes: &mut Vec<String>) -> Result<(PathBuf, Option<File>), String> {
     let name = if dev { "web-dev" } else { "web" };
     if let Some(p) = delivered(name) {
-        return Ok(p);
+        return Ok((p, None));
     }
+    // Two exports at once would delete, write and read the same files. Also around cargo, because
+    // both kinds of player come out of it under one name.
+    let lock = special_dir().join("web.lock");
+    let turn = std::fs::create_dir_all(special_dir()).and_then(|()| File::create(&lock)).and_then(|f| f.lock().map(|()| f)).map_err(|e| format!("{}: {e}", lock.display()))?;
     let mut args = vec!["rustc", "--release", "-p", "mote-player", "--lib", "--crate-type", "cdylib", "--target", "wasm32-unknown-unknown", "--no-default-features"];
     if dev {
         args.extend(["--features", "tools"]);
@@ -74,7 +80,7 @@ pub fn web_player(dev: bool, notes: &mut Vec<String>) -> Result<PathBuf, String>
     let newer = |a: &Path, b: &Path| Some(a.metadata().ok()?.modified().ok()? > b.metadata().ok()?.modified().ok()?);
     let wasm = out.join("mote_player_bg.wasm");
     if newer(&wasm, &input) == Some(true) && out.join("done").exists() {
-        return Ok(out);
+        return Ok((out, Some(turn)));
     }
     let _ = std::fs::remove_dir_all(&out);
     let mut b = wasm_bindgen_cli_support::Bindgen::new();
@@ -85,7 +91,7 @@ pub fn web_player(dev: bool, notes: &mut Vec<String>) -> Result<PathBuf, String>
         // Not marked as done, so a later export tries again.
         Err(e) => notes.push(format!("the engine is larger than it needs to be: {e}")),
     }
-    Ok(out)
+    Ok((out, Some(turn)))
 }
 
 /// `mote-console` with the pack and the script library inside. Linux only.
