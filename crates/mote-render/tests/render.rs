@@ -612,6 +612,27 @@ fn a_crowd_of_models_looks_like_single_ones() {
     assert!(crowd.problems().is_empty());
 }
 
+/// A roof opens over what the camera should see, only there, and keeps its shadow.
+#[test]
+fn a_roof_opens_over_what_should_stay_in_sight() {
+    let scene = |view: &str| format!("[Node3D] Root\n  [WorldEnvironment] E\n    environment = {{\"tonemap\": \"none\", \"ambient_energy\": 0.2}}\n  [DirectionalLight3D] S\n    rotation_degrees = [-90, 0, 0]\n    shadow_enabled = true\n  [Camera3D] C\n    position = [0, 10, 0]\n    rotation_degrees = [-90, 0, 0]\n{view}  [MeshInstance3D] Roof\n    mesh = \"box\"\n    size = [30, 0.1, 30]\n    position = [0, 4, 0]\n    material = {{\"albedo\": \"#ff0000\", \"unshaded\": true, \"shader\": \"roof.wgsl\", \"transparency\": \"mask\", \"alpha_cutoff\": 0.5}}\n  [MeshInstance3D] Floor\n    mesh = \"box\"\n    size = [60, 0.1, 60]\n    material = {{\"albedo\": \"#00ff00\"}}\n");
+    for view in ["    fov = 60\n", "    projection = \"orthogonal\"\n    size = 11.5\n"] {
+        let mut g = game("", &scene(view));
+        g.files.0.borrow_mut().insert("roof.wgsl".into(), b"fn surface(in: SurfaceIn, base: Surface) -> Surface { var s = base; s.alpha = 1.0 - revealed(in.world_position); return s; }"[..].into());
+        g.steps(1);
+        let red = |i: &Image, x: u32| { let p = px(i, x, 90); p[0] > 200 && p[1] < 60 };
+        let i = g.draw();
+        assert!([60, 160, 220].iter().all(|x| red(&i, *x)), "closed");
+        let c = g.at("C");
+        g.w.set(c, "reveal", Value::from(vec![Value::from(vec![3.0f32.into(), 0.5f32.into(), 0.0f32.into(), 1.5f32.into()])])).unwrap();
+        let i = g.draw();
+        // 3 m to the right are 3 / 11 of the height of the picture.
+        assert!(red(&i, 60) && red(&i, 160) && !red(&i, 160 + 48), "{:?}", px(&i, 208, 90));
+        assert!(px(&i, 208, 90)[1] < 150, "the floor stays in the shadow: {:?}", px(&i, 208, 90));
+        assert!(g.problems().is_empty());
+    }
+}
+
 #[test]
 fn missing_and_changed_images() {
     let mut g = game("", "[Node2D] Root\n  [Sprite2D] A\n    texture = \"tow.png\"\n    position = [160, 90]\n    size = [64, 64]\n");

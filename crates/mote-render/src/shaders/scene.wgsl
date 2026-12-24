@@ -25,6 +25,7 @@ struct Globals {
     suns: array<Sun, 4>,
     cascades: array<mat4x4<f32>, 3>,
     cascade_info: array<vec4<f32>, 3>,  // end distance, size of a texel in metres
+    reveal: array<vec4<f32>, 16>,       // places that should stay in sight, with a radius
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var joint_tex: texture_2d<f32>;
@@ -234,9 +235,33 @@ fn wind(at: vec3<f32>, time: f32) -> f32 {
     let across = dot(p, vec2<f32>(-dir.y, dir.x));
     // Waves are longer across the wind than along it, and bend.
     let bend = noise3(vec3<f32>(across * 0.02, time * 0.03, 5.0)) * 26.0;
-    let wave = noise3(vec3<f32>((along + bend) * 0.085, across * 0.028, time * 0.05));
+    let wave = noise3(vec3<f32>((along + bend) * 0.115, across * 0.032, time * 0.05));
     let lull = noise3(vec3<f32>(p.x * 0.013, 3.0, p.y * 0.013));
     return smoothstep(0.34, 0.8, wave) * (0.35 + 0.65 * smoothstep(0.25, 0.7, lull)) * clamp(speed / 6.0, 0.0, 1.6);
+}
+/// How much a place in the world stands between the camera and what `Camera3D.reveal` names, 0..1.
+/// Seen from the camera each opening is a circle with the radius it has at the place behind it.
+fn revealed(at: vec3<f32>) -> f32 {
+    let p = at - g.origin.xyz - g.camera.xyz;
+    var most = 0.0;
+    for (var i = 0; i < 16; i++) {
+        let r = g.reveal[i];
+        if r.w <= 0.0 { continue; }
+        var to = r.xyz - g.camera.xyz;
+        if g.forward.w > 0.5 { to = g.forward.xyz * dot(to, g.forward.xyz); }
+        let far = length(to);
+        let dir = to / max(far, 1e-3);
+        let along = dot(p, dir);
+        var aside = length(p - dir * along);
+        if g.forward.w > 0.5 {
+            let q = p - (r.xyz - g.camera.xyz);
+            aside = length(q - g.forward.xyz * dot(q, g.forward.xyz));
+        } else {
+            aside *= far / max(along, 1e-3);
+        }
+        most = max(most, (1.0 - smoothstep(0.6, 1.0, aside / r.w)) * smoothstep(0.2, 1.0, far - along) * step(0.0, along));
+    }
+    return most;
 }
 /// How much of the sun a cloud takes away over a place, 0..1.
 fn cloud(at: vec3<f32>) -> f32 {

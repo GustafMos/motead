@@ -808,6 +808,7 @@ Camera3D: Node3D {
         "Height of the view in metres for `orthogonal`." size: Float = 10.0, Range(0.001, 1e6);
         "Nearest visible distance." near: Float = 0.05, Range(0.001, 1000.0);
         "Farthest visible distance." far: Float = 1000.0, Range(0.1, 1e7);
+        "Places that should stay in sight as [[x, y, z, radius], ...], the first 16. Shaders open up in front of them with `revealed`." reveal: List = list();
         "Remaining shake strength." shake_strength: Float = 0.0, State;
         "How fast the shake fades, per second." shake_decay: Float = 5.0;
         "Current shake offset." shake_offset: Vec3 = Vec3::ZERO, State;
