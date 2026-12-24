@@ -539,10 +539,10 @@ mod tests {
         let (mut a, mut b) = (wire(1), wire(2));
         a.host(&HostOptions::default()).unwrap();
         let mut code = String::new();
-        until("the code", &mut [&mut a], |_, e| matches!(e, WireEvent::Open { code: c } if { code = c; true }));
+        until("the code", &mut [&mut a], |_, e| matches!(e, WireEvent::Open { code: c } if { code = c.clone(); true }));
         assert!(a.join(&code).unwrap_err().contains("own game"));
         a.host(&HostOptions::default()).unwrap();
-        until("the code", &mut [&mut a], |_, e| matches!(e, WireEvent::Open { code: c } if { code = c; true }));
+        until("the code", &mut [&mut a], |_, e| matches!(e, WireEvent::Open { code: c } if { code = c.clone(); true }));
         b.join(&code).unwrap();
         let (mut to_a, mut to_b) = (0, 0);
         let keys = [a.key(), b.key()];

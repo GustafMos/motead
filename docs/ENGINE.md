@@ -136,6 +136,6 @@ Positions are 32 bit numbers. Their steps grow with the distance from the middle
 `mote-server <project folder or game.pack>` runs a game without picture, interface and sound; the program
 contains none of their code. Nodes and scripts behave as on a player's computer, but `UILayer` data stays as
 the scene has it and sounds never play, so game logic must not wait for the `finished` of a sound.
-`scripts/ci/server.sh` checks that. There is no networking yet. Measured on one slow cloud core with a small 3D
+`scripts/ci/server.sh` checks that. It does not host games yet; a player's computer does ([MULTIPLAYER.md](MULTIPLAYER.md)). Measured on one slow cloud core with a small 3D
 game: 1 ms to start, 9 MB of memory, 2 % of the core at 60 ticks per second, which is mostly waking up; with C#
 about 40 MB in development.
