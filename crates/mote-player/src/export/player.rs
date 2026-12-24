@@ -42,20 +42,22 @@ fn cargo(args: &[&str], dir: &Path, settings: &[(&str, &str)]) -> Result<(), Str
     Err(format!("the player does not compile:\n{}{hint}", errors.join("\n")))
 }
 
-/// The `mote-game` program for a desktop system.
-pub fn player(target: &str) -> Result<PathBuf, String> {
-    let file = if target == "windows" { "mote-game.exe" } else { "mote-game" };
+/// The `mote-game` program for a desktop system, or with `dev` `mote-dev`, which has the tools.
+pub fn player(target: &str, dev: bool) -> Result<PathBuf, String> {
+    let (name, features) = if dev { ("mote-dev", "window,tools") } else { ("mote-game", "window") };
+    let file = &if target == "windows" { format!("{name}.exe") } else { name.to_string() };
     if let Some(p) = delivered(&format!("{target}/{file}")) {
         return Ok(p);
     }
     let triple = match target {
         t if t == host() => None,
         "windows" => Some("x86_64-pc-windows-gnu"),
-        _ => return Err(format!("the {target} player can only be built on {target}. Run the export there, use `mote export --ci`, or pass a finished mote-game as the player option")),
+        _ => return Err(format!("the {target} player can only be built on {target}. Run the export there, use `mote export --ci`, or pass a finished {name} as the player option")),
     };
-    let mut args = vec!["build", "--release", "-p", "mote-player", "--bin", "mote-game", "--no-default-features", "--features", "window"];
+    let mut args = vec!["build", "--release", "-p", "mote-player", "--bin", name, "--no-default-features", "--features", features];
     args.extend(triple.iter().flat_map(|t| ["--target", t]));
-    cargo(&args, &target_dir(), &[])?;
+    // The library of the C++ parts would be one more file to deliver.
+    cargo(&args, &target_dir(), &[("CXXSTDLIB_STATIC_x86_64_pc_windows_gnu", "1")])?;
     Ok(target_dir().join(triple.unwrap_or("")).join("release").join(file))
 }
 
