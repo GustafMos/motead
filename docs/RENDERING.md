@@ -223,6 +223,9 @@ Nothing to do for these; they work with every `.glb` and `.gltf` as it is.
   `render.model_error = 1.0` pixels in `mote.toml`, 0 for always everything.
   `lod_bias` of a node, as in Godot, makes it keep detail for longer (above 1) or shorter. Leaves
   become fewer and larger, so trees stay full. Physics always uses the whole mesh.
+  A mesh made by a script or a `.mesh` file can bring its own: put what is always seen first and the fine parts
+  last, such as the single tiles of a roof, and say `"far": [{"count": 3000, "off": 0.04}]`. From where 0.04
+  metres are less than `model_error` pixels, only the first 3000 indices are drawn.
 - **Pieces that repeat are cheap.** The same mesh in many nodes, or written several times into one file,
   is kept once and drawn together.
 - **Soft shade is worked out once** for models named in `mote.toml`: corners, eaves and the ground under
