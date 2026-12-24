@@ -90,6 +90,8 @@ type Key = (i32, i32, i32);
 pub struct View {
     /// Houses left out of the meshes, as they are now.
     hidden: BTreeSet<u32>,
+    /// Places without plants: middle and radius.
+    mown: Vec<(DVec2, f64)>,
     tiles: HashMap<Key, (u64, Tile)>,
     woods: HashMap<Key, (u64, Woods)>,
     /// Full and simple shapes of trees, by kind.
@@ -111,6 +113,16 @@ impl View {
                 self.woods.retain(|(size, x, z), _| c[0] + CHUNK <= x * size || c[1] + CHUNK <= z * size || c[0] >= (x + 1) * size || c[1] >= (z + 1) * size);
             }
         }
+    }
+
+    pub fn mow(&mut self, at: DVec2, radius: f64) {
+        if self.mown.contains(&(at, radius)) {
+            return;
+        }
+        self.mown.push((at, radius));
+        let size = LEAF as f64;
+        self.tiles.retain(|k, _| k.0 != LEAF || { let corner = DVec2::new(k.1 as f64, k.2 as f64) * size; at.clamp(corner, corner + size).distance(at) > radius });
+        self.chosen_for = None;
     }
 
     pub fn draw(&mut self, land: &Land, felled: &BTreeSet<i64>, hidden: &BTreeSet<u32>, part: &str, detail: f32, eye: Vec3, out: &mut Vec<Made>) {
@@ -203,7 +215,7 @@ impl View {
             }
             *left -= 1;
             if part == 0 {
-                self.tiles.insert(k, (self.frame, tile(land, k, &self.hidden)));
+                self.tiles.insert(k, (self.frame, tile(land, k, &self.hidden, &self.mown)));
             } else {
                 self.woods.insert(k, (self.frame, woods(land, felled, k)));
             }
@@ -240,7 +252,7 @@ pub(crate) fn vertex(position: Vec3, normal: Vec3, uv: Vec2, color: [u8; 4]) -> 
     Vertex { position: position.into(), normal: normal.into(), tangent: [1.0, 0.0, 0.0, 1.0], uv: uv.into(), color, shade: [255; 4] }
 }
 
-fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>) -> Tile {
+fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> Tile {
     let step = k.0 as f64 / CELLS as f64;
     let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
     // One more point on each side for the normals.
@@ -323,7 +335,7 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>) -> Tile {
         }
     }
     let size = k.0 as f64;
-    let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size).done()).flatten();
+    let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown).done()).flatten();
     let rocks = (k.0 <= ROCKS).then(|| stones(land, &s, corner, size, k.0 == LEAF).done()).flatten();
     Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(&s, step), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, hidden)).flatten(), low, high }
 }

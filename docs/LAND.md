@@ -41,7 +41,7 @@ Chunks of 128 m are loaded within `reach` of the watched units and given up 128 
 tick at most. The camera decides nothing, so a replay is the same whoever looks. The crowd walks on the
 heights and kinds of ground that are drawn (`Crowd.Height`); cells changed with `Crowd.SetCell` stay
 changed when their chunk is gone. Houses are solid boxes: a game that opens one asks `Land.Houses`,
-hides it with `Land.ShowHouse(id, false)`, draws its own and replaces the cells. Rocks wider than 1.6 m
+hides it with `Land.ShowHouse(id, false)`, draws its own and replaces the cells; `Land.Mow(point, radius)` keeps grass out of what it adds. Rocks wider than 1.6 m
 are walked around like trees; all other plants and stones are only drawn.
 
 ## People

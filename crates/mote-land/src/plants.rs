@@ -109,11 +109,12 @@ impl Field<'_> {
 const BLOSSOMS: [[&str; 3]; 5] = [["#f4f1e6", "#f2d64b", "#f4f1e6"], ["#f0cf3a", "#f0cf3a", "#e8edf4"], ["#8a63b8", "#c987c4", "#f4f1e6"], ["#d8402c", "#d8402c", "#5b7fd0"], ["#5f86d8", "#f4f1e6", "#e9a0c0"]];
 
 /// The low plants of a square with this corner.
-pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64) -> Build {
+pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &[(DVec2, f64)]) -> Build {
     let seed = land.seed;
     let mut f = Field { b: Build::default(), s, corner };
     let houses: Vec<_> = land.near_houses.within(corner, corner + size).into_iter().map(|i| land.houses[i as usize]).collect();
-    let built = |p: DVec2| houses.iter().any(|h| h.distance(p) < 0.7);
+    let mown: Vec<_> = mown.iter().filter(|m| m.0.clamp(corner, corner + size).distance(m.0) < m.1).collect();
+    let built = |p: DVec2| mown.iter().any(|m| m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.7);
     let warm = { let m = mix(&land.recipe, seed, corner + size / 2.0); let b = &land.recipe.bands[if m.2 < 0.5 { m.0 } else { m.1 }]; (b.stony > 0.6, b.relief < 60.0) };
     const CELL: f64 = 1.15;
     let many = (size / CELL) as i64;
