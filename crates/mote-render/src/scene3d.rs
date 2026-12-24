@@ -165,6 +165,9 @@ pub struct Env {
     pub ssao: f32,
     pub contrast: f32,
     pub saturation: f32,
+    /// Metres per second along x and z.
+    pub wind: Vec2,
+    pub clouds: f32,
 }
 
 impl Env {
@@ -211,6 +214,8 @@ impl Env {
             ssao: num("ssao_intensity").clamp(0.0, 1.0),
             contrast: num("contrast").max(0.0),
             saturation: num("saturation").max(0.0),
+            wind: { let (sin, cos) = num("wind_direction").to_radians().sin_cos(); Vec2::new(sin, -cos) * num("wind_speed").max(0.0) },
+            clouds: num("cloud_shadows").clamp(0.0, 1.0),
         };
         if v.is_none() {
             e.sky = 0;

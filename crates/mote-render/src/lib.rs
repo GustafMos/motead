@@ -23,7 +23,7 @@ pub use debug::Debug;
 pub use mote_model::Image;
 pub use scene2d::Viewport;
 pub use scene3d::FreeCamera3D;
-pub use shader::check_shader;
+pub use shader::{check_shader, with_includes};
 pub use wgpu;
 
 use canvas::{Canvas, CanvasPass, Inst, Style, NO_TEXTURE};
