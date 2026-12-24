@@ -339,3 +339,46 @@ fn an_area_is_painted_with_tiles_that_fit() {
     assert_eq!(d.read("placed.scene"), empty);
     d.no_errors();
 }
+
+#[test]
+fn a_flat_scene_is_edited_too() {
+    let mut d = Desk::new("edit-flat");
+    std::fs::write(d.dir.join("flat.scene"), "[Node2D] Field\n  [DrawShape2D] Box\n    position = [600, 300]\n    size = [80, 80]\n").unwrap();
+    std::fs::remove_file(d.dir.join("shelf.json")).unwrap();
+    let mut s = Session::new(Game::open(&d.dir, Options { scene: Some("flat.scene".into()), ..Options::default() }).unwrap());
+    s.renderer = Some(Renderer::new_headless(1280, 720).unwrap());
+    s.live = true;
+    d.p = Play::new(s, None);
+    d.frame();
+    d.key("F6");
+    let first = d.read("flat.scene");
+    let mouse = |d: &mut Desk, x: f64, y: f64| {
+        d.p.mouse_at(x, y);
+        d.frame();
+    };
+    mouse(&mut d, 610.0, 310.0);
+    d.button(true);
+    mouse(&mut d, 650.0, 340.0);
+    mouse(&mut d, 710.0, 410.0);
+    d.button(false);
+    assert!(d.read("flat.scene").contains("position = [700, 400]"), "{}", d.read("flat.scene"));
+    d.key("R");
+    assert!(d.read("flat.scene").contains("rotation_degrees = 15"), "{}", d.read("flat.scene"));
+    d.shot("flat");
+    d.key("BracketRight");
+    assert!(d.read("flat.scene").contains("scale = [1.1, 1.1]"), "{}", d.read("flat.scene"));
+    for _ in 0..3 {
+        d.chord("Z");
+    }
+    assert_eq!(d.read("flat.scene"), first);
+    // Something from the shelf, after a look around.
+    d.p.input(InputEvent::Wheel { dx: 0.0, dy: 2.0 });
+    d.frame();
+    d.page("thing-0");
+    mouse(&mut d, 400.0, 500.0);
+    d.button(true);
+    d.button(false);
+    assert!(d.read("flat.scene").contains("[PointLight2D] Light"), "{}", d.read("flat.scene"));
+    assert_eq!(d.read("flat.scene").matches("\n  [").count(), 2, "{}", d.read("flat.scene"));
+    d.no_errors();
+}

@@ -23,7 +23,11 @@ pub struct Shelf {
 const FILE: &str = "shelf.json";
 
 pub fn read(s: &Session, flat: bool) -> Shelf {
-    let files = s.game.world.assets.list();
+    let mut files = s.game.world.assets.list();
+    // Scenes of the other kind of space would not be seen.
+    let other = if flat { "Node3D" } else { "Node2D" };
+    let kinds = mote_core::registry::registry();
+    files.retain(|f| !f.ends_with(".scene") || !s.game.world.load_scene(f).is_ok_and(|d| d.nodes.first().and_then(|n| kinds.find(&n.kind)).is_some_and(|t| kinds.find(other).is_some_and(|o| kinds.is_a(t.id, o.id)))));
     let mut shelf = match s.game.world.assets.read(FILE) {
         Some(t) => match serde_json::from_slice::<Json>(&t).map_err(|e| e.to_string()).and_then(|j| listed(&j, &files)) {
             Ok(s) => s,
