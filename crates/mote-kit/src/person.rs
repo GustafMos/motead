@@ -55,6 +55,7 @@ pub struct Person {
     hat: Option<String>,
     hat_style: HatStyle,
     scarf: Option<String>,
+    gloves: Option<String>,
     pack: Option<String>,
     apron: Option<String>,
     belt: Option<String>,
@@ -100,7 +101,7 @@ enum Beard { None, Stubble, Moustache, Full }
 enum Sleeves { Long, Rolled, Short }
 #[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "kebab-case")]
-enum HatStyle { Cap, Brim, SideCap, Beret, Helmet, Headscarf, Wool }
+enum HatStyle { Cap, Brim, SideCap, Beret, Helmet, Headscarf, Wool, Fur }
 #[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 enum Limb { LeftArm, RightArm, LeftLeg, RightLeg }
@@ -110,7 +111,7 @@ impl Default for Person {
         Person {
             kind: String::new(), seed: 1, outfit: None, figure: None, age: Age::Adult, family: None, height: None, weight: None, muscle: None, features: Features::European, character: 0.7,
             skin: None, hair: None, hair_style: None, beard: None, shirt: None, jacket: None, vest: None, legs: None, shoes: None, boots: false, barefoot: false, sleeves: Sleeves::Long,
-            coat: 0.0, skirt: 0.0, stockings: None, hat: None, hat_style: HatStyle::Cap, scarf: None, pack: None, apron: None, belt: None, strap: None, armband: None, gas_mask: false,
+            coat: 0.0, skirt: 0.0, stockings: None, hat: None, hat_style: HatStyle::Cap, scarf: None, gloves: None, pack: None, apron: None, belt: None, strap: None, armband: None, gas_mask: false,
             without: None, dirt: 0.3, dead: Dead::Is(false), faces: false, fingers: true, triangles: 8000,
         }
     }
@@ -240,7 +241,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         if let Some(v) = v { within(name, v, lo, hi)?; }
     }
     let rot = match k.dead { Dead::Is(d) => if d { 0.6 } else { 0.0 }, Dead::Much(v) => { within("dead", v, 0.0, 1.0)?; v } };
-    for (name, c) in [("skin", &k.skin), ("hair", &k.hair), ("shirt", &k.shirt), ("jacket", &k.jacket), ("vest", &k.vest), ("legs", &k.legs), ("shoes", &k.shoes), ("stockings", &k.stockings), ("hat", &k.hat), ("scarf", &k.scarf), ("pack", &k.pack), ("apron", &k.apron), ("belt", &k.belt), ("strap", &k.strap), ("armband", &k.armband)] {
+    for (name, c) in [("skin", &k.skin), ("hair", &k.hair), ("shirt", &k.shirt), ("jacket", &k.jacket), ("vest", &k.vest), ("legs", &k.legs), ("shoes", &k.shoes), ("stockings", &k.stockings), ("hat", &k.hat), ("scarf", &k.scarf), ("gloves", &k.gloves), ("pack", &k.pack), ("apron", &k.apron), ("belt", &k.belt), ("strap", &k.strap), ("armband", &k.armband)] {
         if let Some(c) = c { is_color(name, c)?; }
     }
 
@@ -779,6 +780,15 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                     joined(cloth.max((low - 0.12 - q.y - if q.z < -0.2 { 0.3 } else { 0.0 }) * hs).max(if q.y < -0.5 { round } else { -1.0 }), knot.min(ends), 0.02 * hs)
                 }
                 HatStyle::Wool => (scalp.at(p) - (0.055 + 0.03 * step_at(0.09, 0.05, brow(q)) + 0.004 * sin(libm::atan2f(q.x, r.z) * 24.0)) * hs).max(-brow(q) * hs - 0.05 * hs),
+                // High and round, with a thick band turned up all around it.
+                HatStyle::Fur => {
+                    let y = brow(q);
+                    let band = step_at(0.24, 0.20, y);
+                    let rough = 0.02 * (rough_wool.at(p.x * 1.7 + 9.0, p.y * 1.7 + p.z * 1.7) - 0.5);
+                    // The crown stands up as wide as it is, and only then closes.
+                    let up = p - Vec3::Y * 0.13 * hs * step_at(0.12, 0.40, y);
+                    (scalp.at(up) - (0.085 + 0.055 * band + rough) * hs).max(-y * hs - 0.07 * hs)
+                }
                 HatStyle::Helmet => {
                     let edge = q.y - (0.16 - 0.14 * step_at(0.0, -0.4, q.z) + 0.06 * step_at(0.1, 0.4, q.z));
                     let flare = 0.05 * step_at(0.10, 0.0, edge);
@@ -822,7 +832,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             f: Box::new(f), lo: vec3(hlo.x - r, low, hlo.z - r), hi: vec3(hhi.x + r, hhi.y + 0.08 * u, hhi.z + r * 0.6), step: hair_step * 1.15, color,
             paint: Box::new(move |p| {
                 let y = brow(q_of(p));
-                match kind { HatStyle::Brim => if (0.03..0.12).contains(&y) { 0.45 } else { 1.0 }, HatStyle::Wool => 0.8 + 0.4 * rough_wool.at(p.x + p.z + 4.0, p.y + 4.0), _ if metal => 1.0, _ => 1.0 - 0.2 * bump(y, 0.10, 0.012) }
+                match kind { HatStyle::Brim => if (0.03..0.12).contains(&y) { 0.45 } else { 1.0 }, HatStyle::Wool => 0.8 + 0.4 * rough_wool.at(p.x + p.z + 4.0, p.y + 4.0), HatStyle::Fur => (if y < 0.21 { 1.2 } else if y < 0.25 { 0.55 } else { 0.85 }) * (0.62 + 0.76 * rough_wool.at((p.x + p.z) * 2.2 + 4.0, p.y * 2.2 + 4.0)), _ if metal => 1.0, _ => 1.0 - 0.2 * bump(y, 0.10, 0.012) }
             }),
             hang: if kind == HatStyle::Headscarf { Hang::Skin(10) } else { Hang::Bone(hb) },
         });
@@ -961,6 +971,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let mut place = vec![u32::MAX; body.p.len()];
     // Teeth and tongue cannot be made simpler, so a crowd goes without: its mouths stay shut.
     let mouth_in = (k.faces || rot > 0.0) && k.triangles >= 4000;
+    let gloves = k.gloves.as_ref().map(|g| lin(g));
     let mut add_skin = |t: &[u32; 3], tris: &mut Vec<[u32; 3]>| {
         tris.push(t.map(|i| {
             let i = i as usize;
@@ -1025,6 +1036,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                         let mouth = vec3(q.x / 0.17, (p.y - lips.y + 0.05 * hs) / hs / 0.19, 0.0).length();
                         if on_face && !young && q.z > -0.1 { c = c.lerp(blood, step_at(1.1, 0.5, mouth + 0.6 * (fine.at(p.x + 11.0, p.y + 11.0) - 0.5)) * 0.85); }
                     }
+                    if let Some(g) = gloves { if along(p) > 1.5 && p.y < neck.y { c = g * (0.85 + 0.3 * fine.at(p.x * 2.0 + 3.0, p.y * 2.0 + p.z)); } }
                     // The neck stays close to the tone of the face, or the face looks put on.
                     let least = 0.35 + 0.35 * step_at(neck.y - 0.02 * u, neck.y + 0.02 * u, p.y) * (1.0 - ear(i)) * (1.0 - 0.6 * rot);
                     c = dirty(p, c, k.dirt * 0.55) * (least + (1.0 - least) * shade(p, n));
