@@ -37,6 +37,7 @@ struct Globals {
     counts: [u32; 4],
     grid: [f32; 4],
     origin: [f32; 4],
+    wind: [f32; 4],
     suns: [[[f32; 4]; 2]; 4],
     cascades: [[[f32; 4]; 4]; CASCADES],
     cascade_info: [[f32; 4]; CASCADES],
@@ -152,6 +153,7 @@ pub struct Pass3d {
     // Calls of the last frame; the pick pass draws them again.
     ids: Vec<Call>,
     id_sprites: Vec<SpriteCall>,
+    id_depth: Option<Target>,
     frame_bind: Option<wgpu::BindGroup>,
 }
 /// The baked sky.
@@ -210,6 +212,7 @@ impl Pass3d {
             targets: None,
             ids: vec![],
             id_sprites: vec![],
+            id_depth: None,
             frame_bind: None,
         }
     }
@@ -485,13 +488,18 @@ impl Pass3d {
         for i in 0..self.id_sprites.len() {
             self.id_sprites[i].pipeline = self.sprite_pipeline(gpu, Pass::Id, self.id_sprites[i].depth_test, 1);
         }
-        let Some(frame) = &self.frame_bind else { return };
-        let depth = gpu.target("id depth", target.size, DEPTH, 1);
+        self.id_depth = Some(gpu.target("id depth", target.size, DEPTH, 1));
+        let (Some(frame), Some(depth)) = (&self.frame_bind, &self.id_depth) else { return };
         let mut p = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("ids"), color_attachments: &[color_attachment(&target.view, None)], depth_stencil_attachment: Some(depth_attachment(&depth.view, 0.0)), ..Default::default() });
         p.set_viewport(area[0] as f32, area[1] as f32, area[2] as f32, area[3] as f32, 0.0, 1.0);
         p.set_bind_group(0, frame, &[0]);
         self.run(&mut p, meshes, self.ids.iter());
         self.run_sprites(&mut p, self.id_sprites.iter());
+    }
+
+    /// Depths that belong to the last `draw_ids`.
+    pub fn id_depth(&self) -> Option<&Target> {
+        self.id_depth.as_ref()
     }
 
     fn run<'a>(&self, p: &mut wgpu::RenderPass, meshes: &Meshes, calls: impl Iterator<Item = &'a Call>) {
@@ -681,6 +689,7 @@ impl Pass3d {
             counts: [s.suns.len() as u32, GRID[0], GRID[1], GRID[2]],
             grid: [range.0, range.1, soft as u32 as f32, 0.0],
             origin: rgb(c.origin, 0.0),
+            wind: [e.wind.x, e.wind.y, e.clouds, 0.0],
             suns,
             cascades: plan.cascades.map(|m| m.to_cols_array_2d()),
             cascade_info: plan.info,

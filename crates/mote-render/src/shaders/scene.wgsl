@@ -21,6 +21,7 @@ struct Globals {
     counts: vec4<u32>,       // suns, then light grid x, y, z
     grid: vec4<f32>,         // depth slice = log2(depth) * x + y; z 1: alpha says how many samples of a pixel are covered
     origin: vec4<f32>,       // all other positions count from here
+    wind: vec4<f32>,         // metres per second along x and z, cloud shadows
     suns: array<Sun, 4>,
     cascades: array<mat4x4<f32>, 3>,
     cascade_info: array<vec4<f32>, 3>,  // end distance, size of a texel in metres
@@ -162,6 +163,7 @@ fn direct_light(s: Shading, p: vec3<f32>, geometric_n: vec3<f32>, frag: vec2<f32
         if sun.dir.w > 0.0 && any(c > vec3<f32>(0.0)) {
             c *= sun_shadow(p, geometric_n, depth);
         }
+        if i == 0u && g.wind.z > 0.0 { c *= 1.0 - g.wind.z * cloud(p + g.origin.xyz); }
         sum += c * sun.color.rgb;
     }
     let slice = u32(clamp(log2(max(depth, 1e-4)) * g.grid.x + g.grid.y, 0.0, f32(g.counts.w) - 1.0));
@@ -221,6 +223,28 @@ fn ambient_light(s: Shading, roughness: f32, occlusion: f32) -> vec3<f32> {
     }
     let spec_occlusion = clamp(pow(nv + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
     return s.diffuse * diffuse * occlusion * (1.0 - spec * 0.5) + mirror * spec * spec_occlusion;
+}
+
+/// Strength of the wind at a place in the world, 0..1: gusts that travel over the land as long, uneven waves.
+fn wind(at: vec3<f32>, time: f32) -> f32 {
+    let speed = max(length(g.wind.xy), 1e-3);
+    let dir = g.wind.xy / speed;
+    let p = at.xz - g.wind.xy * time;
+    let along = dot(p, dir);
+    let across = dot(p, vec2<f32>(-dir.y, dir.x));
+    // Waves are longer across the wind than along it, and bend.
+    let bend = noise3(vec3<f32>(across * 0.02, time * 0.03, 5.0)) * 26.0;
+    let wave = noise3(vec3<f32>((along + bend) * 0.085, across * 0.028, time * 0.05));
+    let lull = noise3(vec3<f32>(p.x * 0.013, 3.0, p.y * 0.013));
+    return smoothstep(0.34, 0.8, wave) * (0.35 + 0.65 * smoothstep(0.25, 0.7, lull)) * clamp(speed / 6.0, 0.0, 1.6);
+}
+/// How much of the sun a cloud takes away over a place, 0..1.
+fn cloud(at: vec3<f32>) -> f32 {
+    // Along the light, so that a roof and the ground in its shadow lie under the same cloud.
+    let l = g.suns[0].dir.xyz;
+    let q = (at.xz - l.xz / max(l.y, 0.2) * at.y - g.wind.xy * g.camera.w) * 0.011;
+    let n = noise3(vec3<f32>(q.x, g.camera.w * 0.006, q.y)) * 0.68 + noise3(vec3<f32>(q.x * 2.7 + 9.0, 2.0, q.y * 2.7)) * 0.22 + noise3(vec3<f32>(q.x * 6.1, 7.0, q.y * 6.1 + 4.0)) * 0.1;
+    return smoothstep(0.5, 0.68, n);
 }
 
 fn fog_amount(p: vec3<f32>) -> f32 {

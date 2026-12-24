@@ -291,9 +291,15 @@ impl Checker {
     // ------------------------------------------------------------ other files
 
     fn others(&mut self, w: &World) {
-        for f in self.files.clone().iter().filter(|f| f.ends_with(".wgsl")) {
+        let shaders: Vec<_> = self.files.iter().filter(|f| f.ends_with(".wgsl")).map(|f| (f.clone(), self.text(f).unwrap_or_default())).collect();
+        for (f, text) in &shaders {
+            // A file that others include is checked with them.
+            if shaders.iter().any(|(_, t)| t.lines().any(|l| l.trim().strip_prefix("#include").is_some_and(|n| n.trim().trim_matches('"') == f.as_str()))) {
+                continue;
+            }
             let params = self.params.get(f).cloned().unwrap_or_default();
-            if let Err(e) = mote_render::check_shader(f, &self.text(f).unwrap_or_default(), &params) {
+            let whole = mote_render::with_includes(f, text, &|p| shaders.iter().find(|(f, _)| f == p).map(|(_, t)| t.clone()));
+            if let Err(e) = whole.and_then(|text| mote_render::check_shader(f, &text, &params)) {
                 let (at, m) = located(f, &e);
                 self.error(&at, m);
             }

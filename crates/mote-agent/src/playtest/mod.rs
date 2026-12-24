@@ -12,7 +12,7 @@ pub mod claude;
 mod commands;
 mod link;
 mod notes;
-mod overlay;
+pub(crate) mod overlay;
 mod store;
 mod talk;
 mod time;
@@ -228,7 +228,7 @@ impl Playtest {
         #[cfg(target_arch = "wasm32")]
         let (store, name) = (Store::default(), o.name.clone());
         let mut p = Playtest {
-            ui: Overlay::new(s.game.text.clone())?,
+            ui: Overlay::new(s.game.text.clone(), overlay::TALK)?,
             store,
             notes: Notes::new(&settings.name, &name),
             watch: Watch::default(),
@@ -515,7 +515,7 @@ impl Playtest {
         if !self.ui.same_text(text) {
             // The game has started anew and brought a new text engine.
             let focus = self.ui.focused();
-            if let Ok(ui) = Overlay::new(text.clone()) {
+            if let Ok(ui) = Overlay::new(text.clone(), overlay::TALK) {
                 self.ui = ui;
                 self.ui.fit(r);
                 self.ui.update(0.0, true);

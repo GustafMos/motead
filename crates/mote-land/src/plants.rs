@@ -164,7 +164,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
         // High where nobody mows, low beside roads and houses.
         let tall = lerp(0.55, 1.1, smoothstep(0.35, 0.8, patch)) * lerp(0.7, 1.0, smoothstep(0.5, 4.0, road)) * lerp(1.0, 0.6, smoothstep(700.0, 1500.0, y));
         let tone = rng.range(0.42, 0.62);
-        f.pair(at, turn, rng.range(1.1, 1.9), tall * rng.range(0.7, 1.2), rng.range(0.75, 1.25), colored(Vec3::new(tone * rng.range(0.95, 1.12), tone, tone * 0.92), sort::GRASS), own);
+        f.pair(at, turn, rng.range(1.1, 1.9), tall * rng.range(0.7, 1.2), rng.range(0.4, 0.85), colored(Vec3::new(tone * rng.range(0.95, 1.12), tone, tone * 0.92), sort::GRASS), own);
         let bloom = noise(seed ^ 323, at.x / 37.0, at.y / 37.0);
         if bloom > -0.05 && rng.f() < smoothstep(-0.05, 0.4, bloom) * 0.8 {
             let sorts = &BLOSSOMS[(noise(seed ^ 324, at.x / 160.0, at.y / 160.0) * 2.4 + 2.5).clamp(0.0, 4.99) as usize];
@@ -205,10 +205,10 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
                 let turn = libm::atan2f(along.y as f32, along.x as f32) + rng.range(-0.08, 0.08);
                 let tone = rng.range(0.86, 1.14);
                 match crop {
-                    1 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.8, 1.0), rng.range(0.45, 0.7), ink("#d9b65a", tone, sort::GRAIN), own),
+                    1 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.85, 1.05), rng.range(0.12, 0.3), ink("#c4a766", tone, sort::GRAIN), own),
                     5 if sunny => f.pair(at, turn, long as f32, rng.range(1.2, 1.6), rng.range(0.35, 0.6), ink("#f2bd22", tone, sort::SUNFLOWER), own),
-                    5 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.6, 0.8), rng.range(0.55, 0.85), ink("#8fa04a", tone, sort::GRAIN), own),
-                    4 => f.pair(at, turn, long as f32, rng.range(0.16, 0.26), 0.8, ink("#c9ac62", tone, sort::GRAIN), own),
+                    5 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.6, 0.8), rng.range(0.2, 0.4), ink("#8a9550", tone, sort::GRAIN), own),
+                    4 => f.pair(at, turn, long as f32, rng.range(0.16, 0.26), 0.4, ink("#b89f68", tone, sort::GRAIN), own),
                     3 => {
                         let green = ink("#5c8433", tone, sort::LEAFY);
                         f.card(at, turn + 0.7, 1.15, 0.36, 1.3, green, own);
@@ -374,7 +374,7 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
         out.push((name.to_string(), f.b));
     };
     let o = DVec2::ZERO;
-    let tuft = |f: &mut Field, at: DVec2, high: f32, own: u32| f.pair(at, own as f32 * 1.7, 1.4, high, 1.0, colored(Vec3::splat(0.5), sort::GRASS), own * 2);
+    let tuft = |f: &mut Field, at: DVec2, high: f32, own: u32| f.pair(at, own as f32 * 1.7, 1.4, high, 0.6, colored(Vec3::splat(0.5), sort::GRASS), own * 2);
     low("grass_low", &|f| (0..3).for_each(|i| tuft(f, DVec2::from_angle(i as f64 * 2.1) * 0.35, 0.4, i)));
     low("grass_high", &|f| (0..3).for_each(|i| tuft(f, DVec2::from_angle(i as f64 * 2.1) * 0.35, 0.85, i + 5)));
     for (name, color) in [("flowers_white", "#f4f1e6"), ("flowers_yellow", "#f0cf3a"), ("flowers_purple", "#8a63b8"), ("flowers_red", "#d8402c"), ("flowers_blue", "#5b7fd0")] {
@@ -389,7 +389,7 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
         low(name, &|f| (0..4).for_each(|i| f.card(o, i as f32 * half / 2.0, size * 2.0, size * 0.7, 1.1, ink(color, 1.0, kind), i)));
     }
     low("reeds", &|f| (0..3).for_each(|i| f.pair(DVec2::from_angle(i as f64 * 2.1) * 0.3, i as f32 * 1.1, 1.4, 1.6, 0.25, ink("#7d8a45", 1.0, sort::REED), i * 2)));
-    low("wheat", &|f| (0..3).for_each(|i| f.pair(DVec2::new(0.0, i as f64 * 0.95 - 0.95), 0.0, 2.9, 0.95, 0.55, ink("#d9b65a", 1.0, sort::GRAIN), i * 2)));
+    low("wheat", &|f| (0..5).for_each(|i| f.pair(DVec2::new(0.0, i as f64 * 0.55 - 1.1), i as f32 * 0.35 - 0.7, 2.4, 0.95, 0.2, ink("#c4a766", 1.0, sort::GRAIN), i * 2)));
     low("sunflowers", &|f| f.pair(o, 0.0, 1.7, 1.5, 0.45, ink("#f2bd22", 1.0, sort::SUNFLOWER), 3));
     for (i, (name, color, bloom)) in [("bush0", "#4b6a2c", None), ("bush1", "#6b7a36", None), ("bush_white", "#4b6a2c", Some("#f1ecdc")), ("bush_rose", "#5d7a33", Some("#e8a9bd"))].into_iter().enumerate() {
         let mut b = Build::default();

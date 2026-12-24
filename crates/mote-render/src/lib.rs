@@ -23,14 +23,14 @@ pub use debug::Debug;
 pub use mote_model::Image;
 pub use scene2d::Viewport;
 pub use scene3d::FreeCamera3D;
-pub use shader::check_shader;
+pub use shader::{check_shader, with_includes};
 pub use wgpu;
 
 use canvas::{Canvas, CanvasPass, Inst, Style, NO_TEXTURE};
 use gpu::{color_pass, Gpu, Target, SCREEN};
 use interp::Interp;
 use mote_core::draw::{DrawList, Tex};
-use mote_core::glam::{Affine2, Vec2, Vec4};
+use mote_core::glam::{Affine2, Vec2, Vec3, Vec4};
 use mote_core::nodes::UILayer;
 use mote_core::{NodeId, World};
 use mote_model::Param;
@@ -195,6 +195,8 @@ pub struct Renderer {
     /// Design size and stretch mode of the world drawn last.
     design: mote_core::settings::Window,
     drawn_3d: bool,
+    /// Camera of the last picture, for tools.
+    seen: Option<scene3d::Camera>,
     stats: Stats,
     pub detail: Detail,
     /// Target pixels per pixel as web pages count them: more than 1 on phones and sharp screens.
@@ -228,7 +230,7 @@ impl Renderer {
     fn with(gpu: Gpu, width: u32, height: u32, window: Option<Window>) -> Renderer {
         let size = (width.clamp(1, gpu.max_texture), height.clamp(1, gpu.max_texture));
         let viewport = Viewport { scale: 1.0, offset: Vec2::ZERO, size: Vec2::new(size.0 as f32, size.1 as f32) };
-        Renderer { e: Engine::new(gpu, size, Interp::default()), window, canvas: Canvas::default(), scene2d: Default::default(), ids: None, viewport, design: mote_core::settings::Window { width: size.0, height: size.1, ..Default::default() }, drawn_3d: false, stats: Stats::default(), detail: Detail::LEVELS[0], density: 1.0 }
+        Renderer { e: Engine::new(gpu, size, Interp::default()), window, canvas: Canvas::default(), scene2d: Default::default(), ids: None, viewport, design: mote_core::settings::Window { width: size.0, height: size.1, ..Default::default() }, drawn_3d: false, seen: None, stats: Stats::default(), detail: Detail::LEVELS[0], density: 1.0 }
     }
 
     /// Name of the graphics card and API in use.
@@ -395,6 +397,7 @@ impl Renderer {
         let mut e = gpu.encoder();
         drop(color_pass(&mut e, "clear", &screen.view, Some(wgpu::Color::BLACK)));
         self.drawn_3d = scene.is_some();
+        self.seen = cam;
         if let Some(s) = &mut scene {
             if !self.detail.ssao {
                 s.env.ssao = 0.0;
@@ -475,6 +478,31 @@ impl Renderer {
         let i = (p.y as u32 * w + p.x as u32) as usize;
         let id = self.id_buffer_async().await?[i];
         Ok(self.node_of(id))
+    }
+
+    /// As `pick`, with the place in the world of the surface that is seen there. The place is missing for what is
+    /// flat on the screen, and where the graphics device cannot tell depths.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn pick_point(&mut self, x: f32, y: f32) -> Result<Option<(NodeId, Option<Vec3>)>, String> {
+        let Some(node) = self.pick(x, y)? else { return Ok(None) };
+        let Some(cam) = self.seen.filter(|_| self.drawn_3d) else { return Ok(Some((node, None))) };
+        let p = Vec2::new(x, y) * self.viewport.scale + self.viewport.offset;
+        let Engine { sh, pass3d, .. } = &self.e;
+        let Some(depth) = pass3d.id_depth().filter(|_| sh.gpu.reads_depth()) else { return Ok(Some((node, None))) };
+        let bytes = pollster::block_on(sh.gpu.read(depth))?;
+        let i = (p.y as usize * sh.size.0 as usize + p.x as usize) * 4;
+        let z = f32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+        Ok(Some((node, (z > 0.0).then(|| cam.place(p, z)))))
+    }
+
+    /// Line of sight through a position in design pixels, for the camera of the last picture: start and direction.
+    pub fn ray(&self, x: f32, y: f32) -> Option<(Vec3, Vec3)> {
+        self.seen.map(|c| c.ray(Vec2::new(x, y) * self.viewport.scale + self.viewport.offset))
+    }
+
+    /// Where the last picture shows a point of the 3D world, in design pixels. `None` behind the camera.
+    pub fn project(&self, p: Vec3) -> Option<Vec2> {
+        Some(self.viewport.to_design(self.seen?.project(p)?.0))
     }
 
     /// All nodes with at least one visible pixel in the last picture, largest first.

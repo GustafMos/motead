@@ -32,6 +32,8 @@ const TREES: i32 = 512;
 const HOUSES: i32 = 2048;
 /// Largest tile in which single houses can be left out.
 const HIDING: i32 = 256;
+/// Metres from the camera within which houses are drawn with the recipe's own meshes, at detail 1.
+const MODELS: f32 = 130.0;
 /// Largest tile with boulders.
 const ROCKS: i32 = 256;
 /// Metres from the camera to the last grass.
@@ -64,6 +66,8 @@ struct Tile {
     ground: Arc<Mesh>,
     water: Option<Arc<Mesh>>,
     houses: Option<Arc<Mesh>>,
+    /// The same for close by, without the houses that have meshes of their own.
+    works: Option<Arc<Mesh>>,
     plants: Option<Arc<Mesh>>,
     rocks: Option<Arc<Mesh>>,
     /// Lowest and highest ground.
@@ -96,6 +100,8 @@ pub struct View {
     woods: HashMap<Key, (u64, Woods)>,
     /// Full and simple shapes of trees, by kind.
     shapes: Vec<[Arc<Mesh>; 2]>,
+    /// Meshes of houses close by, by kind; none for kinds without.
+    models: Option<Vec<Vec<Arc<Mesh>>>>,
     /// Which tiles were chosen for the last eye.
     chosen: Vec<Key>,
     chosen_for: Option<(Vec3, f32)>,
@@ -125,14 +131,39 @@ impl View {
         self.chosen_for = None;
     }
 
+    /// Read the meshes of houses close by. Without this call all houses are simple.
+    pub fn load_models(&mut self, land: &Land, read: impl Fn(&str) -> Option<Mesh>) {
+        if self.models.is_none() {
+            self.models = Some(land.recipe.houses.iter().map(|h| h.near.iter().map_while(|f| read(f).map(Arc::new)).collect()).collect());
+        }
+    }
+
     pub fn draw(&mut self, land: &Land, felled: &BTreeSet<i64>, hidden: &BTreeSet<u32>, part: &str, detail: f32, eye: Vec3, out: &mut Vec<Made>) {
         self.hide(land, hidden);
         self.choose(land, felled, detail, eye);
         let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, 0.0, 0.0], id: 0, pose_age: f32::INFINITY } };
+        let close = |k: &Key, t: &Tile| k.0 == LEAF && t.away(*k, eye) < MODELS * detail;
+        if part == "near_houses" {
+            let Some(models) = &self.models else { return };
+            for k in self.chosen.iter().filter(|k| close(k, &self.tiles[k].1)) {
+                let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
+                for i in land.near_houses.within(corner, corner + k.0 as f64) {
+                    let h = &land.houses[i as usize];
+                    if hidden.contains(&i) || h.at.cmplt(corner).any() || h.at.cmpge(corner + k.0 as f64).any() {
+                        continue;
+                    }
+                    let (color, tone) = walls(&land.recipe.houses[h.kind], &mut looks(h));
+                    let color = (mote_core::value::parse_color(color).unwrap_or(Vec4::ONE) * tone.sqrt()).with_w(1.0);
+                    let at = Placed { position: Vec3::new(h.at.x as f32, h.y, h.at.y as f32), yaw: h.quarter as f32 * std::f32::consts::FRAC_PI_2, scale: 1.0, color, custom: [0.0; 4], id: i as i64, pose_age: f32::INFINITY };
+                    out.extend(models[h.kind].iter().map(|m| Made { mesh: m.clone(), at }));
+                }
+            }
+            return;
+        }
         if part != "trees" {
             for k in &self.chosen {
                 let t = &self.tiles[k].1;
-                let mesh = match part { "water" => t.water.as_ref(), "houses" => t.houses.as_ref(), "plants" => t.plants.as_ref(), "rocks" => t.rocks.as_ref(), _ => Some(&t.ground) };
+                let mesh = match part { "water" => t.water.as_ref(), "houses" if self.models.is_some() && close(k, t) => t.works.as_ref(), "houses" => t.houses.as_ref(), "plants" => t.plants.as_ref(), "rocks" => t.rocks.as_ref(), _ => Some(&t.ground) };
                 let Some(mut m) = mesh.map(|m| made(m, *k)) else { continue };
                 if part == "plants" {
                     // Tiles with plants reach at least so far.
@@ -166,7 +197,8 @@ impl View {
         for (k, (_, t)) in self.tiles.iter_mut().filter(|(k, _)| k.0 <= HIDING) {
             let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
             if changed.iter().any(|p| p.cmpge(corner).all() && p.cmplt(corner + k.0 as f64).all()) {
-                t.houses = houses(land, *k, corner, &self.hidden);
+                t.houses = houses(land, *k, corner, &self.hidden, false);
+                t.works = (k.0 == LEAF).then(|| houses(land, *k, corner, &self.hidden, true)).flatten();
             }
         }
     }
@@ -337,7 +369,7 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> T
     let size = k.0 as f64;
     let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown).done()).flatten();
     let rocks = (k.0 <= ROCKS).then(|| stones(land, &s, corner, size, k.0 == LEAF).done()).flatten();
-    Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(&s, step), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, hidden)).flatten(), low, high }
+    Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(&s, step), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, hidden, false)).flatten(), works: (k.0 == LEAF).then(|| houses(land, k, corner, hidden, true)).flatten(), low, high }
 }
 
 fn water(s: &Surface, step: f64) -> Option<Arc<Mesh>> {
@@ -420,7 +452,8 @@ pub(crate) fn paint(color: &str, tone: f32, kind: f32) -> [u8; 4] {
     [byte(c.x), byte(c.y), byte(c.z), byte(kind)]
 }
 
-fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>) -> Option<Arc<Mesh>> {
+/// Houses, bridges and rails of a tile. With `models`, of a house that has meshes of its own only what reaches into the ground.
+fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>, models: bool) -> Option<Arc<Mesh>> {
     let size = k.0 as f64;
     let mut b = Build::default();
     let inside = |p: DVec2| p.x >= corner.x && p.y >= corner.y && p.x < corner.x + size && p.y < corner.y + size;
@@ -428,7 +461,13 @@ fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>) -> Option<
     for i in land.near_houses.within(corner, corner + size) {
         let h = &land.houses[i as usize];
         if inside(h.at) && !(k.0 <= HIDING && hidden.contains(&i)) {
-            house(&mut b, &land.recipe.houses[h.kind], h, local(h.at, h.y));
+            let kind_ = &land.recipe.houses[h.kind];
+            if models && !kind_.near.is_empty() {
+                let grey = paint("#8a8378", 0.8, kind::STONE);
+                b.block(local(h.at, h.y), Vec3::X * (h.half.x as f32 - 0.02), Vec3::Z * (h.half.y as f32 - 0.02), -2.5, 0.02, grey, grey);
+            } else {
+                house(&mut b, kind_, h, local(h.at, h.y));
+            }
         }
     }
     let stone = |t: f32| paint("#a39c8c", t, kind::STONE);
@@ -533,6 +572,23 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
         b.quad([p - up * 2.5, q - up * 2.5, q + up * tall, p + up * tall], [Vec2::new(-half, -2.5), Vec2::new(half, -2.5), Vec2::new(half, tall), Vec2::new(-half, tall)], if i == front_side { front } else { wall }, [0.35, 0.35, 1.0, 1.0]);
     }
     let roof = paint(&kind_.roof, rng.range(0.75, 1.15), kind::ROOF);
+    if let Some(rise) = kind_.hip {
+        let over = 0.5;
+        let e = c.map(|p| p + (p - at).signum() * Vec3::new(over, 0.0, over) + up * tall);
+        let (ex, ez) = (hx + over, hz + over);
+        let (long, short) = if hx >= hz { (Vec3::X * (ex - ez), ez) } else { (Vec3::Z * (ez - ex), ex) };
+        let ridge = [at + up * (tall + rise) - long, at + up * (tall + rise) + long];
+        let slope = (rise * rise + short * short).sqrt();
+        for i in 0..4 {
+            let (p, q) = (e[(i + 1) % 4], e[i]);
+            let near = |p: Vec3| if p.distance(ridge[0]) < p.distance(ridge[1]) { ridge[0] } else { ridge[1] };
+            let (r, t) = (near(q), near(p));
+            let len = p.distance(q);
+            let uv = [Vec2::ZERO, Vec2::new(len, 0.0), Vec2::new(len / 2.0, slope), Vec2::new(len / 2.0, slope)];
+            if r.distance(t) < 0.01 { b.tri([p, q, r], [uv[0], uv[1], uv[2]], roof) } else { b.quad([p, q, r, t], uv, roof, [0.9, 0.9, 1.0, 1.0]) }
+        }
+        return;
+    }
     if kind_.flat {
         let top = paint(&kind_.roof, 1.0, kind::FLAT);
         // A low wall around the roof.

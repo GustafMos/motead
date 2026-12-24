@@ -99,12 +99,26 @@ struct Varying {
 }
 /// The same values as `SurfaceIn.custom`, for `displace`.
 var<private> custom: vec4<f32>;
+/// Rows of the matrix that places the mesh, for `place_in_world` and `push`.
+var<private> placed: array<vec4<f32>, 3>;
+
+/// Where a point of the mesh is in the world, for `displace`.
+fn place_in_world(position: vec3<f32>) -> vec3<f32> {
+    let p = vec4<f32>(position, 1.0);
+    return vec3<f32>(dot(placed[0], p), dot(placed[1], p), dot(placed[2], p)) + g.origin.xyz;
+}
+/// What to add to a position of the mesh so that it moves by `metres` in the world, for `displace`.
+fn push(metres: vec3<f32>) -> vec3<f32> {
+    let size = max(vec3<f32>(placed[0].x * placed[0].x + placed[1].x * placed[1].x + placed[2].x * placed[2].x, placed[0].y * placed[0].y + placed[1].y * placed[1].y + placed[2].y * placed[2].y, placed[0].z * placed[0].z + placed[1].z * placed[1].z + placed[2].z * placed[2].z), vec3<f32>(1e-6));
+    return (placed[0].xyz * metres.x + placed[1].xyz * metres.y + placed[2].xyz * metres.z) / size;
+}
 
 //USER
 
 fn place(v: VertexIn, i: InstanceIn, skin: mat3x4<f32>) -> Varying {
     let time = g.camera.w;
     custom = vec4<f32>(i.more.yzw, bitcast<f32>(i.ids.z));
+    placed = array<vec4<f32>, 3>(i.m0, i.m1, i.m2);
     // Rows of the matrices.
     let p0 = vec4<f32>(displace(v.position, v.normal, v.uv, time), 1.0);
     let p = vec4<f32>(dot(skin[0], p0), dot(skin[1], p0), dot(skin[2], p0), 1.0);

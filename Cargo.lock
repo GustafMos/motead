@@ -1806,6 +1806,7 @@ dependencies = [
  "chrono",
  "getrandom 0.3.4",
  "mote-audio",
+ "mote-collapse",
  "mote-core",
  "mote-import",
  "mote-link",
