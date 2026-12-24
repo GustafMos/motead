@@ -146,6 +146,18 @@ fn displace(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, time: f32) ->
 }
 ```
 
+`revealed(at)`, 0 to 1, tells how much a place of the world hides what should stay in sight:
+`Camera3D.reveal` lists up to 16 places as `[x, y, z, radius]`. Leaves over somebody's head open with it, and
+their shadow stays whole:
+
+```wgsl
+fn surface(in: SurfaceIn, base: Surface) -> Surface {
+    var s = base;
+    s.alpha = min(s.alpha, 1.0 - revealed(in.world_position) * step(0.15, noise3(in.world_position * 9.0)));
+    return s;
+}
+```
+
 A line `#include "shaders/shared.wgsl"` adds another file of the project, for functions that several shaders
 use. Each file is added once, whoever asks for it, and a change to it renews all shaders that include it.
 

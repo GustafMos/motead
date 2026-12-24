@@ -48,7 +48,11 @@ pub struct Camera {
     pub half: Vec2,
     /// Picture in the target: x, y, width, height.
     pub area: Vec4,
+    /// Places with a radius that should stay in sight. Those without a radius don't count.
+    pub reveal: [Vec4; REVEALS],
 }
+
+pub const REVEALS: usize = 16;
 
 impl Camera {
     pub fn find(w: &World, sh: &Shared, vp: &Viewport, over: Option<FreeCamera3D>) -> Option<Camera> {
@@ -71,14 +75,24 @@ impl Camera {
         let design = Vec2::new(w.settings.window.width as f32, w.settings.window.height as f32);
         // The field of view belongs to the design height; a taller window shows more.
         let v = if orthogonal { fov / 2.0 } else { (fov.to_radians() / 2.0).tan() } * vp.size.y / design.y;
-        Some(Camera::new(x, origin, Vec2::new(v * vp.size.x / vp.size.y, v), orthogonal, near, far.max(near * 1.01), (vp.offset, vp.size * vp.scale)))
+        let mut camera = Camera::new(x, origin, Vec2::new(v * vp.size.x / vp.size.y, v), orthogonal, near, far.max(near * 1.01), (vp.offset, vp.size * vp.scale));
+        if let Some(id) = active_camera3(w) {
+            for (to, place) in camera.reveal.iter_mut().zip(w.node(id).v(Camera3D::reveal).as_list()) {
+                // Four numbers are a vector or a list, however they were written.
+                *to = match place {
+                    Value::Vec4(v) => *v,
+                    v => Vec4::from_array(std::array::from_fn(|i| v.as_list().get(i).map_or(0.0, |n| n.as_f32()))),
+                } - origin.extend(0.0);
+            }
+        }
+        Some(camera)
     }
 
     fn new(x: Mat4, origin: Vec3, half: Vec2, orthogonal: bool, near: f32, far: f32, (at, size): (Vec2, Vec2)) -> Camera {
         let (_, r, pos) = x.to_scale_rotation_translation();
         let view = Mat4::from_rotation_translation(r, pos).inverse();
         let proj = if orthogonal { directx::orthographic(-half.x, half.x, -half.y, half.y, far, near) } else { directx::perspective(half.y.atan() * 2.0, half.x / half.y, far, near) };
-        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y) }
+        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y), reveal: [Vec4::ZERO; REVEALS] }
     }
 
     /// Place in the world.
