@@ -57,6 +57,29 @@ to bridges, fords, gates and breaches and goes around mines and great forests wh
 are 100 m apart, so a game that shows the way finds the bridge between two of them with `Land.Bridges`.
 How much longer the ways of a recipe are: `cargo run --release -p mote-land --example ways -- <recipe.json> <seed>`.
 
+## Old towns
+
+`"layout": "old_town"` makes closed blocks: houses with `"row": true` stand wall to wall around yards, and a market square
+with the church lies beside the main crossing. Keys of the place:
+
+- `rows`, `corners`, `around_market`: houses with weights. Corners are as deep as wide, and their second front is on the
+  left of the first one. `houses` stand loosely around the old centre, which is `core` of the radius.
+- `once`: the first is the church in the square, the second the town hall that looks at it.
+- `market`: smallest and largest side of the square. `ring`: two boulevards and a wide road around the centre.
+- `tram`: tram lines along the boulevard from north to south and on the ring; rails, poles and wires are drawn.
+  `metro`: a line below the other boulevard, of which nothing is drawn.
+- `avenue`, `avenue_corners`: what faces the boulevards and the ring, best of one height. `outer`: closed rows outside of the
+  ring too. `grand`: stand once each in the middle of a side of the boulevards. `pavement`: metres of it beside boulevards; from 5 on there is room for trees.
+- `bends`: how many metres the lanes of the centre bend aside at most. Houses follow in steps of a metre.
+
+`Land.Lines()` gives the lines with their points and stops, `Land.Squares(point, radius)` the squares and parks,
+`Land.Streets(point, radius)` the streets with their widths, for lamps and trees along them. What
+drives, stands or waits there is up to the game.
+
+`"floors": [{"at": [x, z], "size": [w, d], "height": -30}]` keeps flat ground for cellars and tunnels, best where nobody
+comes, such as in the sea at the edge. It is solid until a script opens cells with `Crowd.SetCells`; where two overlap the
+later one counts, so platforms can be higher than the track.
+
 ## What is saved
 
 The recipe's path, the seed, which chunks are loaded, changed cells, felled trees and people. The land
@@ -112,7 +135,9 @@ Everyone has one record for ever; nobody is made or removed by coming near. A pe
 ## Drawing
 
 `LandMesh3D` nodes draw `ground`, `water`, `houses` (with bridges and rails), `trees` (with bushes),
-`plants` and `rocks`, each with its own material. Plants are drawn up to 290 m away and shrink one by one
+`plants` and `rocks`, each with its own material. `turf` is fine grass within 24 m that fills the gaps
+between the plants, for a camera near the ground; show it only then. On slow computers the renderer looks at
+land less far with the same detail, and leaves the turf out. Plants are drawn up to 290 m away and shrink one by one
 before that; give that node `cast_shadow = false`. Squares get larger with the distance. Threads make them, nearest first, and the coarser one
 stays until then; only within 110 m times `detail` a picture waits for them, so that a jump never shows a bare place.
 In a browser there are no threads and the picture makes them itself. `detail` sets how far fine ones reach: 2 on a computer, 1 for phones. The shader gets measures:
@@ -123,7 +148,8 @@ In a browser there are no threads and the picture makes them itself. `detail` se
 | ground with more than 4 m between points | share of road; minus the share of water | the same | |
 | water | depth; metres from the bank | | metres between points |
 | houses | metres along the wall from its middle, metres above the floor | color; kind: 0 wall, 0.2 wall with the door, 0.4 roof, 0.6 flat, 0.8 stone, 1 metal and wood | |
-| trees | across and along a bunch of leaves | color; kind: 0 stem, 0.25 needles, 0.5 leaves, far away 0.75 pointed, 1 round; bushes also have 0.35 as below | |
+| trees | across and along a bunch of leaves | color; kind: 0 stem, 0.25 needles, 0.5 leaves; bushes also have 0.35 as below | |
+| trees far away | side of the picture + 0 to 1, its row + 0 to 1 | how light, 0.8 for as it is; blue: 1 keeps its leaves; kind: 0.75 pointed, 1 round. The normal is that of the card | |
 | branches | across and along the piece of wood | color; kind: 0.1 branches, 0.35 twigs (a card along its branch, whose shader draws the shoots) | |
 
 Squares with a road in them are cut finer, and there `uv.x` is the distance to the edge of all roads together: where two
@@ -133,7 +159,19 @@ beside it. From a door in a village a path leads to the road, as a narrow track.
 A kind of house in the recipe can name meshes of the project for close by: `"near": ["meshes/inn.mesh"]`, with the
 front along -z and the middle of the floor at the origin. A `LandMesh3D` with the part `near_houses`, placed before
 the one with `houses`, draws them within 130 m times `detail`, colored through the instance; farther away stands
-the simple shape. `"hip": 3.5` gives that one a roof with four slopes, 3.5 m high.
+the simple shape. `"hip": 3.5` gives that one a roof with four slopes, 3.5 m high,
+and `"towers": [{"at": [x, z], "width": 5, "height": 25, "cap": 9, "color": "#..."}]` towers with a round roof (`"pointed": true` for a spire).
+
+**Trees far away** are pictures on two upright cards across each other, up to 512 m squares one for each tree, and from there to
+4096 m squares one for a grove, wherever the ground knows of woods. The material of `trees` holds the pictures, for example
+as `emission_texture` (its strength stays 0, the shader reads it) with the normals in `normal_texture`. Columns are four
+sides of a tree, turned by 0, 90, 45 and 135 degrees. Rows count from the bottom: the trees in the order of the recipe,
+then a row of woods with pointed trees and one with round ones, whose four columns are one strip of 80 m without an end and 20 m high.
+Along a card of a grove the green of the vertex color runs from 0 to 1 (a single tree has 0.5), so that the shader can let it
+get lower towards both ends.
+A picture shows 1.35 times the width and 1.12 times the height of its tree. To make such pictures, set up the trees before an
+orthogonal camera, with `show` in the environment as `color` and then as `normals`, `tonemap` `none` and no fog.
+Leave out the card that is seen from its edge, and raise the alpha of small copies a little, or woods get thin with the distance.
 
 The part `branches` is what trees carry under their leaves. It is twice as many triangles as the leaves, so give it a
 `LandMesh3D` of its own with the material of `trees`, and set `visible` only from the first bare tree to the last. When the

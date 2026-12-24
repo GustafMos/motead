@@ -99,9 +99,11 @@ pub struct Model {
 }
 
 type Loaded = (Weak<dyn AssetSource>, Result<Arc<Model>, String>);
+type Custom = (Weak<dyn AssetSource>, Result<Arc<Mesh>, String>);
 
 thread_local! {
     static MODELS: RefCell<HashMap<String, Loaded>> = Default::default();
+    static CUSTOM: RefCell<HashMap<String, Custom>> = Default::default();
     static LIBRARY: RefCell<Option<(Weak<dyn AssetSource>, Arc<moves::Library>)>> = Default::default();
     static PRIMITIVES: RefCell<HashMap<(String, [u32; 3], u32), Arc<Mesh>>> = Default::default();
 }
@@ -118,6 +120,17 @@ pub fn load(assets: &Rc<dyn AssetSource>, path: &str) -> Result<Arc<Model>, Stri
         c.insert(path.into(), (Rc::downgrade(assets), m.clone()));
         m
     })
+}
+
+/// The mesh in a file of a `custom` mesh. All nodes that show the same file share it, on the graphics card too.
+pub fn custom(w: &World, path: &str) -> Result<Arc<Mesh>, String> {
+    let source = Rc::downgrade(&w.assets);
+    if let Some(m) = CUSTOM.with_borrow(|c| c.get(path).filter(|(src, _)| src.ptr_eq(&source)).map(|(_, m)| m.clone())) {
+        return m;
+    }
+    let m = w.read_resource(path, "mesh").and_then(|v| Mesh::from_value(&v)).map(Arc::new);
+    CUSTOM.with_borrow_mut(|c| c.insert(path.into(), (source, m.clone())));
+    m
 }
 
 /// A model without the cache and without what was worked out for it before, for tools.
@@ -142,8 +155,10 @@ pub fn invalidate(path: &str) {
     if path.is_empty() || path.starts_with("packs/") {
         LIBRARY.take();
         MODELS.take();
+        CUSTOM.take();
         return;
     }
+    CUSTOM.with_borrow_mut(|c| c.remove(path));
     // A `.gltf` also depends on the files beside it, so any change there drops it.
     let dir = path.rfind('/').map_or("", |i| &path[..=i]);
     MODELS.with_borrow_mut(|c| c.retain(|k, _| k != path && !(k.ends_with(".gltf") && k.starts_with(dir))));
@@ -236,7 +251,10 @@ fn whole_parts(w: &World, id: NodeId) -> Result<Vec<Part>, String> {
             }
             Ok(load(&w.assets, file)?.parts(mesh)?.to_vec())
         }
-        "custom" => one(Arc::new(Mesh::from_value(&w.resource(id, M::custom)?)?)),
+        "custom" => one(match n.v(M::custom) {
+            Value::Str(path) if !path.is_empty() => custom(w, path)?,
+            _ => Arc::new(Mesh::from_value(&w.resource(id, M::custom)?)?),
+        }),
         kind => {
             let (size, seg) = (n.vec3(M::size), n.i64(M::segments) as u32);
             let key = (kind.to_string(), size.to_array().map(f32::to_bits), seg);

@@ -213,7 +213,7 @@ fn mistakes_are_explained() {
 
 #[test]
 fn drawing_covers_the_land_and_changes_nothing() {
-    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Ground\n  [LandMesh3D] Trees\n    part = \"trees\"\n  [LandMesh3D] Branches\n    part = \"branches\"\n  [CrowdInstance3D] People\n"), ("land.json", RECIPE)]);
+    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Ground\n  [LandMesh3D] Trees\n    part = \"trees\"\n  [LandMesh3D] Branches\n    part = \"branches\"\n  [LandMesh3D] Turf\n    part = \"turf\"\n  [CrowdInstance3D] People\n"), ("land.json", RECIPE)]);
     let mut w = World::new(Settings::default(), Rc::new(files));
     w.add_module(Box::new(Lands::new()));
     w.add_module(Box::new(Crowd::new()));
@@ -231,9 +231,15 @@ fn drawing_covers_the_land_and_changes_nothing() {
     // While the camera flies, coarse squares stand in for fine ones, but never leave a gap.
     for i in 0..60 {
         let eye = v + Vec3::new(i as f32 * 30.0, 80.0, 0.0);
-        let area: f64 = w.made(ground, eye).iter().map(|m| (m.at.custom[0] as f64 * 32.0).powi(2)).sum();
+        let area: f64 = w.made(ground, eye, 1.0).iter().map(|m| (m.at.custom[0] as f64 * 32.0).powi(2)).sum();
         assert_eq!(area, 65536.0f64.powi(2), "picture {i}");
     }
+    // Fine grass is only for a camera near the ground, and not for a slow computer.
+    let turf = find(&w, "Turf");
+    let eye = v + Vec3::new(0.0, 3.0, 260.0);
+    let grass = w.made(turf, eye, 1.0);
+    assert!(grass.len() > 3 && grass.iter().all(|m| m.at.custom[1] < 30.0), "{} squares", grass.len());
+    assert!(w.made(turf, eye, 0.5).is_empty());
     assert_eq!(w.state_hash(), before);
     // Everyone is drawn once, near or far.
     for _ in 0..200 {
@@ -244,11 +250,11 @@ fn drawing_covers_the_land_and_changes_nothing() {
     // A felled tree is gone from the picture and stays gone.
     let tree = call(&mut w, "land.trees", &[v.into(), 300.0.into()]).as_list()[0].clone();
     let at = field(&tree, "position").as_vec3();
-    let stands = |w: &World| w.made(trees, v).iter().any(|m| flat(m.at.position, at) < 0.01);
+    let stands = |w: &World| w.made(trees, v, 1.0).iter().any(|m| flat(m.at.position, at) < 0.01);
     assert!(stands(&w));
     // Its branches are a part of their own.
     let branches = find(&w, "Branches");
-    let under = |w: &World| w.made(branches, v).iter().any(|m| flat(m.at.position, at) < 0.01);
+    let under = |w: &World| w.made(branches, v, 1.0).iter().any(|m| flat(m.at.position, at) < 0.01);
     assert!(under(&w));
     call(&mut w, "land.remove", &[field(&tree, "id")]);
     assert!(!stands(&w) && !under(&w));
@@ -267,12 +273,12 @@ fn evergreens_have_no_branches_to_show() {
     call(&mut w, "land.open", &["land.json".into(), 7.into()]);
     let v = villages(&mut w)[0];
     let find = |w: &World, name: &str| w.subtree(w.root).into_iter().find(|n| w.path_of(*n).ends_with(name)).unwrap();
-    assert!(!w.made(find(&w, "Trees"), v).is_empty());
+    assert!(!w.made(find(&w, "Trees"), v, 1.0).is_empty());
     let branches = find(&w, "Branches");
-    assert!(w.made(branches, v).is_empty());
-    let all = w.made(find(&w, "Trees"), v).len();
+    assert!(w.made(branches, v, 1.0).is_empty());
+    let all = w.made(find(&w, "Trees"), v, 1.0).len();
     w.set(branches, "part", "bare_trees".into()).unwrap();
-    assert_eq!(w.made(branches, v).len(), all);
+    assert_eq!(w.made(branches, v, 1.0).len(), all);
 }
 
 #[test]
@@ -307,7 +313,7 @@ fn a_game_can_open_a_house() {
 
     let node = w.subtree(w.root).into_iter().find(|n| w.path_of(*n).ends_with("Houses")).unwrap();
     let eye = m + Vec3::new(0.0, 30.0, 0.0);
-    let corners = |w: &World| -> usize { (0..40).map(|_| w.made(node, eye).iter().filter(|p| p.at.custom[0] < 8.5).map(|p| p.mesh.downcast_ref::<mote_model::Mesh>().unwrap().vertices.len()).sum()).last().unwrap() };
+    let corners = |w: &World| -> usize { (0..40).map(|_| w.made(node, eye, 1.0).iter().filter(|p| p.at.custom[0] < 8.5).map(|p| p.mesh.downcast_ref::<mote_model::Mesh>().unwrap().vertices.len()).sum()).last().unwrap() };
     let before = corners(&w);
     call(&mut w, "land.show_house", &[field(&house, "id"), false.into()]);
     let without = corners(&w);
@@ -356,7 +362,7 @@ fn what_is_built_shapes_the_land_and_can_be_taken_back() {
     let trees = |w: &mut World| call(w, "land.trees", &[at.into(), 14.0.into()]).as_list().len();
     let look = |w: &World, h: f32| -> usize {
         let node = w.subtree(w.root).into_iter().find(|n| w.path_of(*n).ends_with("Ground")).unwrap();
-        w.made(node, at + Vec3::Y * 200.0).iter().flat_map(|m| { let o = m.at.position; m.mesh.downcast_ref::<mote_model::Mesh>().unwrap().vertices.iter().map(move |v| Vec3::from(v.position) + o).collect::<Vec<_>>() }).filter(|v| (v.x - at.x).abs() < 5.0 && (v.z - at.z).abs() < 4.0 && (v.y - h).abs() < 0.01).count()
+        w.made(node, at + Vec3::Y * 200.0, 1.0).iter().flat_map(|m| { let o = m.at.position; m.mesh.downcast_ref::<mote_model::Mesh>().unwrap().vertices.iter().map(move |v| Vec3::from(v.position) + o).collect::<Vec<_>>() }).filter(|v| (v.x - at.x).abs() < 5.0 && (v.z - at.z).abs() < 4.0 && (v.y - h).abs() < 0.01).count()
     };
     let y = height(&mut w, at.x, at.z);
     let (wood, before, bare) = (trees(&mut w), look(&w, y), w.save_snapshot());

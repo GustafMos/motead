@@ -163,11 +163,13 @@ public static partial class Land
     public static Dictionary<string, Variant> Info(Vector3 point) { using var c = new Call("land.info"u8, 1); c.Add(point); return c.Map(); }
     /// <summary>Units can walk there now.</summary>
     public static bool IsLoaded(Vector3 point) { using var c = new Call("land.is_loaded"u8, 1); c.Add(point); return c.Bool(); }
+    /// <summary>Lines of public transport in old towns, as maps: kind ("tram" or "metro"), place (name of the town), points of the middle, round (it ends where it begins), stops as maps with position and along (which way it runs there). Trams have a track 1.55 m to each side of the middle.</summary>
+    public static List<Variant> Lines() { using var c = new Call("land.lines"u8, 0); return c.Run().ToList<Variant>(); }
     /// <summary>Load the ground around a point at once, before units are put there. For starts and jumps; it can take a moment.</summary>
     public static void LoadNow(Vector3 point, double radius = 200) { using var c = new Call("land.load_now"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
     /// <summary>How thick mines lie there, 0 to 1. Never on roads.</summary>
     public static float Mines(Vector3 point) { using var c = new Call("land.mines"u8, 1); c.Add(point); return c.Float(); }
-    /// <summary>No grass, flowers or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point.</summary>
+    /// <summary>No grass, flowers, bushes or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point.</summary>
     public static void Mow(Vector3 point, double radius) { using var c = new Call("land.mow"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
     /// <summary>Make the landscape of a recipe file, see LAND.md. Takes about a second; people and changes of an earlier one are dropped.</summary>
     public static void Open(string recipe, int seed = 1) { using var c = new Call("land.open"u8, 2); c.Add(recipe); c.Add(seed); c.Run(); }
@@ -187,6 +189,10 @@ public static partial class Land
     public static float Size() { using var c = new Call("land.size"u8, 0); return c.Float(); }
     /// <summary>A square of the land for a map, from its corner with the smallest x and z: rows of letters, <c>~</c> water, <c>=</c> road, <c>-</c> track, <c>#</c> rails, <c>p</c> paved, <c>w</c> woods, <c>f</c> field, <c>r</c> bare rock, <c>|</c> wall, <c>,</c> ford, <c>.</c> meadow. At most 256 cells wide.</summary>
     public static List<Variant> Sketch(Vector3 corner, double metres, int cells) { using var c = new Call("land.sketch"u8, 3); c.Add(corner); c.Add(metres); c.Add(cells); return c.Run().ToList<Variant>(); }
+    /// <summary>Open blocks of towns whose middle is that near, as maps: kind ("market" or "park"), position, size.</summary>
+    public static List<Variant> Squares(Vector3 point, double radius) { using var c = new Call("land.squares"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
+    /// <summary>Streets of towns that come that near, as maps: from, to, width, pavement (metres of it on both sides up to the houses, 0 where the town plans none). A lane that bends is several short ones.</summary>
+    public static List<Variant> Streets(Vector3 point, double radius) { using var c = new Call("land.streets"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
     /// <summary>Trees as maps: id, kind, position, size. Felled ones are left out.</summary>
     public static List<Variant> Trees(Vector3 point, double radius) { using var c = new Call("land.trees"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
     /// <summary>The units of the crowd around whom the world runs in full detail, so far in metres. The ground there is loaded piece by piece; call again when the list changes.</summary>

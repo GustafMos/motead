@@ -77,6 +77,7 @@ impl Module for Crowd {
                 color: a.color,
                 custom: [a.phase - (p.distance(a.at) as f32).min(a.phase), a.velocity.length(), a.pose, a.seed],
                 id: a.id,
+                look: a.look,
                 pose_age: if a.pose_at == 0 { f32::INFINITY } else { ((now.saturating_sub(a.pose_at)) as f32 - 1.0 + alpha).max(0.0) * dt },
             }
         }));

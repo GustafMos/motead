@@ -663,6 +663,7 @@ CrowdInstance3D: MeshInstance3D {
         "A simpler version of `model` with the same bones, drawn for units that are small in the picture." far_model: Asset = "", File(MODEL);
         "Height in pixels under which a unit is drawn with `far_model`." far_pixels: Float = 90.0, Range(0.0, 4096.0);
         "Moves of the model by pose: `{\"0\": {\"stand\": \"Idle\", \"walk\": \"Walk\", \"run\": \"Run\"}, \"1\": \"Aim\"}`. A list of moves is spread over the units. A move can also be `{\"move\": \"Walk\", \"speed\": 1.3, \"rate\": 1, \"loop\": true}`; `speed` is what fits the feet, in metres per second, and is found out for people. Without pose 0 the usual names are looked for." moves: Map = map();
+        "Hands that hold something: `{\"RightHand\": {\"move\": \"Sword_Idle\", \"look\": 4}}`. Whatever the arm does, all bones below the named one stay as they are at the start of that move, for units whose `look` shares a bit. Several for one bone go in a list." grips: Map = map();
         "Seconds of cross-fade between moves." blend_time: Float = 0.2, Range(0.0, 2.0);
         "Names of the materials of the model that take the color of the unit, separated by commas; empty for all." tint: Str = "";
         "Degrees to turn the model by. People turn the right way by themselves, other models should look along +z." model_turn: Float = 0.0;
@@ -673,7 +674,7 @@ CrowdInstance3D: MeshInstance3D {
 "Draws one part of the landscape that `land.open` made, out to the horizon: fine near the camera, coarser far away. Its shader gets measures of the place instead of colors, see LAND.md."
 LandMesh3D: GeometryInstance3D {
     props {
-        "`ground`, `water`, `houses` (with bridges and rails), `near_houses` (the recipe's own meshes for those close by), `trees` (with bushes), `branches` (what is under the leaves of those that shed them: show it only while they are bare), `bare_trees` (instead of `trees` when all leaves have fallen), `plants` (grass, flowers, crops) or `rocks`." part: Str = "ground", Enum(&["ground", "water", "houses", "near_houses", "trees", "branches", "bare_trees", "plants", "rocks"]);
+        "`ground`, `water`, `houses` (with bridges and rails), `near_houses` (the recipe's own meshes for those close by), `trees` (with bushes), `branches` (what is under the leaves of those that shed them: show it only while they are bare), `bare_trees` (instead of `trees` when all leaves have fallen), `plants` (grass, flowers, crops), `turf` (fine grass within 24 m, for a camera near the ground; left out on slow computers) or `rocks`." part: Str = "ground", Enum(&["ground", "water", "houses", "near_houses", "trees", "branches", "bare_trees", "plants", "turf", "rocks"]);
         "How fine things are far away; 2 looks twice as far with the same detail." detail: Float = 1.0, Range(0.2, 8.0);
     }
 }
@@ -810,7 +811,7 @@ Camera3D: Node3D {
         "Height of the view in metres for `orthogonal`." size: Float = 10.0, Range(0.001, 1e6);
         "Nearest visible distance." near: Float = 0.05, Range(0.001, 1000.0);
         "Farthest visible distance." far: Float = 1000.0, Range(0.1, 1e7);
-        "Places that should stay in sight as [[x, y, z, radius], ...], the first 16. Shaders open up in front of them with `revealed`." reveal: List = list();
+        "Places that should stay in sight as [[x, y, z, radius], ...], the first 16. A fifth number from 0 to 1 says how far it is open, to fade one in. Shaders open up in front of them with `revealed`." reveal: List = list();
         "How much of what opens for `reveal` also lets the light of the sun through, so that such a place in a wood is not dark. 0 keeps the whole shadow." reveal_light: Float = 0.0, Range(0.0, 1.0);
         "Remaining shake strength." shake_strength: Float = 0.0, State;
         "How fast the shake fades, per second." shake_decay: Float = 5.0;
