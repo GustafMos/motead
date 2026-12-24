@@ -121,19 +121,30 @@ impl Cut {
     }
 
     /// The boxes that are cut away: each layer on its own, and the last one goes as deep as the hole does.
-    fn boxes(&self, rows: &Rows) -> Vec<Gap> {
+    fn boxes(&self, rows: &Rows, min: Vec3, max: Vec3) -> Vec<Gap> {
         let thick = self.depth / self.layers as f32;
         let mut out = vec![];
-        for row in &rows.rows {
+        for (i, row) in rows.rows.iter().enumerate() {
             for (l, gap) in row.gaps.iter().enumerate() {
                 let Some((a, b)) = *gap else { break };
                 let (mut lo, mut hi) = (Vec3::ZERO, Vec3::ZERO);
                 (lo[rows.along], hi[rows.along]) = (a, b);
                 (lo[rows.across], hi[rows.across]) = (row.from, row.to);
+                // Faces in the last plane of the mesh go too.
+                for i in [rows.along, rows.across] {
+                    if lo[i] <= min[i] + 1e-4 { lo[i] -= 0.01 }
+                    if hi[i] >= max[i] - 1e-4 { hi[i] += 0.01 }
+                }
                 // Sills and beams that stand out go with the wall.
                 hi.z = if l == 0 { rows.front + self.depth.max(0.6) } else { rows.front - l as f32 * thick };
                 lo.z = if l + 1 == self.layers { rows.front - self.deep } else { rows.front - (l + 1) as f32 * thick };
                 out.push(Gap { lo, hi });
+                // And those that lie just between this course and the next one.
+                if let Some((na, nb)) = rows.rows.get(i + 1).filter(|n| n.r == row.r + 1).and_then(|n| n.gaps[l]).filter(|(na, nb)| nb.min(b) > na.max(a)) {
+                    (lo[rows.along], hi[rows.along]) = (na.max(a), nb.min(b));
+                    (lo[rows.across], hi[rows.across]) = (row.to - 2e-4, row.to + 2e-4);
+                    out.push(Gap { lo, hi });
+                }
             }
         }
         out
@@ -283,11 +294,12 @@ fn edges(c: &Cut, rows: &Rows, lo: Vec3, hi: Vec3) -> Vec<Flat> {
         for (l, gap) in w.gaps.iter().enumerate() {
             let tone = |k: u64| 0.72 + 0.4 * random(c.seed, w.r * 8 + l as i64, 10 + k);
             let (z0, z1) = (rows.front - l as f32 * thick, rows.front - (l + 1) as f32 * thick);
-            // The layer behind, where the one before it is gone.
+            // The layer behind, where the one before it is gone. A hair deeper, so that it clearly belongs to this layer.
+            let z = z0 - 1e-3;
             if let Some((a0, b0)) = l.checked_sub(1).and_then(|l| w.gaps[l]) {
                 let (a, b) = gap.unwrap_or((b0, b0));
                 for (from, to, k) in [(a0, a, 4), (b, b0, 5)] {
-                    if to - from > 1e-4 { face([point(from, w.from, z0), point(to, w.from, z0), point(to, w.to, z0), point(from, w.to, z0)], Vec3::Z, tone(k)) }
+                    if to - from > 1e-4 { face([point(from, w.from, z), point(to, w.from, z), point(to, w.to, z), point(from, w.to, z)], Vec3::Z, tone(k)) }
                 }
             }
             let Some((a, b)) = *gap else { continue };
@@ -345,7 +357,7 @@ pub fn cut(mesh: &Mesh, cuts: &[Cut]) -> Mesh {
         let into = |p: Vec3, f: &[Vec3; 3]| Vec3::from(f.map(|a| a.dot(p)));
         let (lo, hi) = corners.iter().map(|p| into(*p, &frame)).fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p), h.max(p)));
         let rows = c.rows(lo, hi);
-        let boxes = c.boxes(&rows);
+        let boxes = c.boxes(&rows, lo, hi);
         let place = |shapes: &mut Vec<Flat>, f: &[Vec3; 3]| for v in shapes.iter_mut().flatten() { v.0 = into(v.1.position.into(), f) };
         place(&mut shapes, &frame);
         if boxes.is_empty() {
