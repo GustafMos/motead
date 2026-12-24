@@ -1845,6 +1845,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mote-collapse"
+version = "0.1.0"
+dependencies = [
+ "mote-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mote-core"
 version = "0.1.0"
 dependencies = [
@@ -2015,6 +2024,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "mote-audio",
+ "mote-collapse",
  "mote-core",
  "mote-crowd",
  "mote-land",
