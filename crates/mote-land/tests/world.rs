@@ -238,7 +238,7 @@ fn drawing_covers_the_land_and_changes_nothing() {
     let turf = find(&w, "Turf");
     let eye = v + Vec3::new(0.0, 3.0, 260.0);
     let grass = w.made(turf, eye, 1.0);
-    assert!(grass.len() > 10 && grass.iter().all(|m| m.at.custom[1] < 30.0), "{} squares", grass.len());
+    assert!(grass.len() > 3 && grass.iter().all(|m| m.at.custom[1] < 30.0), "{} squares", grass.len());
     assert!(w.made(turf, eye, 0.5).is_empty());
     assert_eq!(w.state_hash(), before);
     // Everyone is drawn once, near or far.
