@@ -88,14 +88,15 @@ middle of the world; -z is the first band of the recipe. Going 15 km out stays e
 
 ## Building on it
 
-`Land.Build(works)` says what stands on the land that the seed did not make: roads and tracks between two points, level
+`Land.Build(works)` says what stands on the land that the seed did not make: roads and tracks along points, level
 floors for houses, ground that is cleared or paved. Roads look and are walked on like those of the recipe and lie in the slope with
-banks; ends that meet at a point are as high as the ground there, so long ways are given in pieces of about 10 m. The
+banks. Ways that meet, also with roads of the recipe, become one surface with a round junction, and `widths` that go
+towards 0 let an end fade into the grass. `Land.RoadNear(point, radius)` finds a road of the recipe to join. The
 list replaces the one before, so taking something away is leaving it out. It is part of saves.
 
 ```csharp
 Land.Build([
-    new Dictionary<string, Variant> { ["kind"] = "road", ["from"] = a, ["to"] = b, ["width"] = 6 },
+    new Dictionary<string, Variant> { ["kind"] = "road", ["points"] = new List<Variant> { a, bend, b }, ["width"] = 6 },
     new Dictionary<string, Variant> { ["kind"] = "floor", ["position"] = house, ["size"] = new Vector3(12, 0, 10), ["turn"] = 90 },
 ]);
 ```
@@ -147,8 +148,9 @@ In a browser there are no threads and the picture makes them itself. `detail` se
 | trees | across and along a bunch of leaves | color; kind: 0 stem, 0.25 needles, 0.5 leaves, far away 0.75 pointed, 1 round; bushes also have 0.35 as below | |
 | branches | across and along the piece of wood | color; kind: 0.1 branches, 0.35 twigs (a card along its branch, whose shader draws the shoots) | |
 
-Where the middle of a road runs through a square of ground, `uv.x` is metres from that middle plus a hundred
-for each tenth of a metre of half its width: `to_road` in `ground.wgsl` reads both. Otherwise narrow tracks zigzag.
+Squares with a road in them are cut finer, and there `uv.x` is the distance to the edge of all roads together: where two
+meet, their edges melt into each other, so a junction is one surface. The ground is worn down there, and rises a little
+beside it. From a door in a village a path leads to the road, as a narrow track.
 
 A kind of house in the recipe can name meshes of the project for close by: `"near": ["meshes/inn.mesh"]`, with the
 front along -z and the middle of the floor at the origin. A `LandMesh3D` with the part `near_houses`, placed before

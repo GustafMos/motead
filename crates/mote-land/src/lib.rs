@@ -28,5 +28,6 @@ pub mod plants;
 pub mod recipe;
 pub mod relief;
 pub mod town;
+pub mod ways;
 
 pub use module::Lands;

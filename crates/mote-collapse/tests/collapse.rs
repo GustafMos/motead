@@ -117,3 +117,48 @@ fn a_town_of_ten_thousand_cells_is_quick() {
     assert_fits(&set, &a, "shut");
     assert!(begin.elapsed().as_secs() < 20, "{:?}", begin.elapsed());
 }
+
+/// The sides that carry a road, by cell.
+fn roads(set: &Set, placed: &[Placed]) -> std::collections::BTreeMap<At, Vec<usize>> {
+    let of = |p: &Placed| (0..4).filter(|s| set.tiles.iter().find(|t| t.0 == p.tile).unwrap().1.sides[(s + p.turn as usize) % 4] == "r").collect::<Vec<_>>();
+    placed.iter().map(|p| (p.at, of(p))).filter(|r| !r.1.is_empty()).collect()
+}
+
+#[test]
+fn a_net_hangs_together_and_leaves_room() {
+    let text = r#"{"fits": [["g", "h"]], "net": {"side": "r", "apart": 2}, "tiles": {"g": {"sides": ["g","g","g","g"]}, "s": {"sides": ["r","h","r","h"]}, "b": {"sides": ["r","r","h","h"]},
+        "f": {"sides": ["r","r","r","h"]}, "x": {"sides": ["r","r","r","r"]}, "e": {"sides": ["r","h","h","h"]}}}"#;
+    let set = Set::parse(text).unwrap();
+    let step = |a: At, s: usize| -> At { std::array::from_fn(|i| a[i] + mote_collapse::STEPS[s][i]) };
+    let whole = |found: &[Placed], all: usize| {
+        let roads = roads(&set, found);
+        let first = *roads.keys().next().unwrap();
+        let (mut seen, mut left) = (std::collections::BTreeSet::from([first]), vec![first]);
+        while let Some(at) = left.pop() {
+            for n in roads[&at].iter().map(|s| step(at, *s)).filter(|n| roads.contains_key(n)) {
+                if seen.insert(n) {
+                    left.push(n);
+                }
+            }
+        }
+        assert_eq!(seen.len(), roads.len(), "one net");
+        assert!(roads.len() * 2 < all, "{} of {all}", roads.len());
+        let far = |p: &Placed| roads.keys().map(|r| (r[0] - p.at[0]).abs() + (r[2] - p.at[2]).abs()).min().unwrap();
+        assert!(found.iter().all(|p| far(p) <= 2));
+        roads
+    };
+    for seed in 0..40 {
+        let area: Vec<At> = (0..81).map(|i| [i % 9, 0, i / 9]).collect();
+        let found = set.solve(&Ask { cells: area.clone(), seed, ..Ask::default() }).unwrap();
+        let first = whole(&found, 81);
+        // Most of it ends outside the area and not in the middle of it.
+        assert!(first.iter().filter(|r| r.1.len() == 1).count() <= 2);
+        // What is added later joins it.
+        let more: Vec<At> = (0..45).map(|i| [9 + i % 5, 0, i / 5]).collect();
+        let mut both = set.solve(&Ask { cells: more, given: found.clone(), seed, ..Ask::default() }).unwrap();
+        both.extend(found);
+        if first.iter().any(|r| r.0[0] == 8 && r.1.contains(&1)) {
+            whole(&both, 126);
+        }
+    }
+}
