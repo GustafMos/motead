@@ -25,6 +25,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 const CELLS: usize = 32;
 /// Metres along the smallest and the largest tile.
 const LEAF: i32 = 64;
+/// Parts of a side of a square where roads meet.
+const MEETING: usize = 4;
 const ROOT: i32 = 65536;
 /// Largest tile with single trees, with trees at all, and with houses.
 const TREES_NEAR: i32 = 128;
@@ -181,8 +183,8 @@ pub struct View {
     stale: BTreeSet<Key>,
     tiles: HashMap<Key, (u64, Tile)>,
     woods: HashMap<Key, (u64, Woods)>,
-    /// Full and simple shapes of trees, by kind.
-    shapes: Vec<[Arc<Mesh>; 2]>,
+    /// Full and simple shapes of trees, by kind, for each of `Dress::PARTS`.
+    shapes: Vec<[[Arc<Mesh>; 2]; 3]>,
     /// Meshes of houses close by, by kind; none for kinds without.
     models: Option<Vec<Vec<Arc<Mesh>>>>,
     /// Which tiles were chosen for the last eye.
@@ -292,7 +294,7 @@ impl View {
             }
             return;
         }
-        if part != "trees" {
+        let Some(dress) = Dress::PARTS.iter().position(|(name, _)| *name == part) else {
             for k in &self.chosen {
                 let t = &self.tiles[k].1;
                 let mesh = match part { "water" => t.water.as_ref(), "houses" if self.models.is_some() && close(k, t) => t.works.as_ref(), "houses" => t.houses.as_ref(), "plants" => t.plants.as_ref(), "rocks" => t.rocks.as_ref(), _ => Some(&t.ground) };
@@ -307,15 +309,17 @@ impl View {
                 out.push(m);
             }
             return;
-        }
+        };
         if self.shapes.is_empty() {
-            self.shapes = land.recipe.trees.iter().enumerate().flat_map(|(i, t)| (0..SHAPES).map(move |s| [true, false].map(|full| Arc::new(tree(t, (i * 31 + s) as u64, full))))).collect();
+            self.shapes = land.recipe.trees.iter().enumerate().flat_map(|(i, t)| (0..SHAPES).map(move |s| Dress::PARTS.map(|(_, dress)| [true, false].map(|full| Arc::new(tree(t, (i * 31 + s) as u64, full, dress)))))).collect();
         }
         for k in self.chosen.iter().filter(|k| k.0 <= TREES) {
             let Some(w) = self.woods.get(k) else { continue };
-            out.extend(w.1.all.iter().map(|m| made(m, *k)));
-            let full = k.0 == LEAF;
-            out.extend(w.1.single.iter().map(|(s, at)| Made { mesh: self.shapes[*s][!full as usize].clone(), at: *at }));
+            if part != "branches" {
+                out.extend(w.1.all.iter().map(|m| made(m, *k)));
+            }
+            let far = (k.0 != LEAF) as usize;
+            out.extend(w.1.single.iter().map(|(s, at)| (&self.shapes[*s][dress][far], at)).filter(|(m, _)| !m.indices.is_empty()).map(|(m, at)| Made { mesh: m.clone(), at: *at }));
         }
     }
 
@@ -480,6 +484,27 @@ pub(crate) fn vertex(position: Vec3, normal: Vec3, uv: Vec2, color: [u8; 4]) -> 
     Vertex { position: position.into(), normal: normal.into(), tangent: [1.0, 0.0, 0.0, 1.0], uv: uv.into(), color, shade: [255; 4] }
 }
 
+/// The points of a square cut into `MEETING` by `MEETING`, on the same two triangles. `edge` gets the place in the
+/// square, 0 to 1, and what the corners say about the metres to the road there.
+fn meeting([a, b, c, d]: [Vertex; 4], edge: impl Fn(DVec2, f32) -> f32) -> Vec<Vertex> {
+    (0..(MEETING + 1) * (MEETING + 1)).map(|i| {
+        let f = DVec2::new((i % (MEETING + 1)) as f64, (i / (MEETING + 1)) as f64) / MEETING as f64;
+        let (x, z) = (f.x as f32, f.y as f32);
+        let mix = |a: f32, b: f32, c: f32, d: f32| if x >= z { a + x * (b - a) + z * (d - b) } else { a + z * (c - a) + x * (d - c) };
+        let mut v = a;
+        for k in 0..3 {
+            v.position[k] = mix(a.position[k], b.position[k], c.position[k], d.position[k]);
+            v.normal[k] = mix(a.normal[k], b.normal[k], c.normal[k], d.normal[k]);
+        }
+        for k in 0..4 {
+            v.color[k] = mix(a.color[k] as f32, b.color[k] as f32, c.color[k] as f32, d.color[k] as f32).round() as u8;
+        }
+        v.uv = [0, 1].map(|k| mix(a.uv[k], b.uv[k], c.uv[k], d.uv[k]));
+        v.uv[0] = edge(f, v.uv[0]).clamp(-6.0, 30.0);
+        v
+    }).collect()
+}
+
 fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> Tile {
     let step = k.0 as f64 / CELLS as f64;
     let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
@@ -538,19 +563,22 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> T
             let goes_on = points.iter().all(|p| (s.road_side[*p].abs() - s.road_half[*p] - s.road[*p]).abs() < 1.0);
             let one = points.iter().all(|p| s.road_of[*p] == s.road_of[points[0]]);
             if fine && near < step as f32 * 0.5 && !one {
-                // Where roads meet, a square belongs to the one that is nearest.
-                let best = points.into_iter().min_by(|a, b| s.road[*a].total_cmp(&s.road[*b])).unwrap_or(points[0]);
-                let off = points.map(|p| land.off_road(s.road_of[best], corner + DVec2::new((p % s.n) as f64 - 1.0, (p / s.n) as f64 - 1.0) * step));
-                if let [Some(o0), Some(o1), Some(o2), Some(o3)] = off {
-                    let off = [o0, o1, o2, o3];
-                    let across = off.iter().any(|o| o.0 > 0.0) && off.iter().any(|o| o.0 <= 0.0);
-                    for (q, o) in q.iter_mut().zip(off) {
-                        let mut copy = v[*q as usize];
-                        copy.uv = [if across { (o.1 * 10.0).round() * 100.0 + o.0.clamp(-40.0, 40.0) } else { o.0.abs() - o.1 }, s.road_kind[best]];
-                        *q = v.len() as u32;
-                        v.push(copy);
-                    }
+                // Where roads meet, the nearest edge changes within the square, which only smaller ones can tell.
+                let mut roads: Vec<u32> = (0..16).map(|k| at(x, z) - 1 - s.n + k % 4 + k / 4 * s.n).filter(|p| s.road[*p] < step as f32 * 2.0).map(|p| s.road_of[p]).collect();
+                roads.sort_unstable();
+                roads.dedup();
+                let small = meeting(q.map(|q| v[q as usize]), |f, was| {
+                    let p = corner + (DVec2::new(x as f64, z as f64) + f) * step;
+                    roads.iter().filter_map(|of| land.to_edge(*of, p)).fold(None, |n: Option<f32>, d| Some(n.map_or(d, |n| n.min(d)))).unwrap_or(was)
+                });
+                let first = v.len() as u32;
+                v.extend(small);
+                let row = MEETING as u32 + 1;
+                for k in (0..row * (row - 1)).filter(|k| k % row < row - 1) {
+                    let [a, b, c, d] = [k, k + 1, k + row, k + row + 1].map(|k| first + k);
+                    idx.extend([a, d, b, a, c, d]);
                 }
+                continue;
             } else if fine && near < step as f32 * 0.5 && across && one && goes_on && s.road_of[points[0]] < 1 << 31 {
                 for (q, p) in q.iter_mut().zip(points) {
                     let mut copy = v[*q as usize];
@@ -1174,8 +1202,12 @@ fn limbs(b: &mut Build, t: &crate::recipe::Tree, seed: u64, clumps: &[(Vec3, f32
             // Up at first, over the straight line.
             let knee = foot.lerp(end, 0.5) + Vec3::Y * r * if hangs > 0.0 { 0.25 } else { -0.06 };
             let w = w * rng.range(0.2, 0.32);
-            limb(b, foot, knee, w, w * 0.7, bark);
-            limb(b, knee, end, w * 0.7, w * 0.35, bark);
+            if full {
+                limb(b, foot, knee, w, w * 0.7, bark);
+                limb(b, knee, end, w * 0.7, w * 0.35, bark);
+            } else {
+                limb(b, foot, end, w, w * 0.35, bark);
+            }
             let way = ((end - knee).normalize_or(Vec3::Y) + out * 0.35 + Vec3::Y * (0.22 - hangs * 2.2)).normalize_or(Vec3::Y);
             let long = r * rng.range(0.6, 0.85) * if hangs > 0.0 { 1.5 } else { 1.0 };
             number += 1.0;
@@ -1194,8 +1226,26 @@ fn limbs(b: &mut Build, t: &crate::recipe::Tree, seed: u64, clumps: &[(Vec3, f32
     }
 }
 
-/// A leaf-covered shape: `full` for close by.
-pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool) -> Mesh {
+/// What of a tree is made. An evergreen always has its leaves and never shows its branches.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Dress {
+    /// Stem, branches and leaves.
+    Whole,
+    /// Stem and leaves: the branches cost more than those and are hidden.
+    Leafy,
+    Branches,
+    /// Stem and branches.
+    Bare,
+}
+impl Dress {
+    const PARTS: [(&'static str, Dress); 3] = [("trees", Dress::Leafy), ("branches", Dress::Branches), ("bare_trees", Dress::Bare)];
+}
+
+/// The shape of a tree: `full` for close by.
+pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool, dress: Dress) -> Mesh {
+    let stem = dress != Dress::Branches;
+    let leaves = stem && (dress != Dress::Bare || t.evergreen);
+    let wood = dress != Dress::Leafy && !t.evergreen;
     let mut rng = Rng::new(seed, 11, 3);
     let mut b = Build::default();
     let (tall, half) = (t.height, t.width / 2.0);
@@ -1207,7 +1257,7 @@ pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool) -> Mesh {
     let bark = paint(if t.name == "birch" { "#c9c4b8" } else { "#5a4a3a" }, 1.0, kind::STEM);
     let sides = if full { 6 } else { 3 };
     let top = tall * if conifer { 0.95 } else { 0.7 };
-    for i in 0..sides {
+    for i in 0..if stem { sides } else { 0 } {
         let ray = |i: usize| { let (s, c) = libm::sincosf(i as f32 / sides as f32 * std::f32::consts::TAU); Vec3::new(c, 0.0, s) };
         let (p, q) = (ray(i + 1), ray(i));
         b.quad_with([p, q, q, p], [p * thick * 1.3 - Vec3::Y * 0.6, q * thick * 1.3 - Vec3::Y * 0.6, q * thick * 0.3 + Vec3::Y * top, p * thick * 0.3 + Vec3::Y * top], [Vec2::ZERO, Vec2::new(1.0, 0.0), Vec2::new(1.0, top), Vec2::new(0.0, top)], bark, [0.8, 0.8, 0.4, 0.4]);
@@ -1230,31 +1280,36 @@ pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool) -> Mesh {
                 let (root, tip) = (Vec3::Y * (y + 0.3), out * r + Vec3::Y * (y - droop));
                 let normal = (out * 0.75 + Vec3::Y).normalize();
                 let color = ink(rng.range(0.75, 1.2), kind::NEEDLES);
-                if full || a % 2 == 0 {
+                if wood && (full || a % 2 == 0) {
                     // The arm itself, and what hangs on it.
                     let foot = Vec3::Y * (y + 0.1);
                     let end = out * r * 0.85 + Vec3::Y * (y - droop * 0.8);
                     limb(&mut b, foot, end, 0.035 * (1.0 - f * 0.6), 0.008, bark);
                     twigs(&mut b, foot.lerp(end, 0.25), end + (end - foot) * 0.12, reach * 0.5, bark, a as f32);
                 }
+                if !leaves {
+                    continue;
+                }
                 b.quad_with([normal, normal, (Vec3::Y + out * 0.3).normalize(), (Vec3::Y + out * 0.3).normalize()], [tip - side, tip + side, root + side * 0.35, root - side * 0.35], [Vec2::new(0.0, 1.0), Vec2::new(1.0, 1.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 0.0)], color, [1.0, 1.0, 0.35, 0.35]);
             }
         }
     } else {
         // Bunches of leaves on the shell of a few round clumps.
-        let crown = Vec3::new(half, tall * (1.0 - bare) / 2.0, half);
-        let middle = Vec3::Y * (tall * bare + crown.y);
+        let round = Vec3::new(half, tall * (1.0 - bare) / 2.0, half);
+        let middle = Vec3::Y * (tall * bare + round.y);
         let clumps: Vec<(Vec3, f32)> = if t.pointed {
             (0..5).map(|i| { let f = i as f32 / 4.0; (Vec3::Y * lerp(tall * 0.16, tall * 0.88, f), half * (1.05 - f * 0.55) * 0.95) }).collect()
         } else {
             (0..7).map(|i| {
                 let (s, c) = libm::sincosf(i as f32 * 2.4 + rng.range(-0.3, 0.3));
                 let r = if i == 0 { 0.0 } else { 0.55 };
-                (middle + Vec3::new(c * r * half, rng.range(-0.35, 0.5) * crown.y + if i == 0 { crown.y * 0.45 } else { 0.0 }, s * r * half), half * rng.range(0.5, 0.68))
+                (middle + Vec3::new(c * r * half, rng.range(-0.35, 0.5) * round.y + if i == 0 { round.y * 0.45 } else { 0.0 }, s * r * half), half * rng.range(0.5, 0.68))
             }).collect()
         };
-        limbs(&mut b, t, seed, &clumps, bark, full);
-        let many = if full { if t.pointed { 26 } else { 30 } } else { 11 };
+        if wood {
+            limbs(&mut b, t, seed, &clumps, bark, full);
+        }
+        let many = if !leaves { 0 } else if full { if t.pointed { 26 } else { 30 } } else { 11 };
         for (m, r) in clumps {
             for i in 0..many {
                 // Evenly over a ball.
@@ -1269,7 +1324,7 @@ pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool) -> Mesh {
                 let look = (out + Vec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)) * 0.9).normalize_or(Vec3::Y);
                 let u = look.cross(if look.y.abs() > 0.9 { Vec3::X } else { Vec3::Y }).normalize_or(Vec3::X) * size;
                 let v = look.cross(u).normalize_or(Vec3::Y) * size;
-                let from = ((p - middle) / crown).clamp_length_max(1.2);
+                let from = ((p - middle) / round).clamp_length_max(1.2);
                 let normal = (from + Vec3::Y * 0.75).normalize_or(Vec3::Y);
                 let normal = Vec3::new(normal.x, normal.y.max(0.08), normal.z).normalize();
                 let shade = (0.42 + 0.58 * ((from.y * 0.5 + 0.5) * from.length())).clamp(0.3, 1.0);

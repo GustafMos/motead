@@ -446,9 +446,14 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
         out.push((format!("rock{i}"), b));
     }
     let mut out: Vec<_> = out.into_iter().map(|(n, b)| (n, mote_model::Mesh::new(b.v, b.idx))).collect();
+    use crate::draw::Dress;
     for t in &recipe.trees {
-        out.push((t.name.clone(), crate::draw::tree(t, 3, true)));
-        out.push((format!("{}_far", t.name), crate::draw::tree(t, 3, false)));
+        out.push((t.name.clone(), crate::draw::tree(t, 3, true, Dress::Whole)));
+        if !t.evergreen {
+            out.push((format!("{}_crown", t.name), crate::draw::tree(t, 3, true, Dress::Leafy)));
+            out.push((format!("{}_branches", t.name), crate::draw::tree(t, 3, true, Dress::Branches)));
+        }
+        out.push((format!("{}_far", t.name), crate::draw::tree(t, 3, false, Dress::Whole)));
     }
     out
 }

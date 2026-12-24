@@ -213,7 +213,7 @@ fn mistakes_are_explained() {
 
 #[test]
 fn drawing_covers_the_land_and_changes_nothing() {
-    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Ground\n  [LandMesh3D] Trees\n    part = \"trees\"\n  [CrowdInstance3D] People\n"), ("land.json", RECIPE)]);
+    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Ground\n  [LandMesh3D] Trees\n    part = \"trees\"\n  [LandMesh3D] Branches\n    part = \"branches\"\n  [CrowdInstance3D] People\n"), ("land.json", RECIPE)]);
     let mut w = World::new(Settings::default(), Rc::new(files));
     w.add_module(Box::new(Lands::new()));
     w.add_module(Box::new(Crowd::new()));
@@ -246,11 +246,33 @@ fn drawing_covers_the_land_and_changes_nothing() {
     let at = field(&tree, "position").as_vec3();
     let stands = |w: &World| w.made(trees, v).iter().any(|m| flat(m.at.position, at) < 0.01);
     assert!(stands(&w));
+    // Its branches are a part of their own.
+    let branches = find(&w, "Branches");
+    let under = |w: &World| w.made(branches, v).iter().any(|m| flat(m.at.position, at) < 0.01);
+    assert!(under(&w));
     call(&mut w, "land.remove", &[field(&tree, "id")]);
-    assert!(!stands(&w));
+    assert!(!stands(&w) && !under(&w));
     let s = w.save_snapshot();
     w.load_snapshot(&s).unwrap();
     assert!(!stands(&w));
+}
+
+#[test]
+fn evergreens_have_no_branches_to_show() {
+    let recipe = RECIPE.replace(r#""name": "spruce", "#, r#""name": "spruce", "evergreen": true, "#);
+    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Trees\n    part = \"trees\"\n  [LandMesh3D] Branches\n    part = \"branches\"\n"), ("land.json", &recipe)]);
+    let mut w = World::new(Settings::default(), Rc::new(files));
+    w.add_module(Box::new(Lands::new()));
+    w.start().unwrap();
+    call(&mut w, "land.open", &["land.json".into(), 7.into()]);
+    let v = villages(&mut w)[0];
+    let find = |w: &World, name: &str| w.subtree(w.root).into_iter().find(|n| w.path_of(*n).ends_with(name)).unwrap();
+    assert!(!w.made(find(&w, "Trees"), v).is_empty());
+    let branches = find(&w, "Branches");
+    assert!(w.made(branches, v).is_empty());
+    let all = w.made(find(&w, "Trees"), v).len();
+    w.set(branches, "part", "bare_trees".into()).unwrap();
+    assert_eq!(w.made(branches, v).len(), all);
 }
 
 #[test]
