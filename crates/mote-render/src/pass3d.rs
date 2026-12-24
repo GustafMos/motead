@@ -42,6 +42,7 @@ struct Globals {
     cascades: [[[f32; 4]; 4]; CASCADES],
     cascade_info: [[f32; 4]; CASCADES],
     reveal: [[f32; 4]; REVEALS],
+    open: [[f32; 4]; REVEALS / 4],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -740,6 +741,7 @@ impl Pass3d {
             cascades: plan.cascades.map(|m| m.to_cols_array_2d()),
             cascade_info: plan.info,
             reveal: c.reveal.map(Into::into),
+            open: std::array::from_fn(|i| std::array::from_fn(|k| c.open[i * 4 + k])),
         }
     }
 }

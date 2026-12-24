@@ -50,6 +50,8 @@ pub struct Camera {
     pub area: Vec4,
     /// Places with a radius that should stay in sight. Those without a radius don't count.
     pub reveal: [Vec4; REVEALS],
+    /// How far each of them is open, 0 to 1.
+    pub open: [f32; REVEALS],
     /// How much sunlight comes through what opens for them.
     pub reveal_light: f32,
 }
@@ -79,7 +81,8 @@ impl Camera {
         let v = if orthogonal { fov / 2.0 } else { (fov.to_radians() / 2.0).tan() } * vp.size.y / design.y;
         let mut camera = Camera::new(x, origin, Vec2::new(v * vp.size.x / vp.size.y, v), orthogonal, near, far.max(near * 1.01), (vp.offset, vp.size * vp.scale));
         if let Some(id) = active_camera3(w) {
-            for (to, place) in camera.reveal.iter_mut().zip(w.node(id).v(Camera3D::reveal).as_list()) {
+            for ((to, open), place) in camera.reveal.iter_mut().zip(&mut camera.open).zip(w.node(id).v(Camera3D::reveal).as_list()) {
+                *open = place.as_list().get(4).map_or(1.0, |n| n.as_f32().clamp(0.0, 1.0));
                 // Four numbers are a vector or a list, however they were written.
                 *to = match place {
                     Value::Vec4(v) => *v,
@@ -95,7 +98,7 @@ impl Camera {
         let (_, r, pos) = x.to_scale_rotation_translation();
         let view = Mat4::from_rotation_translation(r, pos).inverse();
         let proj = if orthogonal { directx::orthographic(-half.x, half.x, -half.y, half.y, far, near) } else { directx::perspective(half.y.atan() * 2.0, half.x / half.y, far, near) };
-        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y), reveal: [Vec4::ZERO; REVEALS], reveal_light: 0.0 }
+        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y), reveal: [Vec4::ZERO; REVEALS], open: [1.0; REVEALS], reveal_light: 0.0 }
     }
 
     /// Place in the world.

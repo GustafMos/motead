@@ -26,6 +26,7 @@ struct Globals {
     cascades: array<mat4x4<f32>, 3>,
     cascade_info: array<vec4<f32>, 3>,  // end distance, size of a texel in metres
     reveal: array<vec4<f32>, 16>,       // places that should stay in sight, with a radius
+    open: array<vec4<f32>, 4>,          // how far each of them is open
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var joint_tex: texture_2d<f32>;
@@ -259,7 +260,7 @@ fn revealed(at: vec3<f32>) -> f32 {
         } else {
             aside *= far / max(along, 1e-3);
         }
-        most = max(most, (1.0 - smoothstep(0.6, 1.0, aside / r.w)) * smoothstep(0.2, 1.0, far - along) * step(0.0, along));
+        most = max(most, g.open[i / 4][i % 4] * (1.0 - smoothstep(0.6, 1.0, aside / r.w)) * smoothstep(0.2, 1.0, far - along) * step(0.0, along));
     }
     return most * g.origin.w;
 }
@@ -284,7 +285,7 @@ fn hiding(at: vec3<f32>, reach: f32) -> f32 {
             aside *= far / max(along, 1e-3);
         }
         let near = max(1.0 - aside / (r.w * reach), 0.0);
-        all_ += near * near * (3.0 - 2.0 * near) * 1.25 * smoothstep(0.2, 1.4, far - along) * step(0.0, along);
+        all_ += g.open[i / 4][i % 4] * near * near * (3.0 - 2.0 * near) * 1.25 * smoothstep(0.2, 1.4, far - along) * step(0.0, along);
     }
     return all_ * g.origin.w;
 }
@@ -295,7 +296,7 @@ fn lifted(p: vec3<f32>) -> f32 {
     for (var i = 0; i < 16; i++) {
         let r = g.reveal[i];
         if r.w <= 0.0 { continue; }
-        most = max(most, 1.0 - smoothstep(0.3, 2.2, distance(p, r.xyz) / r.w));
+        most = max(most, (1.0 - smoothstep(0.3, 2.2, distance(p, r.xyz) / r.w)) * g.open[i / 4][i % 4]);
     }
     return most * g.grid.w;
 }
