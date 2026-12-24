@@ -43,6 +43,13 @@ namespace Mote
     public sealed class LocalAttribute : Attribute { }
 
     /// <summary>
+    /// Means something else for each player, by <c>Net.By</c> or the seat of this computer: whoever is chosen,
+    /// for example. Orders and [Local] methods may use it; what runs by itself has no player to go by.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Property | AttributeTargets.Method)]
+    public sealed class PerPlayerAttribute : Attribute { }
+
+    /// <summary>
     /// What a player may want from the shared game: <c>[Order] void Build(string what, Vector3 at)</c> also gives
     /// <c>SendBuild(what, at)</c>, which runs <c>Build</c> on every computer in the same beat, with the
     /// player's seat in <c>Net.By</c>. Alone it runs at once. See MULTIPLAYER.md.

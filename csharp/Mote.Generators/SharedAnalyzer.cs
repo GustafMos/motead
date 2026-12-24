@@ -18,9 +18,9 @@ namespace Mote.Generators;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class SharedAnalyzer : DiagnosticAnalyzer
 {
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(Rules.ReadsLocal, Rules.WritesShared, Rules.SendsShared);
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } = ImmutableArray.Create(Rules.ReadsLocal, Rules.WritesShared, Rules.SendsShared, Rules.ReadsPlayer);
 
-    enum Does { Calls, UsesResult, ReadsLocal, WritesShared, Sends }
+    enum Does { Calls, UsesResult, ReadsLocal, ReadsPlayer, WritesShared, Sends }
     readonly struct Fact
     {
         internal readonly Does What;
@@ -105,6 +105,7 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
                 else if (Changes(m) && x.Instance is { } on && Held(on) is { } field) Add(c, Does.WritesShared, field);
                 return;
             }
+            if (m.Has("PerPlayerAttribute")) Add(c, Does.ReadsPlayer, m);
             if (Order(m) is { } o) Add(c, Does.Sends, o);
             else Call(c, m);
         }
@@ -126,6 +127,7 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
             }
             // To forget or replace a local value is harmless; to look at it is not.
             if (IsLocal(m)) { if (!assigned && !Fresh(((IMemberReferenceOperation)c.Operation).Instance)) Add(c, Does.ReadsLocal, m); return; }
+            if (m.Has("PerPlayerAttribute")) { Add(c, Does.ReadsPlayer, m); return; }
             if (m is not IPropertySymbol p || p.DeclaringSyntaxReferences.IsEmpty) return;
             if (!assigned && p.GetMethod is { } get) Add(c, Does.Calls, get);
             if (p.SetMethod is { } set && (assigned || c.Operation.Parent is IAssignmentOperation or IIncrementOrDecrementOperation)) Add(c, Does.Calls, set);
@@ -143,6 +145,7 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
             {
                 case IFieldReferenceOperation or IPropertyReferenceOperation:
                     var r = (IMemberReferenceOperation)o;
+                    if (r.Member.Has("PerPlayerAttribute")) return null;
                     var t = r.Member.ContainingType;
                     if (r is IPropertyReferenceOperation { Property.IsIndexer: true }) return Held(r.Instance);
                     if (IsLocal(r.Member) || t == null || t.IsTupleType) return IsLocal(r.Member) ? null : Held(r.Instance);
@@ -180,6 +183,7 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
             static bool Callback(ISymbol m) => m.Name is "_Ready" or "_EnterTree" or "_ExitTree" or "_PhysicsProcess" or "_Process" && m is IMethodSymbol { IsOverride: true };
             var all = _facts.Keys.OfType<IMethodSymbol>().ToList();
             static bool Input(IMethodSymbol m) => m.Name == "_Input" && m.IsOverride || m.Name == "_SharedLoaded";
+            var alone = Reach(all.Where(m => Callback(m) && !IsLocal(m)));
             var shared = Reach(all.Where(m => m.Has("OrderAttribute") || Callback(m) && !IsLocal(m)));
             var local = Reach(all.Where(m => IsLocal(m) || Input(m)));
             var said = new HashSet<Location>();
@@ -195,6 +199,9 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
                     };
                     if (bad != null && said.Add(f.At)) c.ReportDiagnostic(Diagnostic.Create(bad, f.At, f.What == Does.Sends ? "Send" + f.Of.Name : Name(f.Of), Way(shared, m)));
                 }
+            foreach (var m in alone.Keys)
+                foreach (var f in _facts[m])
+                    if (f.What == Does.ReadsPlayer && said.Add(f.At)) c.ReportDiagnostic(Diagnostic.Create(Rules.ReadsPlayer, f.At, Name(f.Of), Way(alone, m)));
             foreach (var m in local.Keys)
                 foreach (var f in _facts[m])
                     if ((f.What == Does.WritesShared || f.What is Does.Calls or Does.UsesResult && f.Of.Has("OrderAttribute")) && said.Add(f.At))

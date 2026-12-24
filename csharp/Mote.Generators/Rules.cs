@@ -32,5 +32,6 @@ internal static class Rules
         Order = Rule("MOTE120", Error, "{0} cannot be an order: {1}"),
         ReadsLocal = Rule("MOTE121", Warning, "{0} differs between the computers of a shared game, but {1} runs on all of them, so their games would part. Send the value with an order, or mark the method [Local] if it only shows something."),
         WritesShared = Rule("MOTE122", Warning, "{0} belongs to the game that all players share, but {1} runs on one computer only, so their games would part. Change it in a method marked [Order] and call that with Send, or mark {0} [Local]."),
-        SendsShared = Rule("MOTE123", Warning, "{0} would be sent once by every computer, because {1} runs on all of them; call the method itself");
+        SendsShared = Rule("MOTE123", Warning, "{0} would be sent once by every computer, because {1} runs on all of them; call the method itself"),
+        ReadsPlayer = Rule("MOTE124", Warning, "{0} means something else for each player, but {1} runs by itself, with no player to go by. Go through all players, or do it in an order.");
 }
