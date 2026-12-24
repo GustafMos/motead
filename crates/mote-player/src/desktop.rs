@@ -91,6 +91,7 @@ struct View {
     cursor: &'static str,
     title: String,
     problem: Option<String>,
+    painter: crate::clock::Painter,
 }
 
 impl App {
@@ -152,6 +153,7 @@ impl App {
             cursor: "default",
             title: s.name.clone(),
             problem: None,
+            painter: Default::default(),
         })
     }
 }
@@ -349,6 +351,13 @@ impl View {
         found.into_iter().for_each(|e| self.play.input(e));
         self.sound();
         let hidden = self.hidden();
+        if !hidden && !self.play.is_scripted() {
+            self.painter.frame(seconds);
+            let level = self.play.session.game.world.detail.map_or(self.painter.level, usize::from);
+            if let Some(r) = &mut self.play.session.renderer {
+                r.detail = mote_render::Detail::LEVELS[level];
+            }
+        }
         match self.play.frame(seconds, !hidden) {
             Ok(()) => self.problem = None,
             Err(e) => {
