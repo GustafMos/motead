@@ -67,7 +67,8 @@ middle of the world; -z is the first band of the recipe. Going 15 km out stays e
 
 `Land.Build(works)` says what stands on the land that the seed did not make: roads and tracks along points, level
 floors for houses, ground that is cleared or paved. Roads look and are walked on like those of the recipe and lie in the slope with
-banks; ends that meet at a point are as high as the ground there, so long ways are given in pieces of about 10 m. The
+banks. Ways that meet, also with roads of the recipe, become one surface with a round junction, and `widths` that go
+towards 0 let an end fade into the grass. `Land.RoadNear(point, radius)` finds a road of the recipe to join. The
 list replaces the one before, so taking something away is leaving it out. It is part of saves.
 
 ```csharp
