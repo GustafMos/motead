@@ -6,6 +6,7 @@
 use crate::draw::View;
 use crate::folk::{to_chunk, Event, Folk, Kind, Person};
 use crate::ground::{Land, CHUNK, TILES, TreeAt};
+use crate::old_town::LineKind;
 use crate::recipe::Recipe;
 use mote_core::glam::{DVec2, Vec3, Vec3Swizzles};
 use mote_core::sig::bind;
@@ -33,6 +34,8 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.forests", sig: "() -> List", doc: "The great forests as maps: name, position, radius." },
     GlobalDef { name: "land.edges", sig: "() -> List", doc: "What ends or divides the land, as maps with `kind`. \"river\": `points` on the water in the direction it runs, `half` of the width at each. \"bridge\": `bank`, `end` (both on the deck; the way over is gone), `last` (at the side of the land). \"gap\": a way through a wall, `position`, `half` of its width, `road` leads through. \"ford\": `position`. \"climb\": `foot`, `points`, `iron` (point from where it is steep), `refuge` (position of the place on it, or null), `end`." },
     GlobalDef { name: "land.bridges", sig: "() -> List", doc: "Bridges of roads and tracks that lead across, each a list of points on the deck from the ground before it to the ground behind it. What is left of broken ones is in `edges`." },
+    GlobalDef { name: "land.lines", sig: "() -> List", doc: "Lines of public transport in old towns, as maps: kind (\"tram\" or \"metro\"), place (name of the town), points of the middle, round (it ends where it begins), stops as maps with position and along (which way it runs there). Trams have a track 1.55 m to each side of the middle." },
+    GlobalDef { name: "land.squares", sig: "(point: Vec3, radius: Float) -> List", doc: "Open blocks of towns whose middle is that near, as maps: kind (\"market\" or \"park\"), position, size." },
     GlobalDef { name: "land.sketch", sig: "(corner: Vec3, metres: Float, cells: Int) -> List", doc: "A square of the land for a map, from its corner with the smallest x and z: rows of letters, `~` water, `=` road, `-` track, `#` rails, `p` paved, `w` woods, `f` field, `r` bare rock, `|` wall, `,` ford, `.` meadow. At most 256 cells wide." },
     GlobalDef { name: "land.places", sig: "(kind: Str = \"\") -> List", doc: "Towns, villages and farms as maps: name, kind, position, radius, people. `kind` is a name of the recipe's `places`." },
     GlobalDef { name: "land.houses", sig: "(point: Vec3, radius: Float) -> List", doc: "Houses as maps: id, kind, style (kind of the recipe, which can be a variety of another), position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls." },
@@ -276,6 +279,25 @@ impl Lands {
                 return Ok(list(out));
             }
             "land.bridges" => return Ok(list(land.network.bridges().iter().map(|b| list(b.iter().map(|p| Vec3::new(p.at.x as f32, p.y, p.at.y as f32)))))),
+            "land.lines" => {
+                let v = |p: DVec2| Value::Vec3(Vec3::new(p.x as f32, land.height(p), p.y as f32));
+                return Ok(list(land.lines.iter().map(|l| map([
+                    ("kind", if l.kind == LineKind::Tram { "tram" } else { "metro" }.into()),
+                    ("place", land.network.sites[l.site].name.as_str().into()),
+                    ("points", list(l.points.iter().map(|p| v(*p)))),
+                    ("round", l.round.into()),
+                    ("stops", list(l.stops.iter().map(|s| map([("position", v(s.0)), ("along", Vec3::new(s.1.x as f32, 0.0, s.1.y as f32).into())])))),
+                ]))));
+            }
+            "land.squares" => {
+                let (p, r) = (point(0)?, a[1].as_f64());
+                let all = land.squares.iter().map(|q| (q, "market")).chain(land.parks.iter().map(|q| (q, "park")));
+                return Ok(list(all.filter(|q| q.0.0.distance(p) < r).map(|((at, half), kind)| map([
+                    ("kind", kind.into()),
+                    ("position", Vec3::new(at.x as f32, land.height(*at), at.y as f32).into()),
+                    ("size", Vec3::new(half.x as f32 * 2.0, 0.0, half.y as f32 * 2.0).into()),
+                ]))));
+            }
             "land.sketch" => {
                 let (p, wide, n) = (point(0)?, a[1].as_f64(), a[2].as_i64());
                 if !(2..=256).contains(&n) || !(wide > 0.0 && wide <= land.half() * 2.0) {

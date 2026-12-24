@@ -6,6 +6,7 @@
 //! | `relief.rs` | mountains, valleys and rivers as a map with a point every 100 m |
 //! | `network.rs` | places, roads between them, the railway, ways on foot |
 //! | `town.rs` | streets and houses |
+//! | `old_town.rs` | closed rows of houses, market squares, trams, an underground line |
 //! | `ground.rs` | the ground anywhere at any fineness, trees, tiles for the crowd |
 //! | `draw.rs` | meshes for the camera, fine near it and coarse far away |
 //! | `folk.rs` | everyone who exists, at rest, on the way or in full detail |
@@ -20,6 +21,7 @@ pub mod heights;
 mod module;
 pub mod network;
 pub mod noise;
+pub mod old_town;
 pub mod plants;
 pub mod recipe;
 pub mod relief;

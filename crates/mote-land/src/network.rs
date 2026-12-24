@@ -878,7 +878,9 @@ fn suits(l: &Relief, at: DVec2, place: &Place) -> Option<f32> {
         }
     }
     let slope = (hi - lo) / (2.0 * radius.max(CELL as f32));
-    if slope > 0.16 || sea * 10 > all * 4 || water * 10 > all * 3 || water > 0 && place.layout == Layout::Streets {
+    // Trams climb little, and rows of houses look odd on a steep hill.
+    let steepest = if place.layout == Layout::OldTown && place.tram { 0.045 } else { 0.16 };
+    if slope > steepest || sea * 10 > all * 4 || water * 10 > all * 3 || water > 0 && matches!(place.layout, Layout::Streets | Layout::OldTown) {
         return None;
     }
     if harbour && sea * 20 < all {
