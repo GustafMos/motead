@@ -51,6 +51,8 @@ struct Guest {
     /// Rises with each order and falls with time.
     eager: f64,
     last_check: u64,
+    /// Whole states sent over this connection. Checks from before the last one arrived say nothing new.
+    given: u32,
 }
 
 struct Hosting {
@@ -85,6 +87,8 @@ struct Joined {
     turns: BTreeMap<u32, Turns>,
     /// The first state has been loaded.
     ready: bool,
+    /// Whole states that came over this connection.
+    got: u32,
     /// Smallest number of beats in hand lately, and since when it is measured.
     least: u64,
     since: f64,
@@ -149,7 +153,7 @@ impl Session {
             told_at: 0.0,
             beacon: None,
             beacon_tried: false,
-            role: Role::Guest(Joined { code: code.into(), host: None, name: name.into(), turns: BTreeMap::new(), ready: false, least: u64::MAX, since: 0.0, last_checks: VecDeque::new(), again: None, heard: 0.0 }),
+            role: Role::Guest(Joined { code: code.into(), host: None, name: name.into(), turns: BTreeMap::new(), ready: false, got: 0, least: u64::MAX, since: 0.0, last_checks: VecDeque::new(), again: None, heard: 0.0 }),
             wire,
             id,
             epoch: 0,
@@ -248,7 +252,7 @@ impl Session {
             }
             Role::Host(h) => h.strangers.push((peer, key, now)),
             Role::Guest(g) => {
-                (g.host, g.again, g.heard) = (Some(peer), None, now);
+                (g.host, g.again, g.heard, g.got) = (Some(peer), None, now, 0);
                 let hello = Message::Hello { protocol: PROTOCOL, game: id.game, version: id.version, name: g.name.clone() };
                 self.link.state = "loading".into();
                 self.send(peer, Lane::Now, &hello);
@@ -266,7 +270,7 @@ impl Session {
     }
 
     fn hear_guest(&mut self, peer: Peer, m: Message, w: &mut World) {
-        let (now, epoch, rate) = (self.now, self.epoch, w.settings.tick_rate as f64);
+        let (now, epoch) = (self.now, self.epoch);
         let Role::Host(h) = &mut self.role else { return };
         if let Message::Hello { protocol, game, version, name } = m {
             let Some(i) = h.strangers.iter().position(|s| s.0 == peer) else { return };
@@ -292,7 +296,7 @@ impl Session {
             }
             let Role::Host(h) = &mut self.role else { return };
             let seat = known.or(free).unwrap_or(0);
-            h.guests.push(Guest { peer, key: key.clone(), name: clean.clone(), seat, fed: false, playing: false, wants_state: true, done: 0, eager: 0.0, last_check: 0 });
+            h.guests.push(Guest { peer, key: key.clone(), name: clean.clone(), seat, fed: false, playing: false, wants_state: true, done: 0, eager: 0.0, last_check: 0, given: 0 });
             self.link.players.retain(|p| p.seat != seat);
             self.link.players.push(Player { seat, name: clean, here: false, key, ping: 0, behind: 0 });
             self.link.players.sort_by_key(|p| p.seat);
@@ -328,13 +332,11 @@ impl Session {
                     self.tell_players();
                 }
             }
-            Message::Check { epoch: e, beat, sum } if e == epoch && beat > g.last_check => {
+            Message::Check { epoch: e, beat, sum, states } if e == epoch && beat > g.last_check && states == g.given && !g.wants_state => {
                 g.last_check = beat;
                 if let Some((_, parts)) = h.checks.iter().find(|c| c.0 == beat) {
                     if total(parts) != sum {
-                        // Give the last repair time to arrive before the next.
                         g.wants_state = true;
-                        g.last_check = beat + (rate * 2.0) as u64;
                         self.stats.parted += 1;
                         let m = Message::Differs { beat, parts: parts.iter().map(|(k, v)| (k.clone(), *v)).collect() };
                         w.log(Level::Warning, "net", NodeId::NONE, format!("the game of {} differs at beat {beat}; sending it the whole state", g.name));
@@ -376,6 +378,7 @@ impl Session {
                 }
             }
             Message::State { epoch, beat, data } if epoch >= self.epoch => {
+                g.got += 1;
                 let data = unsqueeze(&data)?;
                 self.epoch = epoch;
                 g.turns = g.turns.split_off(&epoch);
@@ -603,7 +606,7 @@ impl Session {
                     self.stats.state_bytes = data.len();
                     let mut to = vec![];
                     for g in h.guests.iter_mut().filter(|g| g.wants_state) {
-                        (g.wants_state, g.fed) = (false, true);
+                        (g.wants_state, g.fed, g.given) = (false, true, g.given + 1);
                         to.push(g.peer);
                     }
                     let (tx, rx) = mpsc::channel();
@@ -635,7 +638,7 @@ impl Session {
                 }
                 if check {
                     let parts = w.shared_parts();
-                    out.push((host, Lane::Now, Message::Check { epoch, beat, sum: total(&parts) }));
+                    out.push((host, Lane::Now, Message::Check { epoch, beat, sum: total(&parts), states: g.got }));
                     g.last_checks.push_back((beat, parts));
                     if g.last_checks.len() > 4 {
                         g.last_checks.pop_front();
