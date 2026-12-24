@@ -41,7 +41,7 @@ pub struct Choice {
     pub weight: f64,
 }
 
-struct Rng(u64);
+pub(crate) struct Rng(pub u64);
 impl Rng {
     fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -50,7 +50,7 @@ impl Rng {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
     }
-    fn unit(&mut self) -> f64 {
+    pub fn unit(&mut self) -> f64 {
         (self.next() >> 11) as f64 / (1u64 << 53) as f64
     }
 }
@@ -58,6 +58,8 @@ impl Rng {
 const NONE: u32 = u32::MAX;
 /// How often the whole area is begun again with other choices.
 const STARTS: u64 = 12;
+/// How many nets are tried before the area is filled without one.
+const PLANS: u64 = 8;
 
 struct Count {
     mask: Vec<u64>,
@@ -89,7 +91,8 @@ struct Run<'a> {
 type Dead = usize;
 
 impl<'a> Run<'a> {
-    fn new(set: &'a Set, ask: &Ask) -> Result<Self, Stuck> {
+    /// `plan`: variants that a net needs in its cells.
+    fn new(set: &'a Set, ask: &Ask, plan: &[(At, Vec<u64>)]) -> Result<Self, Stuck> {
         let wrong = |at: At, why: String| Stuck { at, why };
         let mut number: HashMap<At, u32> = HashMap::new();
         let mut at = Vec::new();
@@ -110,6 +113,12 @@ impl<'a> Run<'a> {
         for (c, names) in &ask.limits {
             let Some(&i) = number.get(c) else { continue };
             let allowed = set.chosen(names).map_err(|e| wrong(*c, e))?;
+            for (o, a) in open[i as usize * w..][..w].iter_mut().zip(allowed) {
+                *o &= a;
+            }
+        }
+        for (c, allowed) in plan {
+            let Some(&i) = number.get(c) else { continue };
             for (o, a) in open[i as usize * w..][..w].iter_mut().zip(allowed) {
                 *o &= a;
             }
@@ -357,13 +366,25 @@ impl Set {
 
     /// Fill the area. The same question with the same seed gives the same answer everywhere.
     pub fn solve(&self, ask: &Ask) -> Result<Vec<Placed>, Stuck> {
-        let mut run = Run::new(self, ask)?;
+        if self.net.is_some() {
+            for k in 0..PLANS {
+                let plan = self.plan(&ask.cells, &ask.given, ask.seed.wrapping_add(k.wrapping_mul(0xA076_1D64_78BD_642F)));
+                if let Ok(found) = self.solve_planned(ask, &plan, 3) {
+                    return Ok(found);
+                }
+            }
+        }
+        self.solve_planned(ask, &[], STARTS)
+    }
+
+    fn solve_planned(&self, ask: &Ask, plan: &[(At, Vec<u64>)], starts: u64) -> Result<Vec<Placed>, Stuck> {
+        let mut run = Run::new(self, ask, plan)?;
         if run.at.is_empty() {
             return Ok(Vec::new());
         }
         run.begin().map_err(|dead| run.stuck(dead))?;
         let mark = run.trail.len();
-        for start in 0..STARTS {
+        for start in 0..starts {
             run.rng = Rng(ask.seed ^ start.wrapping_mul(0xD1B5_4A32_D192_ED03));
             match run.finish(200 + run.at.len() * 2) {
                 Ok(true) => {
@@ -379,7 +400,7 @@ impl Set {
         }
         let worst = (0..run.at.len()).max_by_key(|i| (run.blame[*i], Reverse(*i))).unwrap_or(0);
         let Stuck { at, why } = run.stuck(worst);
-        Err(Stuck { at, why: format!("gave up after {STARTS} starts; most often {why}") })
+        Err(Stuck { at, why: format!("gave up after {starts} starts; most often {why}") })
     }
 
     /// What may stand in one cell so that the rest of `ask.cells` can still be filled, likeliest first.
@@ -389,7 +410,7 @@ impl Set {
         if !ask.cells.contains(&at) {
             ask.cells.push(at);
         }
-        let mut run = Run::new(self, &ask)?;
+        let mut run = Run::new(self, &ask, &[])?;
         if run.begin().is_err() {
             return Ok(Vec::new());
         }

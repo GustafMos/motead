@@ -121,6 +121,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
     let works = land.built();
     let built = |p: DVec2| mown.iter().any(|m| m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.7) || works.has_floor(p, 0.7);
     let warm = { let m = mix(&land.recipe, seed, corner + size / 2.0); let b = &land.recipe.bands[if m.2 < 0.5 { m.0 } else { m.1 }]; (b.stony > 0.6, b.relief < 60.0) };
+    let ways = land.ways(corner, corner + size, true);
     const CELL: f64 = 1.15;
     let many = (size / CELL) as i64;
     let first = (corner / CELL).floor();
@@ -130,7 +131,28 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
         let at = (DVec2::new(x as f64, z as f64) + DVec2::new(rng.f() as f64, rng.f() as f64)) * CELL;
         let y = s.value(&s.height, at);
         let (road, river, paved) = (s.value(&s.road, at), s.value(&s.river, at), s.value(&s.paved, at));
-        if road < 0.25 || river < -1.2 || y < 1.3 || y > 1900.0 {
+        if river < -1.2 || y < 1.3 || y > 1900.0 {
+            continue;
+        }
+        // Between the points of the surface a path would be missed.
+        let spot = (road < 6.0).then(|| ways.at(at)).flatten();
+        let road = spot.map_or(road, |s| s.edge);
+        // Nobody steps between the ruts of a track.
+        if spot.is_some_and(|s| s.kind < 0.5 && s.edge < -1.15) {
+            if rng.f() < 0.55 && !built(at) {
+                let tone = rng.range(0.42, 0.56);
+                f.pair(at, rng.range(0.0, 6.28), rng.range(0.4, 0.8), rng.range(0.12, 0.3), rng.range(0.5, 0.9), colored(Vec3::new(tone, tone, tone * 0.9), sort::GRASS), rng.next() as u32);
+            }
+            continue;
+        }
+        // The edge of a road is no line: grass comes in from the side in tufts, in towns out of the joints along the kerb.
+        if road < 0.7 && (road < 0.25 || paved > 0.2) {
+            let creeps = smoothstep(-0.25, 0.15, noise(seed ^ 325, at.x / 8.0, at.y / 8.0)) * smoothstep(-1.1, -0.2, road);
+            if rng.f() < creeps * lerp(0.75, 0.6, paved) && !built(at) {
+                let tone = rng.range(0.42, 0.6);
+                let high = rng.range(0.24, 0.6) * lerp(1.0, 0.85, paved);
+                f.pair(at, rng.range(0.0, 6.28), rng.range(0.5, 1.1), high, rng.range(0.4, 0.8), colored(Vec3::new(tone, tone, tone * 0.9), sort::GRASS), rng.next() as u32);
+            }
             continue;
         }
         let (woods, stony, hedge) = (s.value(&s.woods, at), s.value(&s.stony, at), s.value(&s.hedge, at));
@@ -189,7 +211,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
         let (sin, cos) = libm::sincosf(crop as f32 * 1.7 + 0.4);
         let (across, along) = (DVec2::new(cos as f64, sin as f64), DVec2::new(-sin as f64, cos as f64));
         let sunny = crop == 5 && warm.1;
-        let (gap, long) = match crop { 1 | 5 if !sunny => (0.95, 2.7), 5 => (1.35, 1.7), 3 => (1.0, 1.1), 4 => (1.25, 2.9), _ => (2.3, 2.3) };
+        let (gap, long) = match crop { 1 => (0.78, 2.7), 5 if !sunny => (0.95, 2.7), 5 => (1.35, 1.7), 3 => (1.0, 1.1), 4 => (1.25, 2.9), _ => (2.3, 2.3) };
         let middle = corner + size / 2.0;
         let (row, step) = (middle.dot(across) / gap, middle.dot(along) / long);
         let (rows, steps) = ((size * 0.71 / gap) as i64 + 1, (size * 0.71 / long) as i64 + 1);
@@ -198,22 +220,22 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
                 let (i, j) = (row.floor() as i64 + i, step.floor() as i64 + j);
                 let at = across * i as f64 * gap + along * (j as f64 + (i & 1) as f64 * 0.5) * long;
                 let q = at - corner;
-                if q.min_element() < 0.0 || q.max_element() >= size || s.other_crop(at, crop) || s.value(&s.hedge, at) < 0.35 {
+                if q.min_element() < 0.0 || q.max_element() >= size || s.other_crop(at, crop) || s.value(&s.hedge, at) < 0.35 || built(at) {
                     continue;
                 }
                 let mut rng = Rng::new(seed ^ 330 ^ crop as u64, i, j);
                 // Trampled and thin places.
-                if rng.f() < 0.04 + smoothstep(0.45, 0.8, noise(seed ^ 331, at.x / 19.0, at.y / 19.0)) * 0.7 {
+                if rng.f() < 0.04 + smoothstep(0.45, 0.8, noise(seed ^ 331, at.x / 19.0, at.y / 19.0)) * if crop == 1 { 0.45 } else { 0.7 } {
                     continue;
                 }
                 let own = rng.next() as u32;
                 // Nobody sows with a ruler: anywhere along the row, a little beside it, and weeds stand where they like.
-                let (aside, ahead) = match crop { 1 => (0.1, 1.2), 5 if sunny => (0.2, 0.6), 5 => (0.08, 1.2), 4 => (0.16, 1.4), 3 => (0.14, 0.55), _ => (1.1, 1.1) };
+                let (aside, ahead) = match crop { 1 => (0.26, 1.2), 5 if sunny => (0.2, 0.6), 5 => (0.08, 1.2), 4 => (0.16, 1.4), 3 => (0.14, 0.55), _ => (1.1, 1.1) };
                 let at = at + across * rng.range(-aside, aside) as f64 + along * rng.range(-ahead, ahead) as f64;
-                let turn = libm::atan2f(along.y as f32, along.x as f32) + rng.range(-0.08, 0.08);
+                let turn = libm::atan2f(along.y as f32, along.x as f32) + if crop == 1 { rng.range(-0.3, 0.3) } else { rng.range(-0.08, 0.08) };
                 let tone = rng.range(0.86, 1.14);
                 match crop {
-                    1 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.85, 1.05), rng.range(0.12, 0.3), ink("#c4a766", tone, sort::GRAIN), own),
+                    1 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.82, 1.08), rng.range(0.28, 0.5), ink("#c4a766", tone, sort::GRAIN), own),
                     5 if sunny => f.pair(at, turn, long as f32, rng.range(1.2, 1.6), rng.range(0.35, 0.6), ink("#f2bd22", tone, sort::SUNFLOWER), own),
                     5 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.6, 0.8), rng.range(0.2, 0.4), ink("#8a9550", tone, sort::GRAIN), own),
                     4 => f.pair(at, turn, long as f32 * rng.range(0.45, 1.05), rng.range(0.14, 0.27), 0.4, ink("#b89f68", tone, sort::GRAIN), own),
@@ -256,7 +278,7 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
         let dice = rng.f();
         let y = s.value(&s.height, at);
         let (road, river, woods, hedge) = (s.value(&s.road, at), s.value(&s.river, at), s.value(&s.woods, at), s.value(&s.hedge, at));
-        if road < 1.6 || river < 1.0 || y < 1.8 || s.value(&s.paved, at) > 0.35 || hedge > 0.0 && s.value(&s.crop, at) > 0.0 || s.slope(at) > 0.85 {
+        if road < 1.1 || river < 1.0 || y < 1.8 || s.value(&s.paved, at) > 0.35 || road > 3.2 && hedge > 0.0 && s.value(&s.crop, at) > 0.0 || s.slope(at) > 0.85 {
             continue;
         }
         let thicket = smoothstep(0.0, 0.55, noise(seed ^ 342, at.x / 31.0, at.y / 31.0));
@@ -264,10 +286,13 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
         let row = if s.value(&s.crop, at) > 0.0 || hedge > -2.0 && hedge < 0.0 { smoothstep(-0.25, 0.1, noise(seed ^ 343, at.x / 90.0, at.y / 90.0)) * 0.95 } else { 0.0 };
         let edge = smoothstep(0.04, 0.12, woods) * smoothstep(0.55, 0.25, woods) * 0.6;
         let want = row.max(edge).max(smoothstep(9.0, 2.0, river) * thicket * 0.55).max(if warm { 0.1 + thicket * 0.5 } else { 0.012 + thicket * 0.12 }).max(if woods > 0.3 { 0.09 } else { 0.0 }) * smoothstep(1950.0, 1500.0, y);
+        // In places a road runs between bushes, and its edge is not seen at all.
+        let beside = smoothstep(4.0, 2.6, road) * smoothstep(-0.08, 0.2, noise(seed ^ 344, at.x / 17.0, at.y / 17.0)) * 0.6;
+        let want = if road < 1.6 || hedge > 0.0 && s.value(&s.crop, at) > 0.0 { beside } else { want.max(beside) };
         if dice > want || land.near_houses.at(at).iter().any(|h| land.houses[*h as usize].distance(at) < 1.8) || built.is_near(at, 1.8) {
             continue;
         }
-        let r = rng.range(0.6, 1.35) * if row > 0.3 { 1.25 } else { 1.0 };
+        let r = rng.range(0.6, 1.35) * if road < 2.6 { 0.72 } else { 1.0 } * if row > 0.3 { 1.25 } else { 1.0 };
         let high = r * rng.range(1.0, 1.6);
         let base = Vec3::new((at.x - corner.x) as f32, y - 0.15, (at.y - corner.y) as f32);
         let color = colors[rng.below(colors.len())];
@@ -433,9 +458,14 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
         out.push((format!("rock{i}"), b));
     }
     let mut out: Vec<_> = out.into_iter().map(|(n, b)| (n, mote_model::Mesh::new(b.v, b.idx))).collect();
+    use crate::draw::Dress;
     for t in &recipe.trees {
-        out.push((t.name.clone(), crate::draw::tree(t, 3, true)));
-        out.push((format!("{}_far", t.name), crate::draw::tree(t, 3, false)));
+        out.push((t.name.clone(), crate::draw::tree(t, 3, true, Dress::Whole)));
+        if !t.evergreen {
+            out.push((format!("{}_crown", t.name), crate::draw::tree(t, 3, true, Dress::Leafy)));
+            out.push((format!("{}_branches", t.name), crate::draw::tree(t, 3, true, Dress::Branches)));
+        }
+        out.push((format!("{}_far", t.name), crate::draw::tree(t, 3, false, Dress::Whole)));
     }
     out
 }

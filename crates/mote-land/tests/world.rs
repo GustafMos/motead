@@ -213,7 +213,7 @@ fn mistakes_are_explained() {
 
 #[test]
 fn drawing_covers_the_land_and_changes_nothing() {
-    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Ground\n  [LandMesh3D] Trees\n    part = \"trees\"\n  [CrowdInstance3D] People\n"), ("land.json", RECIPE)]);
+    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Ground\n  [LandMesh3D] Trees\n    part = \"trees\"\n  [LandMesh3D] Branches\n    part = \"branches\"\n  [CrowdInstance3D] People\n"), ("land.json", RECIPE)]);
     let mut w = World::new(Settings::default(), Rc::new(files));
     w.add_module(Box::new(Lands::new()));
     w.add_module(Box::new(Crowd::new()));
@@ -246,11 +246,33 @@ fn drawing_covers_the_land_and_changes_nothing() {
     let at = field(&tree, "position").as_vec3();
     let stands = |w: &World| w.made(trees, v).iter().any(|m| flat(m.at.position, at) < 0.01);
     assert!(stands(&w));
+    // Its branches are a part of their own.
+    let branches = find(&w, "Branches");
+    let under = |w: &World| w.made(branches, v).iter().any(|m| flat(m.at.position, at) < 0.01);
+    assert!(under(&w));
     call(&mut w, "land.remove", &[field(&tree, "id")]);
-    assert!(!stands(&w));
+    assert!(!stands(&w) && !under(&w));
     let s = w.save_snapshot();
     w.load_snapshot(&s).unwrap();
     assert!(!stands(&w));
+}
+
+#[test]
+fn evergreens_have_no_branches_to_show() {
+    let recipe = RECIPE.replace(r#""name": "spruce", "#, r#""name": "spruce", "evergreen": true, "#);
+    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Trees\n    part = \"trees\"\n  [LandMesh3D] Branches\n    part = \"branches\"\n"), ("land.json", &recipe)]);
+    let mut w = World::new(Settings::default(), Rc::new(files));
+    w.add_module(Box::new(Lands::new()));
+    w.start().unwrap();
+    call(&mut w, "land.open", &["land.json".into(), 7.into()]);
+    let v = villages(&mut w)[0];
+    let find = |w: &World, name: &str| w.subtree(w.root).into_iter().find(|n| w.path_of(*n).ends_with(name)).unwrap();
+    assert!(!w.made(find(&w, "Trees"), v).is_empty());
+    let branches = find(&w, "Branches");
+    assert!(w.made(branches, v).is_empty());
+    let all = w.made(find(&w, "Trees"), v).len();
+    w.set(branches, "part", "bare_trees".into()).unwrap();
+    assert_eq!(w.made(branches, v).len(), all);
 }
 
 #[test]
@@ -347,7 +369,8 @@ fn what_is_built_shapes_the_land_and_can_be_taken_back() {
     let floor = with(&floor, vec![("position", Vec3::new(at.x, y, at.z).into()), ("size", Vec3::new(8.0, 0.0, 12.0).into())]);
     let (a, b) = (at + Vec3::new(-30.0, 0.0, 20.0), at + Vec3::new(30.0, 0.0, 20.0));
     let ends = (height(&mut w, a.x, a.z), height(&mut w, b.x, b.z));
-    let road = with(&Value::from_json(&serde_json::json!({"kind": "road", "width": 6})), vec![("from", a.into()), ("to", b.into())]);
+    // It runs out at one end.
+    let road = with(&Value::from_json(&serde_json::json!({"kind": "road", "widths": [6, 6, 6, 0]})), vec![("points", Value::List(vec![a.into(), ((a + b) / 2.0).into(), b.into(), (b + Vec3::X * 20.0).into()].into()))]);
     call(&mut w, "land.build", &[vec![floor.clone(), road.clone()].into()]);
     for (dx, dz) in [(0.0, 0.0), (5.0, 3.0), (-5.0, -3.0)] {
         assert!((height(&mut w, at.x + dx, at.z + dz) - y).abs() < 0.02);
@@ -372,4 +395,30 @@ fn what_is_built_shapes_the_land_and_can_be_taken_back() {
     assert_eq!((trees(&mut w), look(&w, y)), (wood, before));
     assert_ne!(call(&mut w, "crowd.get_cell", &[middle.into()]).as_str(), "0");
     assert!(w.call_global("land.build", &[vec![Value::from_json(&serde_json::json!({"kind": "road"}))].into()]).is_err());
+}
+
+#[test]
+fn roads_are_one_surface_and_lead_to_doors() {
+    use mote_core::glam::DVec2;
+    let l = mote_land::ground::Land::new(mote_land::recipe::Recipe::parse(RECIPE).unwrap(), 7);
+    // Every path begins at a door and ends on a road, past all houses.
+    assert!(!l.paths.is_empty());
+    for path in &l.paths {
+        assert!(l.houses.iter().any(|h| h.door().distance(path[0]) < 0.5));
+        let end = path[path.len() - 1];
+        let (at, along, half, _) = l.road_near(end, 30.0).unwrap();
+        assert!(at.distance(end) < half as f64 + 3.0 && along.length() > 0.99, "{end}");
+        assert!(path[2..].iter().all(|p| l.houses.iter().all(|h| h.distance(*p) > 0.5)));
+    }
+    // What is built beside a road of the land melts into it, and wheels have worn both.
+    let road = l.network.roads.iter().find(|r| r.points.len() > 12 && r.points[4..9].iter().all(|p| !p.free && !p.town)).unwrap();
+    let (at, along) = (road.points[6].at, (road.points[7].at - road.points[6].at).normalize());
+    let across = along.perp();
+    l.build(vec![mote_land::built::Built::Way { a: at, b: at + across * 40.0, half: [2.0; 2], kind: [1.0; 2], line: 1 }]);
+    let ways = l.ways(at - 50.0, at + 50.0, true);
+    let corner = at + across * (road.kind.half() as f64 + 0.3) + along * 2.3;
+    assert!(ways.at(corner).unwrap().edge < 0.0, "the corner is round");
+    assert!(ways.at(at + across * 20.0).unwrap().rise < -0.1);
+    let jump = (0..200).map(|i| at + across * (i as f64 * 0.05) + DVec2::new(0.7, 0.3)).map(|p| ways.at(p).unwrap().edge).collect::<Vec<_>>();
+    assert!(jump.windows(2).all(|w| (w[0] - w[1]).abs() < 0.06));
 }

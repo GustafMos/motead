@@ -393,9 +393,16 @@ impl Pass3d {
             bytes.resize(bytes.len().next_multiple_of(stride() as usize), 0);
         };
         put(&globals);
-        // What opens for the camera still casts its whole shadow.
-        globals.reveal = [[0.0; 4]; REVEALS];
+        // What opens for the camera still casts its whole shadow, or lets some of the sun through: then it opens along
+        // the light instead of along the view.
+        let (reveal, camera, forward) = (globals.reveal, globals.camera, globals.forward);
         for v in &views {
+            let sun = (v.3 == 0.0 && s.cam.reveal_light > 0.0).then(|| -Vec3::from_slice(&globals.suns[0][0][..3]).normalize_or(Vec3::Y));
+            (globals.reveal, globals.camera, globals.forward) = match sun {
+                Some(dir) => (reveal, (s.cam.pos - dir * 1000.0).extend(camera[3]).into(), dir.extend(1.0).into()),
+                None => ([[0.0; 4]; REVEALS], camera, forward),
+            };
+            globals.origin[3] = s.cam.reveal_light;
             globals.view_proj = v.0.to_cols_array_2d();
             put(&globals);
         }
@@ -692,7 +699,7 @@ impl Pass3d {
             ground: sky(e.ground),
             counts: [s.suns.len() as u32, GRID[0], GRID[1], GRID[2]],
             grid: [range.0, range.1, soft as u32 as f32, 0.0],
-            origin: rgb(c.origin, 0.0),
+            origin: rgb(c.origin, 1.0),
             wind: [e.wind.x, e.wind.y, e.clouds, 0.0],
             suns,
             cascades: plan.cascades.map(|m| m.to_cols_array_2d()),

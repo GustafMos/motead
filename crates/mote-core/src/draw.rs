@@ -218,3 +218,8 @@ pub struct Placed {
     /// Seconds since the pose was set; infinite when it always was so.
     pub pose_age: f32,
 }
+
+/// Whether a `CrowdInstance3D` with this `look` and `look_mask` draws a unit with the look `unit`.
+pub fn shares_look(unit: i64, look: i64, mask: i64) -> bool {
+    if mask == 0 { unit & look != 0 } else { unit & mask == look & mask }
+}
