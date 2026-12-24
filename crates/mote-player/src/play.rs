@@ -79,10 +79,13 @@ pub struct Play {
     pub session: Session,
     pub mute: bool,
     pacer: Pacer,
-    queue: Vec<InputEvent>,
+    pub(crate) queue: Vec<InputEvent>,
     mouse: Option<(f32, f32)>,
     scripted: Option<(Scripted, ScriptedReport)>,
     shown: u64,
+    /// The connection to Steam, for games that have one.
+    #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+    pub steam: Option<std::rc::Rc<std::cell::RefCell<mote_steam::Client>>>,
     #[cfg(feature = "tools")]
     pub(crate) tools: crate::tools::Tools,
 }
@@ -100,6 +103,8 @@ impl Play {
             mouse: None,
             scripted: scripted.map(|s| (s, ScriptedReport { adapter, ..Default::default() })),
             shown: 0,
+            #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+            steam: None,
             #[cfg(feature = "tools")]
             tools: Default::default(),
         };
@@ -240,6 +245,8 @@ impl Play {
     /// Run what is due after `seconds` and draw. Without `draw`, as for a minimised window, the
     /// game goes on unseen. An error is one of the graphics device; the game itself is fine.
     pub fn frame(&mut self, seconds: f64, draw: bool) -> Result<(), String> {
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        self.ask_steam();
         #[cfg(feature = "tools")]
         self.tools.before(&mut self.session, seconds);
         let due = match &self.scripted {
@@ -326,6 +333,8 @@ impl Play {
         #[cfg(feature = "tools")]
         self.tools.finish(&mut self.session);
         self.session.game.close();
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        self.leave_steam();
     }
 
     // ------------------------------------------------------------ reports

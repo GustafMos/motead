@@ -3,3 +3,9 @@ target/
 __pycache__/
 /out/
 *.log
+
+# Valve lets nobody put its SDK into a public repository
+steam_api*.dll
+steam_api*.lib
+libsteam_api.*
+steamworks_sdk*
