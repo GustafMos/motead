@@ -229,11 +229,22 @@ impl View {
         }
     }
 
+    /// Leave out what grows this near to a point. With 0 it grows there again.
     pub fn mow(&mut self, at: DVec2, radius: f64) {
-        if self.mown.contains(&(at, radius)) {
-            return;
-        }
-        self.mown.push((at, radius));
+        let radius = if radius > 0.0 {
+            if self.mown.contains(&(at, radius)) {
+                return;
+            }
+            self.mown.push((at, radius));
+            radius
+        } else {
+            let was = self.mown.iter().filter(|m| m.0 == at).map(|m| m.1).fold(0.0, f64::max);
+            if was == 0.0 {
+                return;
+            }
+            self.mown.retain(|m| m.0 != at);
+            was
+        };
         self.stamp += 1;
         let size = LEAF as f64;
         self.stale.extend(self.tiles.keys().filter(|k| k.0 == LEAF && { let corner = DVec2::new(k.1 as f64, k.2 as f64) * size; at.clamp(corner, corner + size).distance(at) <= radius }));

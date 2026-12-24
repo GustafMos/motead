@@ -83,7 +83,7 @@ The head is made differently, because a face shows every fault:
 | Setting | Values |
 |---|---|
 | `outfit` | `worker`, `farmer`, `farmer-woman`, `town`, `town-woman`, `refugee`, `partisan`, `soldier`, `nurse`. Fills in the clothes below; what the description says itself wins, and `null` takes a piece off: `"hat": null` |
-| `figure`, `age` | `man`, `woman`; `baby`, `child`, `teen`, `adult`, `old` |
+| `figure`, `age` | `man`, `woman`; `baby`, `child`, `teen`, `adult`, `old`. Old faces have lines painted in |
 | `height`, `weight`, `muscle` | 0.5 to 2.3 m; thin -1 to heavy 1; weak -1 to strong 1 |
 | `features`, `character` | `european`, `african`, `asian`; 0 to 1: how much the face differs from the average, normally 0.7 |
 | `family` | a number; people with the same one resemble each other |
