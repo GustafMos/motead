@@ -62,6 +62,7 @@ fn lifecycle(host: Rc<CSharpHost>) {
     assert_eq!(w.get(at(&w, "Goal"), "visible"), Some(Value::Bool(false)));
     assert!(field(&w, hero, "Trace").as_str().ends_with("hurt:20:Hero hurt:30:Goal "));
     assert_eq!(call(&mut w, hero, "Summary", &["idle".into()]).to_json()["mode"], json!("Idle"));
+    assert_eq!(call(&mut w, hero, "Looks", &[]).as_str(), format!("16 {}", 16 + (1i64 << 40)));
     let e = w.call(hero, "TakeDamage", &["x".into()]).unwrap_err();
     assert!(e.contains("argument 1") && e.contains("whole number") || e.contains("expected"), "{e}");
 }
