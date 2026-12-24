@@ -235,7 +235,7 @@ fn wind(at: vec3<f32>, time: f32) -> f32 {
     let across = dot(p, vec2<f32>(-dir.y, dir.x));
     // Waves are longer across the wind than along it, and bend.
     let bend = noise3(vec3<f32>(across * 0.02, time * 0.03, 5.0)) * 26.0;
-    let wave = noise3(vec3<f32>((along + bend) * 0.085, across * 0.028, time * 0.05));
+    let wave = noise3(vec3<f32>((along + bend) * 0.115, across * 0.032, time * 0.05));
     let lull = noise3(vec3<f32>(p.x * 0.013, 3.0, p.y * 0.013));
     return smoothstep(0.34, 0.8, wave) * (0.35 + 0.65 * smoothstep(0.25, 0.7, lull)) * clamp(speed / 6.0, 0.0, 1.6);
 }
