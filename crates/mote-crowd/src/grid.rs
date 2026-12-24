@@ -219,7 +219,8 @@ impl Grid {
         }
     }
     /// New ground for a tile that is there, because water froze or thawed. Of a tile that the game has changed, only cells
-    /// of the kinds in `of` become what they are in `g`.
+    /// that are one of the kinds in `of` before and after become what they are in `g`. A game may use such a kind for
+    /// something of its own, where the land has another.
     pub fn swap(&mut self, at: (i32, i32), g: &Given, of: &[Kind]) {
         let Some(i) = self.table.get(at) else { return };
         let t = &mut self.tiles[i];
@@ -227,7 +228,7 @@ impl Grid {
         if t.given {
             t.kinds = kinds;
         } else {
-            t.kinds.iter_mut().zip(kinds.iter()).filter(|(k, _)| of.contains(k)).for_each(|(k, new)| *k = *new);
+            t.kinds.iter_mut().zip(kinds.iter()).filter(|(k, new)| of.contains(k) && of.contains(new)).for_each(|(k, new)| *k = *new);
             t.packed.replace(None);
         }
         t.heights = Some(heights);
