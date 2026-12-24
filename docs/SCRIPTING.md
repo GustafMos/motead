@@ -74,7 +74,8 @@ ones included, without any code of yours. Accepted: numbers, `bool`, `string`, e
 other SDK value types, tuples, `Variant`, `PackedScene`, nodes, your own classes, structs, records and
 interfaces, `List`, arrays, `Dictionary`, `HashSet`, `SortedSet`, `SortedDictionary`, `Queue`, `Stack`,
 nullables, in any nesting. Shared and circular references stay so. Other types give warning MOTE010;
-`[NotSaved]` silences it for caches that the script can make again.
+`[NotSaved]` silences it for caches that the script can make again. Games for several players use `[Cache]` for them, see
+[MULTIPLAYER.md](MULTIPLAYER.md).
 
 Two runs with the same input must give the same game, so take random numbers from `GD` and time from
 `delta`, `Seconds` or a `Timer`. The compiler warns about the .NET calls that break this.

@@ -152,6 +152,11 @@ pub trait Module {
     fn save(&self) -> Vec<u8> {
         Vec::new()
     }
+    /// The part of [`Module::save`] that is the same on all computers that play together. What only the picture of
+    /// one of them needs is left out.
+    fn compared(&self) -> Vec<u8> {
+        self.save()
+    }
     fn load(&mut self, _w: &World, _data: &[u8]) -> Result<(), String> {
         Ok(())
     }

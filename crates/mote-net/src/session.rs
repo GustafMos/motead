@@ -752,3 +752,12 @@ fn total(parts: &BTreeMap<String, u64>) -> u64 {
         (h.rotate_left(23) ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15)
     })
 }
+
+/// Who closes the window has left on purpose, and the others need not wait for them.
+impl Drop for Session {
+    fn drop(&mut self) {
+        if !self.over {
+            self.leave("");
+        }
+    }
+}

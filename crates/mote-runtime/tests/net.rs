@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 const TOML: &str = "name = \"Town\"\ntick_rate = 60\n";
-const SCENE: &str = "[Node3D] Main\n  [Node] Town\n    script = \"Town\"\n    process_mode = \"always\"\n  [Node3D] Houses\n  [Camera3D] Eye\n    position = [0, 5, 0]\n";
+const SCENE: &str = "[Node3D] Main\n  [Node] Town\n    script = \"Town\"\n    process_mode = \"always\"\n  [Node3D] Houses\n  [Node3D] Yard\n    groups = [\"local_children\"]\n  [Camera3D] Eye\n    position = [0, 5, 0]\n";
 const SCRIPT: &str = r#"
 public class Person
 {
@@ -30,6 +30,7 @@ public partial class Town : Node
     [Local] public int Looking = 3, Loaded;
     [Local] Person? _focus;
     [Local] public string LookingAt = "";
+    [Cache] readonly Dictionary<int, float> _far = new();
 
     public override void _Ready()
     {
@@ -56,7 +57,11 @@ public partial class Town : Node
         _focus ??= People[Net.Seat()];
         _focus.Ring = Looking;
         LookingAt = _focus.Name;
+        // Worked out for whom this player looks at, so other ones on every computer.
+        Far(Looking % 40);
+        if (Looking % 50 == 0) GetNode("../Yard").AddChild(new Node3D { Name = "bird" + Looking });
     }
+    float Far(int who) { if (!_far.TryGetValue(who, out var d)) _far[who] = d = People[who].At.Length(); return d; }
     [Local] public void _SharedLoaded() { Loaded++; _focus = null; }
 
     [Order] public void Choose(int person) => Chosen[Net.By] = person;
@@ -266,6 +271,10 @@ fn two_play_one_game() {
     t.run(120);
     assert_eq!((t.games[0].world.input.link.seat, t.games[1].world.input.link.seat), (0, 1));
     t.agree();
+    // Closing the program is leaving, too: nobody waits for who has gone.
+    t.games.pop();
+    t.run(60);
+    assert_eq!(t.state(0), "alone");
 }
 
 fn alone_orders_run_at_once(dir: &Path) {

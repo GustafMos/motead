@@ -265,7 +265,7 @@ impl World {
         out.insert("random numbers".to_string(), self.rng);
         out.insert("time".to_string(), self.time.to_bits() ^ self.time_scale.to_bits().rotate_left(17) ^ self.paused as u64);
         for m in self.modules.iter().flatten().filter(|m| m.shared()) {
-            out.insert(m.name().to_string(), fingerprint(&m.save()));
+            out.insert(m.name().to_string(), fingerprint(&m.compared()));
         }
         let mut b = vec![];
         for id in self.shared_nodes() {

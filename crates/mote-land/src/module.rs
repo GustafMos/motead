@@ -104,6 +104,16 @@ pub struct Lands {
     heights: RefCell<HashMap<At, f32>>,
 }
 
+impl Lands {
+    fn saved(&self, hidden: BTreeSet<u32>) -> Vec<u8> {
+        if self.path.is_empty() {
+            return vec![];
+        }
+        let folk = self.folk.save();
+        bincode::serialize(&Saved { recipe: self.path.clone(), seed: self.seed, loaded: self.loaded.clone(), changes: self.changes.clone(), felled: self.felled.clone(), hidden, folk }).expect("plain data")
+    }
+}
+
 fn flat(p: Vec3) -> DVec2 {
     p.xz().as_dvec2()
 }
@@ -473,10 +483,11 @@ impl Module for Lands {
         true
     }
     fn save(&self) -> Vec<u8> {
-        if self.path.is_empty() {
-            return vec![];
-        }
-        bincode::serialize(&Saved { recipe: self.path.clone(), seed: self.seed, loaded: self.loaded.clone(), changes: self.changes.clone(), felled: self.felled.clone(), hidden: self.hidden.clone(), folk: self.folk.save() }).expect("plain data")
+        self.saved(self.hidden.clone())
+    }
+    /// Which houses are left out of the picture depends on where each player looks.
+    fn compared(&self) -> Vec<u8> {
+        self.saved(Default::default())
     }
     fn load(&mut self, w: &World, data: &[u8]) -> Result<(), String> {
         if data.is_empty() {
