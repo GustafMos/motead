@@ -307,7 +307,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         make.more.extend([("head-age-incr", 0.9), ("mouth-laugh-lines-in", 0.6), ("eye-bag-incr", 0.6)].map(|(n, v)| (n.to_string(), v)));
     }
     if rot > 0.0 {
-        make.more.extend([("cheek-volume-decr", rot), ("cheek-inner-decr", rot * 0.6), ("eye-bag-incr", rot * 0.8), ("head-fat-decr", rot * 0.5), ("face:jawOpen", 0.25 + 0.3 * rot), ("face:mouthStretchLeft", 0.4), ("face:mouthUpperUpRight", 0.4 * rot)].map(|(n, v)| (n.to_string(), v)));
+        make.more.extend([("cheek-volume-decr", rot), ("cheek-inner-decr", rot * 0.6), ("eye-bag-incr", rot * 0.8), ("head-fat-decr", rot * 0.5)].map(|(n, v)| (n.to_string(), v)));
+        if !matches!(k.age, Age::Baby | Age::Child) {
+            make.more.extend([("face:jawOpen", 0.25 + 0.3 * rot), ("face:mouthStretchLeft", 0.4), ("face:mouthUpperUpRight", 0.4 * rot)].map(|(n, v)| (n.to_string(), v)));
+        }
     }
     let d = data();
     let tall = k.height.or(match k.age { Age::Baby => Some(0.74), Age::Child => Some(1.27 + rng.about(0.05)), Age::Teen => Some(1.6 + rng.about(0.05)), Age::Adult => Some(if woman { 1.63 } else { 1.75 } + rng.about(0.075)), Age::Old => Some(if woman { 1.59 } else { 1.70 } + rng.about(0.05)) }).map(|h| h.max(0.5));
@@ -990,7 +993,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let wash = lin("#75766c");
     let mut place = vec![u32::MAX; body.p.len()];
     // Teeth and tongue cannot be made simpler, so a crowd goes without: its mouths stay shut.
-    let mouth_in = (k.faces || rot > 0.0) && k.triangles >= 4000;
+    let mouth_in = (k.faces || !shut) && k.triangles >= 4000;
     let gloves = k.gloves.as_ref().map(|g| lin(g));
     let mut add_skin = |t: &[u32; 3], tris: &mut Vec<[u32; 3]>| {
         tris.push(t.map(|i| {
