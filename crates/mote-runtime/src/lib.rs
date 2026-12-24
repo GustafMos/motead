@@ -11,6 +11,8 @@ pub mod assets;
 #[cfg(not(target_arch = "wasm32"))]
 mod files;
 mod game;
+#[cfg(all(feature = "net", not(target_arch = "wasm32")))]
+pub mod net;
 #[cfg(not(target_arch = "wasm32"))]
 mod reload;
 mod store;

@@ -205,6 +205,14 @@ impl Timeline {
         *self = Timeline { first: tick, end: tick, begin, begun: self.begun + 1, forks: self.forks + 1, abandoned, ..Default::default() };
     }
 
+    /// Forget everything: the state of another player's computer replaced this one's. The course before is
+    /// not kept, because that game goes on and does not take another turn.
+    #[cfg(all(feature = "net", not(target_arch = "wasm32")))]
+    pub fn taken_over(&mut self, tick: u64, begin: Begin) {
+        let abandoned = std::mem::take(&mut self.abandoned);
+        *self = Timeline { first: tick, end: tick, begin, begun: self.begun + 1, forks: self.forks + 1, abandoned, ..Default::default() };
+    }
+
     /// Remember the present course before something after `tick` changes.
     pub fn keep(&mut self, tick: u64) {
         if self.end > tick && self.kept != Some(tick) {

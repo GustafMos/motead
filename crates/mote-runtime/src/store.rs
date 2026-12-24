@@ -261,8 +261,14 @@ impl Game {
                 SaveRequest::Write { slot, title, data } => self.save_as(&slot, title, data),
                 SaveRequest::Delete { slot } => self.delete_save(&slot),
                 // Whatever was asked after it belonged to the game that is gone.
+                #[cfg(all(feature = "net", not(target_arch = "wasm32")))]
+                SaveRequest::Load { .. } if self.net.session.as_ref().is_some_and(|s| !s.hosting()) => Err("only the host can load a saved game while others play along".into()),
                 SaveRequest::Load { slot } => match self.load(&slot) {
-                    Ok(_) => break,
+                    Ok(_) => {
+                        #[cfg(all(feature = "net", not(target_arch = "wasm32")))]
+                        self.net_reloaded();
+                        break;
+                    }
                     e => e.map(|_| ()),
                 },
             };
@@ -330,14 +336,18 @@ impl Game {
     pub fn load(&mut self, slot: &str) -> Result<Vec<String>, String> {
         mote_core::saves::check_slot(slot)?;
         let data = self.options.store.0.read(slot)?;
-        let report = self.begin_with(&Begin { user: pack(&self.world.user.to_value()), save: base64(&data) }).map_err(|e| format!("{slot}: {e}"))?;
+        let report = self.begin_with(&Begin { user: pack(&self.world.user.to_value()), save: base64(&data), ..Default::default() }).map_err(|e| format!("{slot}: {e}"))?;
         self.world.log(Level::Info, "save", NodeId::NONE, format!("loaded `{slot}`{}", if report.is_empty() { String::new() } else { format!(", adapted: {}", report.join("; ")) }));
         Ok(report)
     }
 
     pub(crate) fn begin_with(&mut self, b: &Begin) -> Result<Vec<String>, String> {
-        let data = unbase64(&b.save).ok_or("damaged text")?;
-        let report = self.world.load_save(&data)?;
+        let report = if b.moment.is_empty() {
+            self.world.load_save(&unbase64(&b.save).ok_or("damaged text")?)?
+        } else {
+            self.world.load_shared(&b.moment)?;
+            vec![]
+        };
         self.time.begin_again(self.world.tick, b.clone());
         self.unsaved = 0;
         #[cfg(not(target_arch = "wasm32"))]
@@ -356,10 +366,25 @@ pub struct Begin {
     /// The saved game that was loaded.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub save: String,
+    /// State of the host's computer, when the game was joined.
+    #[serde(default, with = "text", skip_serializing_if = "<[u8]>::is_empty")]
+    pub moment: Rc<[u8]>,
+}
+
+/// Bytes as base64.
+mod text {
+    use super::*;
+    pub fn serialize<S: serde::Serializer>(b: &Rc<[u8]>, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&base64(b))
+    }
+    pub fn deserialize<'a, D: serde::Deserializer<'a>>(d: D) -> Result<Rc<[u8]>, D::Error> {
+        let s = <String as serde::Deserialize>::deserialize(d)?;
+        unbase64(&s).map(Into::into).ok_or_else(|| serde::de::Error::custom("damaged text"))
+    }
 }
 impl Begin {
     pub fn is_plain(&self) -> bool {
-        self.user.is_empty() && self.save.is_empty()
+        self.user.is_empty() && self.save.is_empty() && self.moment.is_empty()
     }
 }
 

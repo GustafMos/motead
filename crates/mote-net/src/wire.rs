@@ -44,6 +44,10 @@ pub trait Wire {
     fn poll(&mut self) -> Vec<WireEvent>;
     /// End the connection to one peer after what was sent has gone out.
     fn close(&mut self, peer: Peer);
+    /// A code by which computers in the same network reach this one, to be shown to those who search there.
+    fn near(&self) -> Option<String> {
+        None
+    }
     /// Milliseconds there and back, when known.
     fn ping(&self, peer: Peer) -> Option<u32>;
 }

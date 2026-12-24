@@ -24,7 +24,7 @@ const WHEEL_STEP: f64 = 40.0;
 pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
     let what = what.as_ref();
     let mut o = Options { scene: options.scene.clone(), ..Default::default() };
-    let game = if what.is_dir() {
+    let mut game = if what.is_dir() {
         if options.scripted.is_some() {
             // Snapshots cost time that a release does not spend.
             o.rewind_memory = 0;
@@ -43,6 +43,8 @@ pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
         let r = Release::beside(what).ok_or_else(|| format!("{} is missing next to {}. A game consists of all files that were delivered together.", crate::release::PACK, what.display()))?;
         r.open(o, options.scripted.is_some())?
     };
+    // The same player in every game made with the engine on this computer would be more than anybody asked for.
+    game.set_internet(data_dir(&game.world.settings.id).join("net.key"));
     let events = EventLoop::new().map_err(|e| format!("no window can be opened: {e}"))?;
     let mut app = App {
         root: what.is_dir().then(|| what.to_path_buf()),

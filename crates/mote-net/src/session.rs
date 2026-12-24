@@ -106,6 +106,9 @@ pub struct Session {
     link: Link,
     told: Link,
     told_at: f64,
+    /// Shows the game to those who search the local network.
+    beacon: Option<crate::lan::Beacon>,
+    beacon_tried: bool,
     epoch: u32,
     now: f64,
     pub stats: Stats,
@@ -123,6 +126,8 @@ impl Session {
             link: Link { state: "opening".into(), ..Default::default() },
             told: Link::default(),
             told_at: 0.0,
+            beacon: None,
+            beacon_tried: false,
             role: Role::Host(Hosting { options, most, guests: vec![], strangers: vec![], banned: vec![], pending: vec![], orders: vec![], sent_to: w.beat(), checks: VecDeque::new(), squeezing: vec![] }),
             wire,
             id,
@@ -142,6 +147,8 @@ impl Session {
             link: Link { state: "joining".into(), code: code.into(), ..Default::default() },
             told: Link::default(),
             told_at: 0.0,
+            beacon: None,
+            beacon_tried: false,
             role: Role::Guest(Joined { code: code.into(), host: None, name: name.into(), turns: BTreeMap::new(), ready: false, least: u64::MAX, since: 0.0, last_checks: VecDeque::new(), again: None, heard: 0.0 }),
             wire,
             id,
@@ -153,6 +160,10 @@ impl Session {
         })
     }
 
+    /// Games that a search found, to be shown with the rest.
+    pub fn set_found(&mut self, l: Vec<mote_core::net::Found>) {
+        self.link.found = l;
+    }
     pub fn hosting(&self) -> bool {
         matches!(self.role, Role::Host(_))
     }
@@ -217,7 +228,7 @@ impl Session {
                 }
             }
         }
-        self.keep_up();
+        self.keep_up(w);
         state
     }
 
@@ -428,6 +439,10 @@ impl Session {
 
     /// The connection of a guest, or the opening of a game, came to an end.
     fn lost(&mut self, why: String, again: bool) {
+        if self.over {
+            // The reason that was given counts, not the end of the connection that follows.
+            return;
+        }
         self.link.text = why;
         if let Role::Guest(g) = &mut self.role {
             if let Some(p) = g.host.take() {
@@ -445,8 +460,17 @@ impl Session {
     }
 
     /// Things that time brings.
-    fn keep_up(&mut self) {
+    fn keep_up(&mut self, w: &mut World) {
         let now = self.now;
+        if self.beacon.is_none() && !self.beacon_tried && self.hosting() && self.wire.near().is_some() {
+            self.beacon_tried = true;
+            // Another game on this computer may have the place; then that one is found, and only the code works here.
+            self.beacon = crate::lan::Beacon::new().map_err(|e| w.log(Level::Info, "net", NodeId::NONE, e)).ok();
+        }
+        if let (Some(b), Role::Host(h), Some(code)) = (&mut self.beacon, &self.role, self.wire.near()) {
+            b.say(&self.id, &h.options.name, &code, h.guests.len() as u8 + 1);
+            b.poll();
+        }
         match &mut self.role {
             Role::Host(h) => {
                 let late: Vec<Peer> = h.strangers.iter().filter(|s| now - s.2 > 10_000.0).map(|s| s.0).collect();
@@ -635,8 +659,8 @@ impl Session {
             return self.leave("");
         }
         self.epoch += 1;
-        let old = w.input.link.clone();
-        self.take_seats(&old);
+        self.told = Link::default();
+        self.take_seats(&w.input.link);
         let Role::Host(h) = &mut self.role else { return };
         h.pending.clear();
         h.orders.clear();

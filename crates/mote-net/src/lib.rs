@@ -1,6 +1,9 @@
 //! Playing together over a network. Every computer runs the whole game; only what players order travels.
 //! See docs/MULTIPLAYER.md.
 
+#[cfg(feature = "internet")]
+pub mod internet;
+pub mod lan;
 pub mod local;
 pub mod message;
 pub mod session;

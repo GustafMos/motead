@@ -129,6 +129,8 @@ pub struct Game {
     pub(crate) user_written: u64,
     /// Ticks since the last automatic save.
     pub(crate) unsaved: u64,
+    #[cfg(all(feature = "net", not(target_arch = "wasm32")))]
+    pub(crate) net: crate::net::Together,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) live: crate::reload::Live,
 }
@@ -225,6 +227,8 @@ impl Game {
             source,
             user_written: 0,
             unsaved: 0,
+            #[cfg(all(feature = "net", not(target_arch = "wasm32")))]
+            net: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             live: crate::reload::Live::new(files),
         };
@@ -247,7 +251,7 @@ impl Game {
         }
         game.world.requests.clear();
         game.snapshot();
-        if let Some(b) = game.options.begin.take().filter(|b| !b.save.is_empty()) {
+        if let Some(b) = game.options.begin.take().filter(|b| !b.save.is_empty() || !b.moment.is_empty()) {
             game.begin_with(&b)?;
         }
         Ok(game)
@@ -265,6 +269,11 @@ impl Game {
         let compiled = None;
         let mut fresh = Self::build(self.source.clone(), options, compiled)?;
         // Snapshots of an old world would alias nodes of the new one, so the two share nothing.
+        #[cfg(all(feature = "net", not(target_arch = "wasm32")))]
+        {
+            self.leave();
+            fresh.net.make = self.net.make.clone();
+        }
         std::mem::swap(self, &mut fresh);
         Ok(())
     }
@@ -274,11 +283,17 @@ impl Game {
         if self.world.tick < self.time.end {
             self.time.fork(self.world.tick);
         }
-        self.advance(events, true);
-        self.serve_saves();
+        #[cfg(all(feature = "net", not(target_arch = "wasm32")))]
+        self.step_net(events);
+        #[cfg(not(all(feature = "net", not(target_arch = "wasm32"))))]
+        {
+            self.advance(events, true);
+            self.serve_saves();
+            self.world.net_requests.clear();
+        }
     }
 
-    fn advance(&mut self, events: Vec<InputEvent>, record: bool) {
+    pub(crate) fn advance(&mut self, events: Vec<InputEvent>, record: bool) {
         let t = (self.options.clock)();
         if record && !events.is_empty() && self.options.rewind_memory > 0 {
             self.time.inputs.insert(self.world.tick + 1, events.clone());
@@ -371,6 +386,10 @@ impl Game {
         if !(first..=end).contains(&tick) {
             return Err(format!("tick {tick} is not recorded; the recording covers {first} to {end}"));
         }
+        #[cfg(all(feature = "net", not(target_arch = "wasm32")))]
+        if self.net.session.is_some() {
+            return Err("others are playing along, and their time cannot be turned back; end the shared game first".into());
+        }
         if self.world.tick <= tick && self.time.before(tick).is_none_or(|(t, _)| t <= self.world.tick) {
             self.play_to(tick);
             return Ok(());
@@ -397,6 +416,7 @@ impl Game {
             self.advance(events, false);
             // What they did is in the edits.
             self.world.requests.clear();
+            self.world.net_requests.clear();
             self.repeat_edits(next);
         }
     }
