@@ -19,7 +19,7 @@ use mote_core::draw::{Made, Placed};
 use mote_core::glam::{DVec2, Vec2, Vec3, Vec4};
 use mote_model::{Mesh, Vertex};
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 /// Squares along a side of a tile.
 const CELLS: usize = 32;
@@ -40,8 +40,10 @@ const ROCKS: i32 = 256;
 const GRASS: f32 = 290.0;
 /// Above this distance between points, roads and rivers are given as shares.
 const FINE: f64 = 4.0;
-/// Tiles made in one picture, unless the camera has jumped.
-const MOST: usize = 1;
+/// Within so many metres of the camera, at detail 1, no picture shows the land less finely than it should. It waits instead, which happens after a jump.
+const NEAR: f32 = 110.0;
+/// Pieces made in one picture where there are no other threads to make them.
+const MOST: usize = 4;
 /// Shapes of each kind of tree.
 const SHAPES: usize = 3;
 
@@ -77,10 +79,14 @@ struct Tile {
 impl Tile {
     /// Metres from the camera.
     fn away(&self, k: Key, eye: Vec3) -> f32 {
-        let half = k.0 as f32 / 2.0;
-        let middle = Vec3::new((k.1 as f32 + 0.5) * k.0 as f32, (self.low + self.high) / 2.0, (k.2 as f32 + 0.5) * k.0 as f32);
-        ((eye - middle).abs() - Vec3::new(half, (self.high - self.low) / 2.0, half)).max(Vec3::ZERO).length()
+        away(k, (self.low, self.high), eye)
     }
+}
+/// Metres from the camera to a tile with ground between two heights.
+fn away(k: Key, (low, high): (f32, f32), eye: Vec3) -> f32 {
+    let half = k.0 as f32 / 2.0;
+    let middle = Vec3::new((k.1 as f32 + 0.5) * k.0 as f32, (low + high) / 2.0, (k.2 as f32 + 0.5) * k.0 as f32);
+    ((eye - middle).abs() - Vec3::new(half, (high - low) / 2.0, half)).max(Vec3::ZERO).length()
 }
 struct Woods {
     /// Many trees in one mesh, for those far away.
@@ -89,6 +95,77 @@ struct Woods {
 }
 
 type Key = (i32, i32, i32);
+
+/// A tile to make, and whether it is the trees on it.
+type Job = (Key, bool);
+enum Piece {
+    Tile(Tile),
+    Woods(Woods),
+}
+/// What the pieces depend on besides the land.
+#[derive(Default)]
+struct Now {
+    stamp: u64,
+    hidden: BTreeSet<u32>,
+    mown: Vec<(DVec2, f64)>,
+    felled: BTreeSet<i64>,
+}
+impl Now {
+    fn make(&self, land: &Land, (k, trees): Job) -> Piece {
+        if trees { Piece::Woods(woods(land, &self.felled, k)) } else { Piece::Tile(tile(land, k, &self.hidden, &self.mown)) }
+    }
+}
+#[derive(Default)]
+struct Jobs {
+    /// The most urgent is the last.
+    open: Vec<Job>,
+    busy: Vec<Job>,
+    done: Vec<(Job, u64, Piece)>,
+    now: Arc<Now>,
+    stop: bool,
+}
+/// Threads that make tiles while the game goes on.
+struct Makers {
+    land: Arc<Land>,
+    jobs: Mutex<Jobs>,
+    /// There is something to make, or it is time to stop.
+    work: Condvar,
+    /// Something was made.
+    ready: Condvar,
+}
+impl Makers {
+    fn new(land: &Arc<Land>) -> Arc<Makers> {
+        let me = Arc::new(Makers { land: land.clone(), jobs: Mutex::default(), work: Condvar::new(), ready: Condvar::new() });
+        // Browsers have none.
+        let threads = if cfg!(target_family = "wasm") { 0 } else { std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1)).clamp(1, 6) };
+        for i in 0..threads {
+            let me = me.clone();
+            // Without the thread the picture makes the tiles itself, only later.
+            let _ = std::thread::Builder::new().name(format!("land {i}")).spawn(move || me.run());
+        }
+        me
+    }
+    fn lock(&self) -> MutexGuard<'_, Jobs> {
+        self.jobs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    fn run(&self) {
+        let mut jobs = self.lock();
+        while !jobs.stop {
+            let Some(job) = jobs.open.pop() else {
+                jobs = self.work.wait(jobs).unwrap_or_else(PoisonError::into_inner);
+                continue;
+            };
+            jobs.busy.push(job);
+            let now = jobs.now.clone();
+            drop(jobs);
+            let piece = now.make(&self.land, job);
+            jobs = self.lock();
+            jobs.busy.retain(|b| *b != job);
+            jobs.done.push((job, now.stamp, piece));
+            self.ready.notify_all();
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct View {
@@ -107,15 +184,37 @@ pub struct View {
     chosen_for: Option<(Vec3, f32)>,
     /// Some tiles still wait to be made.
     waiting: bool,
+    /// The part that is drawn first in each picture.
+    first: String,
     frame: u64,
+    makers: Option<Arc<Makers>>,
+    /// Counts what makes pieces outdated that are being made.
+    stamp: u64,
+}
+impl Drop for View {
+    fn drop(&mut self) {
+        if let Some(m) = &self.makers {
+            m.lock().stop = true;
+            m.work.notify_all();
+        }
+    }
 }
 
 impl View {
+    /// Are some tiles of the last picture still missing?
+    pub fn is_waiting(&self) -> bool {
+        self.waiting
+    }
     pub fn forget_trees(&mut self, id: Option<i64>) {
+        self.stamp += 1;
         match id {
-            None => self.woods.clear(),
+            None => {
+                self.chosen_for = None;
+                self.woods.clear();
+            }
             Some(id) => {
                 let c = [(id >> 18 & 0x3ff) as i32 - 512, (id >> 8 & 0x3ff) as i32 - 512].map(|c| c * CHUNK);
+                self.chosen_for = None;
                 self.woods.retain(|(size, x, z), _| c[0] + CHUNK <= x * size || c[1] + CHUNK <= z * size || c[0] >= (x + 1) * size || c[1] >= (z + 1) * size);
             }
         }
@@ -126,6 +225,7 @@ impl View {
             return;
         }
         self.mown.push((at, radius));
+        self.stamp += 1;
         let size = LEAF as f64;
         self.tiles.retain(|k, _| k.0 != LEAF || { let corner = DVec2::new(k.1 as f64, k.2 as f64) * size; at.clamp(corner, corner + size).distance(at) > radius });
         self.chosen_for = None;
@@ -138,9 +238,9 @@ impl View {
         }
     }
 
-    pub fn draw(&mut self, land: &Land, felled: &BTreeSet<i64>, hidden: &BTreeSet<u32>, part: &str, detail: f32, eye: Vec3, out: &mut Vec<Made>) {
+    pub fn draw(&mut self, land: &Arc<Land>, felled: &BTreeSet<i64>, hidden: &BTreeSet<u32>, part: &str, detail: f32, eye: Vec3, out: &mut Vec<Made>) {
         self.hide(land, hidden);
-        self.choose(land, felled, detail, eye);
+        self.choose(land, felled, part, detail, eye);
         let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, 0.0, 0.0], id: 0, pose_age: f32::INFINITY } };
         let close = |k: &Key, t: &Tile| k.0 == LEAF && t.away(*k, eye) < MODELS * detail;
         if part == "near_houses" {
@@ -180,7 +280,7 @@ impl View {
             self.shapes = land.recipe.trees.iter().enumerate().flat_map(|(i, t)| (0..SHAPES).map(move |s| [true, false].map(|full| Arc::new(tree(t, (i * 31 + s) as u64, full))))).collect();
         }
         for k in self.chosen.iter().filter(|k| k.0 <= TREES) {
-            let w = self.woods.entry(*k).or_insert_with(|| (self.frame, woods(land, felled, *k)));
+            let Some(w) = self.woods.get(k) else { continue };
             out.extend(w.1.all.iter().map(|m| made(m, *k)));
             let full = k.0 == LEAF;
             out.extend(w.1.single.iter().map(|(s, at)| Made { mesh: self.shapes[*s][!full as usize].clone(), at: *at }));
@@ -194,6 +294,7 @@ impl View {
         }
         let changed: Vec<DVec2> = self.hidden.symmetric_difference(hidden).filter_map(|i| land.houses.get(*i as usize)).map(|h| h.at).collect();
         self.hidden = hidden.clone();
+        self.stamp += 1;
         for (k, (_, t)) in self.tiles.iter_mut().filter(|(k, _)| k.0 <= HIDING) {
             let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
             if changed.iter().any(|p| p.cmpge(corner).all() && p.cmplt(corner + k.0 as f64).all()) {
@@ -203,73 +304,131 @@ impl View {
         }
     }
 
-    /// Decide which tiles cover the land, once for each place of the camera.
-    fn choose(&mut self, land: &Land, felled: &BTreeSet<i64>, detail: f32, eye: Vec3) {
-        if self.chosen_for == Some((eye, detail)) && !self.waiting {
+    /// Decide which tiles cover the land, once for each picture.
+    fn choose(&mut self, land: &Arc<Land>, felled: &BTreeSet<i64>, part: &str, detail: f32, eye: Vec3) {
+        // The parts of one picture share what was made for it.
+        if self.chosen_for == Some((eye, detail)) && !(self.waiting && self.first == part) {
             return;
         }
-        // Everything at once at the start and after a jump, when nobody expects a smooth picture.
-        let jump = self.chosen_for.is_none_or(|(p, _)| p.distance(eye) > 400.0);
-        // The parts of one picture share what was made for it.
-        if self.chosen_for != Some((eye, detail)) || self.waiting {
-            self.frame += 1;
+        if self.chosen_for != Some((eye, detail)) {
+            self.first = part.into();
         }
         self.chosen_for = Some((eye, detail));
-        let mut left = if jump { usize::MAX } else { MOST };
+        self.frame += 1;
+        if self.makers.as_ref().is_none_or(|m| !Arc::ptr_eq(&m.land, land)) {
+            self.makers = Some(Makers::new(land));
+        }
+        let makers = self.makers.clone().expect("made above");
+        let mut jobs = makers.lock();
+        if jobs.now.stamp != self.stamp || self.frame == 1 {
+            jobs.now = Arc::new(Now { stamp: self.stamp, hidden: self.hidden.clone(), mown: self.mown.clone(), felled: felled.clone() });
+        }
+        let now = jobs.now.clone();
+        self.take(&mut jobs);
+        let roots = [(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|(x, z)| (ROOT / 2, x, z));
+        for k in roots {
+            if !self.has((k, false)) {
+                self.keep((k, false), now.make(land, (k, false)));
+            }
+        }
+        // What is needed at once, and what may come later.
+        let mut lists = [vec![], vec![]];
+        for k in roots {
+            self.plan(k, (0.0, 0.0), eye, detail, &mut lists);
+        }
+        let [mut at_once, mut later] = lists.map(|mut l| {
+            l.sort_by(|a, b| b.0.total_cmp(&a.0));
+            l.into_iter().map(|j| j.1).collect::<Vec<Job>>()
+        });
+        jobs.open = later.iter().chain(&at_once).filter(|j| !jobs.busy.contains(j)).copied().collect();
+        if !jobs.open.is_empty() {
+            makers.work.notify_all();
+        }
+        while !at_once.is_empty() {
+            // This thread helps.
+            let mine = jobs.open.last().copied().filter(|j| at_once.contains(j));
+            if let Some(job) = mine {
+                jobs.open.pop();
+                drop(jobs);
+                self.keep(job, now.make(land, job));
+                jobs = makers.lock();
+            } else if at_once.iter().any(|j| jobs.busy.contains(j)) && jobs.done.is_empty() {
+                jobs = makers.ready.wait(jobs).unwrap_or_else(PoisonError::into_inner);
+            }
+            self.take(&mut jobs);
+            at_once.retain(|j| !self.has(*j));
+            // One that was begun before something changed is made again.
+            for j in &at_once {
+                if !jobs.busy.contains(j) && !jobs.open.contains(j) {
+                    jobs.open.push(*j);
+                }
+            }
+        }
+        if Arc::strong_count(&makers) <= 2 {
+            // No threads.
+            for _ in 0..MOST {
+                let Some(job) = jobs.open.pop() else { break };
+                self.keep(job, now.make(land, job));
+            }
+        }
+        drop(jobs);
+        later.retain(|j| !self.has(*j));
+        self.waiting = !later.is_empty();
         self.chosen.clear();
-        self.waiting = false;
-        self.need(land, felled, (ROOT, 0, 0), &mut usize::MAX.clone());
-        for (x, z) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
-            let k = (ROOT / 2, x, z);
-            self.need(land, felled, k, &mut usize::MAX.clone());
-            self.visit(land, felled, k, eye, detail, &mut left);
+        for k in roots {
+            self.visit(k, eye, detail);
         }
         if self.tiles.len() > 900 {
             let old = self.frame.saturating_sub(200);
-            self.tiles.retain(|_, t| t.0 >= old);
+            self.tiles.retain(|k, t| t.0 >= old || k.0 == ROOT / 2);
             self.woods.retain(|_, t| t.0 >= old);
         }
     }
-
-    /// Is a tile there, or can it be made now?
-    fn need(&mut self, land: &Land, felled: &BTreeSet<i64>, k: Key, left: &mut usize) -> bool {
-        for part in 0..2 {
-            let there = match part {
-                0 => self.tiles.get_mut(&k).map(|t| t.0 = self.frame).is_some(),
-                _ => k.0 > TREES || self.woods.get_mut(&k).map(|t| t.0 = self.frame).is_some(),
-            };
-            if there {
-                continue;
-            }
-            if *left == 0 {
-                self.waiting = true;
-                return false;
-            }
-            *left -= 1;
-            if part == 0 {
-                self.tiles.insert(k, (self.frame, tile(land, k, &self.hidden, &self.mown)));
-            } else {
-                self.woods.insert(k, (self.frame, woods(land, felled, k)));
+    fn take(&mut self, jobs: &mut Jobs) {
+        for (job, stamp, piece) in jobs.done.drain(..) {
+            if stamp == self.stamp {
+                self.keep(job, piece);
             }
         }
-        true
+    }
+    fn keep(&mut self, (k, _): Job, piece: Piece) {
+        match piece {
+            Piece::Tile(t) => drop(self.tiles.insert(k, (self.frame, t))),
+            Piece::Woods(w) => drop(self.woods.insert(k, (self.frame, w))),
+        }
+    }
+    fn has(&self, (k, trees): Job) -> bool {
+        if trees { self.woods.contains_key(&k) } else { self.tiles.contains_key(&k) }
     }
 
-    fn visit(&mut self, land: &Land, felled: &BTreeSet<i64>, k: Key, eye: Vec3, detail: f32, left: &mut usize) {
-        let t = &self.tiles[&k].1;
-        if k.0 > LEAF && t.away(k, eye) < k.0 as f32 * 1.5 * detail {
-            let mut below = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, z)| (k.0 / 2, k.1 * 2 + x, k.2 * 2 + z));
-            // The nearest first, so that what is seen best is ready first.
-            let far = |k: &Key| (Vec2::new(k.1 as f32 + 0.5, k.2 as f32 + 0.5) * k.0 as f32).distance(Vec2::new(eye.x, eye.z));
-            below.sort_by(|a, b| far(a).total_cmp(&far(b)));
-            let mut all = true;
-            for b in below {
-                all &= self.need(land, felled, b, left);
-            }
-            if all {
-                for b in below {
-                    self.visit(land, felled, b, eye, detail, left);
+    /// List what is missing below a tile. Its own ground lies between the heights of the one above, until it is made.
+    fn plan(&mut self, k: Key, heights: (f32, f32), eye: Vec3, detail: f32, lists: &mut [Vec<(f32, Job)>; 2]) {
+        let heights = self.tiles.get(&k).map_or(heights, |t| (t.1.low, t.1.high));
+        let far = away(k, heights, eye);
+        if k.0 == LEAF || far >= k.0 as f32 * 1.5 * detail {
+            return;
+        }
+        for (x, z) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let b = (k.0 / 2, k.1 * 2 + x, k.2 * 2 + z);
+            for trees in [false, true] {
+                let there = match trees {
+                    false => self.tiles.get_mut(&b).map(|t| t.0 = self.frame).is_some(),
+                    true => b.0 > TREES || self.woods.get_mut(&b).map(|t| t.0 = self.frame).is_some(),
+                };
+                if !there {
+                    lists[(far > NEAR * detail) as usize].push((away(b, heights, eye), (b, trees)));
                 }
+            }
+            self.plan(b, heights, eye, detail, lists);
+        }
+    }
+
+    /// The finest tiles that are there.
+    fn visit(&mut self, k: Key, eye: Vec3, detail: f32) {
+        if k.0 > LEAF && self.tiles[&k].1.away(k, eye) < k.0 as f32 * 1.5 * detail {
+            let below = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, z)| (k.0 / 2, k.1 * 2 + x, k.2 * 2 + z));
+            if below.iter().all(|b| self.has((*b, false)) && (b.0 > TREES || self.has((*b, true)))) {
+                below.into_iter().for_each(|b| self.visit(b, eye, detail));
                 return;
             }
         }
@@ -516,18 +675,36 @@ fn walls_and_signs(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
             let inside = |p: DVec2| p.y >= corner.y && p.y < corner.y + size;
             let own = crate::noise::hash(land.seed ^ 0x7c0, (x / PIECE) as i64, w.half as i64);
             if mines {
+                // Across the belt, which rarely runs straight along x.
+                let out = |x: f64| { let d = DVec2::new(PIECE, w.z(x + PIECE) - w.z(x)).normalize(); DVec2::new(-d.y, d.x) };
                 for side in [-1.0, 1.0] {
-                    let m = p + DVec2::Y * side * w.half;
+                    let (over, over2) = (out(x) * side, out(x + PIECE) * side);
+                    let m = p + over * w.half;
                     // A road goes through here.
-                    if !inside(m) || land.mines(m - DVec2::Y * side * 30.0) <= 0.0 {
+                    if !inside(m) || land.mines(m - over * 30.0) <= 0.0 {
                         continue;
                     }
                     let y = land.height(m);
-                    b.block(at(m, 0.0), Vec3::X * 0.06, Vec3::Z * 0.06, y - 0.4, y + 1.25, wood(0.7), wood(0.9));
-                    if own % 3 == 0 {
+                    b.block(at(m, 0.0), Vec3::X * 0.06, Vec3::Z * 0.06, y - 0.4, y + 1.35, wood(0.7), wood(0.9));
+                    if own.is_multiple_of(3) {
                         // A board that points to the danger.
-                        let red = paint("#a8382c", 1.0, kind::METAL);
-                        b.block(at(m, 0.0) + Vec3::Z * 0.09 * -side as f32, Vec3::X * 0.34, Vec3::Z * 0.03, y + 0.75, y + 1.3, red, red);
+                        let (red, pale) = (paint("#a8382c", 1.0, kind::METAL), paint("#d8cfb8", 1.0, kind::METAL));
+                        let (face, lift) = (at(m, 0.0) - Vec3::Z * 0.09 * -side as f32, (own >> 8 & 3) as f32 * 0.04);
+                        b.block(face, Vec3::X * 0.46, Vec3::Z * 0.03, y + 0.72 + lift, y + 1.42 + lift, red, red);
+                        b.block(face - Vec3::Z * 0.02 * -side as f32, Vec3::X * 0.3, Vec3::Z * 0.02, y + 0.98 + lift, y + 1.16 + lift, pale, pale);
+                    }
+                    // Two wires to the next post, torn here and there.
+                    let m2 = q + over2 * w.half;
+                    if own >> 4 & 7 != 0 && land.mines(m2 - over2 * 30.0) > 0.0 && land.mines((m + m2) / 2.0 - over * 30.0) > 0.0 {
+                        let wire = paint("#4b4038", 1.0, kind::METAL);
+                        for j in 0..4 {
+                            let (e, f) = (m.lerp(m2, j as f64 / 4.0), m.lerp(m2, (j + 1) as f64 / 4.0));
+                            let (c, along) = ((e + f) / 2.0, (f - e) / 2.0);
+                            let y = land.height(c);
+                            for h in [0.55, 1.05] {
+                                b.block(at(c, 0.0), Vec3::new(along.x as f32, 0.0, along.y as f32), Vec3::Z * 0.018, y + h, y + h + 0.035, wire, wire);
+                            }
+                        }
                     }
                 }
                 continue;

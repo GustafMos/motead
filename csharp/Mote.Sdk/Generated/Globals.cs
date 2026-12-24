@@ -143,6 +143,8 @@ public static partial class Folk
 /// <summary>Functions of <c>land</c>.</summary>
 public static partial class Land
 {
+    /// <summary>Bridges of roads and tracks that lead across, each a list of points on the deck from the ground before it to the ground behind it. What is left of broken ones is in <c>edges</c>.</summary>
+    public static List<Variant> Bridges() { using var c = new Call("land.bridges"u8, 0); return c.Run().ToList<Variant>(); }
     /// <summary>What ends or divides the land, as maps with <c>kind</c>. "river": <c>points</c> on the water in the direction it runs, <c>half</c> of the width at each. "bridge": <c>bank</c>, <c>end</c> (both on the deck; the way over is gone), <c>last</c> (at the side of the land). "gap": a way through a wall, <c>position</c>, <c>half</c> of its width, <c>road</c> leads through. "ford": <c>position</c>. "climb": <c>foot</c>, <c>points</c>, <c>iron</c> (point from where it is steep), <c>refuge</c> (position of the place on it, or null), <c>end</c>.</summary>
     public static List<Variant> Edges() { using var c = new Call("land.edges"u8, 0); return c.Run().ToList<Variant>(); }
     /// <summary>The great forests as maps: name, position, radius.</summary>

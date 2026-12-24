@@ -92,6 +92,8 @@ pub struct Network {
     pub gaps: Vec<(DVec2, f32, bool)>,
     /// Trails up the wall, none of which leads over it.
     pub climbs: Vec<Climb>,
+    /// For each point of the relief: 1 at a ford, 2 in a great forest. Empty in a land without either.
+    pub marks: Vec<u8>,
     /// Level places cut into slopes: middle, radius, height.
     pub shelves: Vec<(DVec2, f32, f32)>,
     /// Places on the railway in order, and the point of `rails` where they lie.
@@ -239,6 +241,29 @@ impl Network {
         (bridges, climbs)
     }
 
+    /// Bridges that lead across, each from the ground before it to the ground behind it.
+    pub fn bridges(&self) -> Vec<Vec<WayPoint>> {
+        let mut out = vec![];
+        for w in &self.roads {
+            let p = &w.points;
+            let mut from = None;
+            for k in 0..=p.len() {
+                match (k < p.len() && p[k].free, from) {
+                    (true, None) => from = Some(k),
+                    (false, Some(a)) => {
+                        // One that ends in the air is broken.
+                        let hangs = |end: bool, node: usize| end && self.at_node[node].len() < 2;
+                        if !hangs(a == 0, w.ends.0) && !hangs(k == p.len(), w.ends.1) {
+                            out.push(p[a.saturating_sub(2)..(k + 2).min(p.len())].to_vec());
+                        }
+                        from = None;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
     /// Break bridges as long as every place can still be reached.
     fn wreck(&mut self, r: &Recipe, l: &Relief) {
         if r.bridges_down <= 0.0 {
@@ -380,13 +405,30 @@ impl Network {
             self.gaps.extend(gates);
         }
     }
+    /// Remember for every point what a way on foot asks for.
+    pub fn mark(&mut self, l: &Relief) {
+        let round = |marks: &mut Vec<u8>, at: DVec2, radius: f64, bit: u8| {
+            let (steps, i) = ((radius / CELL).ceil() as i32, l.index(at));
+            for z in -steps..=steps {
+                for x in -steps..=steps {
+                    if let Some(o) = l.beside(i, (x, z)).filter(|o| l.at(*o).distance(at) < radius) {
+                        marks[o] |= bit;
+                    }
+                }
+            }
+        };
+        let mut marks = vec![0; l.n * l.n];
+        l.fords.iter().for_each(|f| round(&mut marks, *f, 110.0, 1));
+        self.forests.iter().for_each(|f| round(&mut marks, f.at, f.radius as f64, 2));
+        self.marks = marks;
+    }
     /// Small rivers can be waded through at a few places, far from the bridges.
     pub fn fords(&self, l: &Relief) -> Vec<DVec2> {
         let mut out: Vec<DVec2> = vec![];
         for w in l.rivers.iter().filter(|w| w.points[0].rush < 0.9) {
             for p in w.points.iter().filter(|p| p.half < 7.5 && p.level > 1.0) {
                 let bridge = |r: &Way| r.points.iter().any(|q| q.free && q.at.distance(p.at) < 900.0);
-                if out.iter().all(|o| o.distance(p.at) > 3800.0) && l.border_at(l.index(p.at)) == 0 && l.slope(l.index(p.at)) < 0.12 && !self.roads.iter().any(bridge) {
+                if out.iter().all(|o| o.distance(p.at) > 3800.0) && l.border_at(l.index(p.at)) == 0 && l.is_main(l.index(p.at)) && !l.wall_z(p.at.x).is_some_and(|z| p.at.y < z + 500.0) && l.slope(l.index(p.at)) < 0.12 && !self.roads.iter().any(bridge) {
                     out.push(p.at);
                 }
             }
@@ -743,15 +785,15 @@ impl Network {
         if a == b {
             return Some(vec![to]);
         }
-        let line = search(l, a, &|i| i == b, &|i| l.at(i).distance(to) as f32 * 0.7 - 100.0, 2500 + (from.distance(to) / 2.0) as usize, &|i, o, far| {
+        let line = search(l, a, &|i| i == b, &|i| l.at(i).distance(to) as f32 * 0.7 - 100.0, if l.border.is_empty() { 2500 + (from.distance(to) / 2.0) as usize } else { l.n * l.n }, &|i, o, far| {
             if self.links.contains(&(i.min(o) as u32, i.max(o) as u32)) {
                 return Some(far * 0.7);
             }
             let slope = (l.height[i] - l.height[o]).abs() / far;
             if !l.border.is_empty() {
                 // Over water only on bridges and at fords, and never between two points of it.
-                let ford = |i: usize| l.fords.iter().any(|f| f.distance(l.at(i)) < 110.0);
-                let wet = |i: usize| !l.water[i].is_nan() && i != b && !ford(i);
+                let mark = |i: usize| self.marks.get(i).copied().unwrap_or(0);
+                let wet = |i: usize| !l.water[i].is_nan() && i != b && mark(i) & 1 == 0;
                 let (x, z) = ((o % l.n) as i32 - (i % l.n) as i32, (o / l.n) as i32 - (i / l.n) as i32);
                 if wet(o) || x != 0 && z != 0 && l.beside(i, (x, 0)).is_some_and(wet) && l.beside(i, (0, z)).is_some_and(wet) || self.walled(l, i, o) {
                     return None;
@@ -759,7 +801,7 @@ impl Network {
                 if l.mined(o) {
                     return Some(far * 9.0);
                 }
-                if self.forests.iter().any(|f| f.at.distance(l.at(o)) < f.radius as f64) {
+                if mark(o) & 2 != 0 {
                     return Some(far * 2.2);
                 }
             }
@@ -831,11 +873,13 @@ impl Roads<'_> {
             return;
         }
         let goal = |i: usize| match to { Some(t) => i == t, None => touched[i] };
-        let line = search(l, from, &goal, &|_| 0.0, usize::MAX, &|a, b, far| {
+        // Straight along a road that is there already is the least that remains.
+        let ahead = |i: usize| to.filter(|_| self.barred).map_or(0.0, |t| l.at(i).distance(l.at(t)) as f32 * 0.35);
+        let line = search(l, from, &goal, &ahead, usize::MAX, &|a, b, far| {
             if l.height[b] <= 1.0 || l.border_at(b) != 0 {
                 return None;
             }
-            if let Some(k) = self.edges.get(&(a.min(b) as u32, a.max(b) as u32)) {
+            if let Some(k) = (touched[a] && touched[b]).then(|| self.edges.get(&(a.min(b) as u32, a.max(b) as u32))).flatten() {
                 return Some(far * if *k >= kind { 0.35 } else { 0.5 });
             }
             let slope = (l.height[a] - l.height[b]).abs() / far;
@@ -856,12 +900,12 @@ impl Roads<'_> {
     }
 }
 
-/// The cheapest line over the grid. `cost` gets two neighbours and their distance.
-/// The cheapest line of neighbouring points. `ahead` is a cost that remains at least; the
+/// The cheapest line of neighbouring points. `cost` gets two of them and their distance. `ahead` is a cost that remains at least; the
 /// search gives up after `most` points.
 fn search(l: &Relief, from: usize, goal: &dyn Fn(usize) -> bool, ahead: &dyn Fn(usize) -> f32, most: usize, cost: &dyn Fn(usize, usize, f32) -> Option<f32>) -> Option<Vec<usize>> {
-    let mut best = vec![(f32::MAX, 0u32); l.n * l.n];
-    best[from] = (0.0, from as u32);
+    // Costs, and the point before plus 1. Zeros for what was not seen take no time to write.
+    let mut best = vec![(0.0f32, 0u32); l.n * l.n];
+    best[from] = (0.0, from as u32 + 1);
     let mut open = BinaryHeap::from([Reverse((Low(ahead(from)), from))]);
     let mut looked = 0;
     while let Some(Reverse((Low(d), i))) = open.pop() {
@@ -872,7 +916,7 @@ fn search(l: &Relief, from: usize, goal: &dyn Fn(usize) -> bool, ahead: &dyn Fn(
         if goal(i) && i != from {
             let mut line = vec![i];
             while line[line.len() - 1] != from {
-                line.push(best[line[line.len() - 1]].1 as usize);
+                line.push(best[line[line.len() - 1]].1 as usize - 1);
             }
             line.reverse();
             return Some(line);
@@ -888,8 +932,8 @@ fn search(l: &Relief, from: usize, goal: &dyn Fn(usize) -> bool, ahead: &dyn Fn(
             // A little uneven, so that roads on a plain do not all run in eight directions.
             let c = c * (1.0 + (hash(l.seed ^ 81, o as i64, 0) % 256) as f32 / 1600.0);
             let next = known + c;
-            if next < best[o].0 {
-                best[o] = (next, i as u32);
+            if best[o].1 == 0 || next < best[o].0 {
+                best[o] = (next, i as u32 + 1);
                 open.push(Reverse((Low(next + ahead(o)), o)));
             }
         }

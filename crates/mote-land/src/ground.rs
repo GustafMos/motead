@@ -133,6 +133,7 @@ impl Land {
         let mut network = Network::new(&recipe, &relief);
         if recipe.edge.is_some() {
             relief.fords = network.fords(&relief);
+            network.mark(&relief);
         }
         let towns = Towns::new(&recipe, &relief, &mut network);
         let (streets, houses, squares) = (towns.streets, towns.houses, towns.squares);
@@ -343,6 +344,11 @@ impl Land {
             if farmed > 0.0 && slopes[i] < 0.2 && s.height[i] > 2.0 {
                 (s.crop[i], s.hedge[i]) = field(seed, p, farmed);
                 s.hedge[i] = s.hedge[i].min(s.road[i] - 1.5).min(s.river[i] - 5.0).min((0.2 - slopes[i]) * 120.0).min(if s.woods[i] > 0.1 { -1.0 } else { FAR }).min((0.2 - s.paved[i]) * 40.0);
+                // Nobody has ploughed between mines for a long time.
+                if s.hedge[i] > 0.0 {
+                    let off = |w: &crate::relief::Line| (w.off(p).abs() - w.half) as f32 - 4.0;
+                    s.hedge[i] = l.lines.iter().filter(|w| w.kind == BarrierKind::Mines).map(off).fold(s.hedge[i], f32::min);
+                }
             }
         }
         if houses {

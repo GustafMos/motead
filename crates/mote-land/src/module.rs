@@ -17,7 +17,7 @@ use mote_crowd::{Cell, Crowd, Given};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::Arc;
 
 type At = (i32, i32);
 
@@ -32,6 +32,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.mines", sig: "(point: Vec3) -> Float", doc: "How thick mines lie there, 0 to 1. Never on roads." },
     GlobalDef { name: "land.forests", sig: "() -> List", doc: "The great forests as maps: name, position, radius." },
     GlobalDef { name: "land.edges", sig: "() -> List", doc: "What ends or divides the land, as maps with `kind`. \"river\": `points` on the water in the direction it runs, `half` of the width at each. \"bridge\": `bank`, `end` (both on the deck; the way over is gone), `last` (at the side of the land). \"gap\": a way through a wall, `position`, `half` of its width, `road` leads through. \"ford\": `position`. \"climb\": `foot`, `points`, `iron` (point from where it is steep), `refuge` (position of the place on it, or null), `end`." },
+    GlobalDef { name: "land.bridges", sig: "() -> List", doc: "Bridges of roads and tracks that lead across, each a list of points on the deck from the ground before it to the ground behind it. What is left of broken ones is in `edges`." },
     GlobalDef { name: "land.sketch", sig: "(corner: Vec3, metres: Float, cells: Int) -> List", doc: "A square of the land for a map, from its corner with the smallest x and z: rows of letters, `~` water, `=` road, `-` track, `#` rails, `p` paved, `w` woods, `f` field, `r` bare rock, `|` wall, `,` ford, `.` meadow. At most 256 cells wide." },
     GlobalDef { name: "land.places", sig: "(kind: Str = \"\") -> List", doc: "Towns, villages and farms as maps: name, kind, position, radius, people. `kind` is a name of the recipe's `places`." },
     GlobalDef { name: "land.houses", sig: "(point: Vec3, radius: Float) -> List", doc: "Houses as maps: id, kind, style (kind of the recipe, which can be a variety of another), position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls." },
@@ -84,7 +85,7 @@ struct Chunk {
 
 #[derive(Default)]
 pub struct Lands {
-    pub land: Option<Rc<Land>>,
+    pub land: Option<Arc<Land>>,
     path: String,
     seed: i64,
     loaded: BTreeSet<At>,
@@ -140,7 +141,7 @@ impl Lands {
         }
         // Going back in time or loading a game usually stays in the same land.
         if self.land.as_ref().is_none_or(|l| l.seed != seed as u64 || l.recipe != recipe) {
-            self.land = Some(Rc::new(Land::new(recipe, seed as u64)));
+            self.land = Some(Arc::new(Land::new(recipe, seed as u64)));
             self.made.clear();
             *self.view.get_mut() = View::default();
             self.heights.get_mut().clear();
@@ -274,6 +275,7 @@ impl Lands {
                 }));
                 return Ok(list(out));
             }
+            "land.bridges" => return Ok(list(land.network.bridges().iter().map(|b| list(b.iter().map(|p| Vec3::new(p.at.x as f32, p.y, p.at.y as f32)))))),
             "land.sketch" => {
                 let (p, wide, n) = (point(0)?, a[1].as_f64(), a[2].as_i64());
                 if !(2..=256).contains(&n) || !(wide > 0.0 && wide <= land.half() * 2.0) {
