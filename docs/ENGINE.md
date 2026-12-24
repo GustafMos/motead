@@ -35,7 +35,7 @@ Read this first. It explains how the engine is put together and which file to op
 | `mote-audio` | Mixer, buses, positional sound, synthesised effects; output device optional. |
 | `mote-script` | C# hosting: the one bridge function each way, CoreCLR, NativeAOT and browser hosts. |
 | `mote-runtime` | A game: project folder or pack + world + modules. Hot reload, replay, rewind. |
-| `mote-agent` | Commands for agents, MCP and HTTP server, project check, `.test` runner, playtest with in-game chat. |
+| `mote-agent` | Commands for agents, MCP and HTTP server, project check, `.test` runner, playtest with in-game chat, editing scenes while they run (`SCENE_EDIT.md`). |
 | `mote-server` | A game without picture, interface and sound: built without the `view` feature of `mote-runtime`. |
 | `mote-player` | Window, gamepads, sound device; and the browser entry point. |
 | `mote-cli` | The `mote` command. |

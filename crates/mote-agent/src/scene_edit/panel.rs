@@ -117,7 +117,7 @@ impl Editor {
                 if !self.find.is_empty() && !t.name.to_lowercase().contains(&self.find) && !t.group.to_lowercase().contains(&self.find) {
                     continue;
                 }
-                let on = self.placing.as_ref().is_some_and(|p| p.thing == *t);
+                let on = self.placing.as_ref().is_some_and(|p| p.thing == *t) || self.town.as_ref().is_some_and(|x| x.file == t.what);
                 let item = json!({"i": i, "name": t.name, "on": on});
                 match groups.iter_mut().find(|g| g.0 == t.group) {
                     Some(g) => g.1.push(item),
@@ -156,6 +156,7 @@ impl Editor {
             "leaves": self.outline.iter().enumerate().map(|(i, l)| json!({"i": i, "name": l.name, "kind": l.kind, "pad": l.depth * 14 + 10, "on": self.picked.as_ref().is_some_and(|p| p.path == l.path)})).collect::<Vec<_>>(),
             "picked": picked, "every": self.every,
             "placing": self.placing.as_ref().map(|p| json!({"name": p.thing.name, "turn": p.turn.round(), "size": (p.size * 100.0).round()})), "strew": self.strew,
+            "town": self.town_page(s),
             "told": self.told, "bad": self.bad,
         })
     }

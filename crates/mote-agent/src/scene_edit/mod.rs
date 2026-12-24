@@ -9,6 +9,7 @@ mod files;
 mod panel;
 mod shelf;
 mod space;
+mod town;
 
 use crate::edit::{as_written, origin};
 use crate::playtest::overlay::{Act, Overlay};
@@ -26,6 +27,7 @@ use panel::Row;
 use serde_json::{json, Value as Json};
 use shelf::{Shelf, Thing};
 use space::Eye;
+use town::Town;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -86,6 +88,8 @@ enum Drag {
     Turn { mouse: f32, turn: f32 },
     /// Strewing things while the button is down.
     Strew { last: Vec3 },
+    /// Drawing an area for tiles; size of a cell.
+    Paint { first: mote_collapse::At, size: Vec3 },
 }
 
 /// A thing on its way from the shelf into the scene.
@@ -112,6 +116,7 @@ pub struct Editor {
     drag: Option<Drag>,
     picked: Option<Picked>,
     placing: Option<Placing>,
+    town: Option<Town>,
     /// Many at once, each turned and sized a little differently.
     strew: bool,
     dice: u64,
@@ -207,6 +212,7 @@ impl Editor {
             drag: None,
             picked: None,
             placing: None,
+            town: None,
             strew: false,
             dice: 1,
             history: History::default(),
@@ -241,6 +247,7 @@ impl Editor {
 
     fn close(&mut self, s: &mut Session) {
         self.leave(s);
+        self.town = None;
         self.commit_typed(s);
         self.open = false;
         self.eye = None;
@@ -295,7 +302,7 @@ impl Editor {
         match self.drag {
             Some(Drag::Look | Drag::Slide) => "grabbing",
             Some(Drag::Move { .. } | Drag::Flat { .. } | Drag::Axis { .. }) => "move",
-            _ if self.placing.is_some() && !self.panel.covers(self.mouse.x, self.mouse.y) => "copy",
+            _ if (self.placing.is_some() || self.town.is_some()) && !self.panel.covers(self.mouse.x, self.mouse.y) => "copy",
             _ => self.panel.cursor(),
         }
     }
@@ -397,6 +404,9 @@ impl Editor {
             }
             return;
         }
+        if self.town_key(s, key) {
+            return;
+        }
         match key {
             "Escape" => {
                 if self.placing.is_some() {
@@ -453,6 +463,7 @@ impl Editor {
                 self.check(r);
                 last.filter(|_| self.strew).map(|last| Drag::Strew { last })
             }
+            _ if self.town.is_some() => self.town_press(s),
             _ => self.handle(s).or_else(|| Some(Drag::Press { at: self.mouse })),
         };
         let middle = s.game.world.screen_size() / 2.0;
@@ -464,6 +475,9 @@ impl Editor {
         let Some(drag) = self.drag.take() else {
             if self.placing.is_some() {
                 self.follow(s);
+            }
+            if self.town.is_some() {
+                self.town_moved(s, None);
             }
             return;
         };
@@ -510,6 +524,7 @@ impl Editor {
                     self.point(s, to);
                 }
             }
+            Drag::Paint { size, .. } => self.town_moved(s, Some(*size)),
             Drag::Strew { last } => {
                 self.follow(s);
                 let gap = self.placing.as_ref().map_or(1.0, |p| self.gap(s, p));
@@ -527,6 +542,7 @@ impl Editor {
     fn release(&mut self, s: &mut Session) {
         match self.drag.take() {
             Some(Drag::Press { at }) => self.pick(s, at),
+            Some(Drag::Paint { first, .. }) => self.town_release(s, first),
             Some(Drag::Move { .. } | Drag::Flat { .. } | Drag::Axis { .. }) => {
                 let r = self.keep(s, "Move", &["position"]);
                 self.check(r);
@@ -1096,8 +1112,13 @@ impl Editor {
     fn choose(&mut self, s: &mut Session, i: usize) {
         self.leave(s);
         self.picked = None;
-        if let Some(t) = self.shelf.things.get(i) {
-            self.placing = Some(Placing { thing: t.clone(), turn: 0.0, size: 1.0, ghost: None, at: None });
+        self.town = None;
+        if let Some(t) = self.shelf.things.get(i).cloned() {
+            if t.what.ends_with(".tiles") {
+                self.fresh();
+                return self.paint_with(s, &t.what, &t.name);
+            }
+            self.placing = Some(Placing { thing: t, turn: 0.0, size: 1.0, ghost: None, at: None });
             self.vary();
         }
         self.fresh();
@@ -1339,10 +1360,13 @@ impl Editor {
                     }
                 }
                 other => {
-                    if let Some(i) = other.strip_prefix("thing-").and_then(|i| i.parse().ok()) {
+                    if self.town_button(s, other) {
+                        self.fresh();
+                    } else if let Some(i) = other.strip_prefix("thing-").and_then(|i| i.parse().ok()) {
                         self.choose(s, i);
                     } else if let Some(path) = other.strip_prefix("leaf-").and_then(|i| i.parse::<usize>().ok()).and_then(|i| self.outline.get(i)).map(|l| l.path.clone()) {
                         self.leave(s);
+                        self.town = None;
                         self.select_path(s, &path);
                     }
                 }
@@ -1432,6 +1456,11 @@ impl Editor {
                 if flat { Some(space::view2(w, NodeId::NONE, self.eye).transform_point2(at.truncate() + Vec2::new(x, y) * 16.0)) } else { r.project(at + Vec3::new(x, 0.0, y) * 0.6) }
             }).collect();
             lines.extend(ring.windows(2).map(|w| line(w[0], w[1], "box")));
+        }
+        for (a, b, kind) in self.town_lines(s) {
+            if let (Some(a), Some(b)) = (r.project(a), r.project(b)) {
+                lines.push(line(a, b, kind));
+            }
         }
         json!({"lines": lines})
     }

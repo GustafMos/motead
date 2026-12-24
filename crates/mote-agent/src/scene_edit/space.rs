@@ -109,7 +109,8 @@ fn hit(s: &mut Session, from: Vec3, along: Vec3, skip: NodeId) -> Option<Vec3> {
     r.as_map()?.get("position").map(Value::as_vec3)
 }
 
-fn height(s: &mut Session, p: Vec3) -> Option<f32> {
+/// Height of the landscape, if the scene has one.
+pub fn height(s: &mut Session, p: Vec3) -> Option<f32> {
     s.game.world.call_global("land.height", &[p.into()]).ok().map(|v| v.as_f32())
 }
 

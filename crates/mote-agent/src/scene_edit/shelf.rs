@@ -24,13 +24,19 @@ const FILE: &str = "shelf.json";
 
 pub fn read(s: &Session, flat: bool) -> Shelf {
     let files = s.game.world.assets.list();
-    match s.game.world.assets.read(FILE) {
+    let mut shelf = match s.game.world.assets.read(FILE) {
         Some(t) => match serde_json::from_slice::<Json>(&t).map_err(|e| e.to_string()).and_then(|j| listed(&j, &files)) {
             Ok(s) => s,
             Err(e) => Shelf { problem: format!("{FILE}: {e}"), ..found(&files, &s.game.world.current_scene, flat) },
         },
         None => found(&files, &s.game.world.current_scene, flat),
+    };
+    // Tile sets are for painting whole areas; they are there without being named.
+    if !flat {
+        let more: Vec<Thing> = files.iter().filter(|f| f.ends_with(".tiles") && !shelf.things.iter().any(|t| t.what == **f)).map(|f| Thing { name: spoken(f), group: "Paint an area".into(), what: f.clone(), props: Map::new() }).collect();
+        shelf.things.splice(0..0, more);
     }
+    shelf
 }
 
 /// `models/old_car.glb` is `old car`.

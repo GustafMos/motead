@@ -13,6 +13,7 @@
 button { background: #ffffff14; border: 1px solid transparent; border-radius: 7px; padding: 4px 10px; font-size: 13px; color: var(--text); white-space: nowrap; }
 button:hover, button:focus { background: #ffffff2b; }
 button:disabled { opacity: 0.35; }
+button.pale { opacity: 0.6; }
 button.plain { background: transparent; color: var(--dim); }
 button.on { background: #ffd27d2e; border-color: var(--accent); }
 input, select { font-size: 13px; }

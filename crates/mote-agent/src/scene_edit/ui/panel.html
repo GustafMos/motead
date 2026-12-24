@@ -24,7 +24,15 @@
   </div>
 </div>
 
-<div class="side right" data-if="picked">
+<div class="side right" data-if="town && town.cell">
+  <div class="name">{{town.cell.name}}</div>
+  <div class="dim small">{{town.cell.fixed ? 'It stays when you draw over it.' : 'Drawing over it may change it.'}} R turns it.</div>
+  <div class="acts"><button id="town-keep" class="{{town.cell.fixed ? 'on' : ''}}">Keep it</button></div>
+  <div class="dim small">What shall stand here? The pale ones change what is around it.</div>
+  <div class="things"><button data-for="t in town.cell.tiles" id="tile-{{t.i}}" class="{{t.on ? 'on' : ''}} {{t.fits ? '' : 'pale'}}">{{t.name}}</button></div>
+</div>
+
+<div class="side right" data-if="picked && !town">
   <div class="name">{{picked.name}}</div>
   <div class="dim small">{{picked.kind}}</div>
   <div class="dim small note">{{picked.note}}</div>
@@ -52,7 +60,14 @@
   <span class="dim">{{placing.turn}}°, {{placing.size}}%</span>
   <button id="strew" class="{{strew ? 'on' : ''}}" title="Hold the button and draw: many, each a little different">Strew</button>
 </div>
-<div class="foot" data-if="!placing">
+<div class="foot" data-if="town">
+  <b>{{town.name}}</b><span class="dim">{{town.erase ? 'Draw over what shall go.' : 'Hold and draw where it shall grow. Click a tile to choose it yourself.'}}</span>
+  <button id="town-less" title="[">Narrower</button><span class="dim">{{town.wide}}</span><button id="town-more" title="]">Wider</button>
+  <button id="town-again" title="R">Another one</button>
+  <button id="town-erase" class="{{town.erase ? 'on' : ''}}" title="X">Erase</button>
+  <button id="town-done" title="Esc">Done</button>
+</div>
+<div class="foot" data-if="!placing && !town">
   <span class="dim">Click to select, drag to move.  W A S D fly, Q E down and up, right button looks around, wheel goes closer.  R turns, Delete removes.  F1 asks Claude.</span>
 </div>
 

@@ -43,6 +43,16 @@ const FILES: &[(&str, &str)] = &[
     ("hut.scene", "[Node3D] Hut\n  [MeshInstance3D] Walls\n    position = [0, 1, 0]\n    size = [3, 2, 3]\n    material = {\"albedo\": \"#d8c8a8\"}\n  [MeshInstance3D] Roof\n    position = [0, 2.5, 0]\n    mesh = \"prism\"\n    size = [3.4, 1, 3.4]\n    material = {\"albedo\": \"#a04a35\"}\n"),
     ("placed.scene", "[Node3D] Placed\n  script = \"Placed\"\n"),
     ("shelf.json", r##"{"into": "Placed", "things": [{"group": "Yard", "name": "barrel", "what": "MeshInstance3D", "props": {"mesh": "cylinder", "size": [0.8, 1.2, 0.8], "position": [0, 0.6, 0], "material": {"albedo": "#3f6f8f"}}}, {"group": "Yard", "files": "hut*.scene"}]}"##),
+    ("village.tiles", r#"{"cell": [3, 3, 3], "border": "grass", "tiles": {
+        "meadow": {"sides": ["grass", "grass", "grass", "grass"], "weight": 1},
+        "street": {"sides": ["road", "grass", "road", "grass"], "scene": "street.scene", "weight": 3},
+        "bend": {"sides": ["road", "road", "grass", "grass"], "scene": "bend.scene", "weight": 1},
+        "crossing": {"sides": ["road", "road", "road", "road"], "scene": "crossing.scene", "weight": 0.3},
+        "house": {"sides": ["road", "grass", "grass", "grass"], "scene": "house.scene", "weight": 2}}}"#),
+    ("street.scene", "[Node3D] Street\n  [MeshInstance3D] Way\n    position = [0, 0.03, 0]\n    size = [1.2, 0.06, 3]\n"),
+    ("bend.scene", "[Node3D] Bend\n  [MeshInstance3D] A\n    position = [0, 0.03, -0.45]\n    size = [1.2, 0.06, 2.1]\n  [MeshInstance3D] B\n    position = [1.05, 0.03, 0]\n    size = [0.9, 0.06, 1.2]\n"),
+    ("crossing.scene", "[Node3D] Crossing\n  [MeshInstance3D] A\n    position = [0, 0.03, 0]\n    size = [1.2, 0.06, 3]\n  [MeshInstance3D] B\n    position = [0, 0.03, 0]\n    size = [3, 0.06, 1.2]\n"),
+    ("house.scene", "[Node3D] House\n  [MeshInstance3D] Way\n    position = [0, 0.03, -1.1]\n    size = [1.2, 0.06, 0.8]\n  [MeshInstance3D] Walls\n    position = [0, 0.8, 0.3]\n    size = [2, 1.6, 2]\n    material = {\"albedo\": \"#d8c8a8\"}\n  [MeshInstance3D] Roof\n    position = [0, 2, 0.3]\n    mesh = \"prism\"\n    size = [2.3, 0.8, 2.3]\n    material = {\"albedo\": \"#a04a35\"}\n"),
     // Makes a row of rocks; one that was taken is left out.
     ("Placed.cs", r#"using Mote;
 using System.Collections.Generic;
@@ -230,7 +240,7 @@ fn things_come_from_the_shelf_and_from_the_game_itself() {
     }
     let mut d = Desk::new("edit-shelf");
     d.key("F6");
-    d.page("thing-0");
+    d.page("thing-1");
     d.to(Vec3::new(-2.0, 0.0, 3.0));
     d.shot("placing");
     d.click(Vec3::new(-2.0, 0.0, 3.0));
@@ -261,5 +271,67 @@ fn things_come_from_the_shelf_and_from_the_game_itself() {
     d.chord("Z");
     assert_eq!(d.read("placed.scene"), before);
     assert_eq!(d.get("Placed/Rocks", "instances").as_list().len(), 3);
+    d.no_errors();
+}
+
+/// The cells of the painted area: tile and turn, or `!` for those that stay.
+fn town(d: &Desk) -> std::collections::BTreeMap<String, String> {
+    let v = d.get("Placed/Village", "meta").to_json();
+    v["cells"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.to_string())).collect()
+}
+
+#[test]
+fn an_area_is_painted_with_tiles_that_fit() {
+    let mut d = Desk::new("edit-town");
+    // Nothing in the way of the brush.
+    let t = d.read("main.scene");
+    std::fs::write(d.dir.join("main.scene"), format!("{}  [placed.scene] Placed\n", &t[..t.find("  [MeshInstance3D] Crate").unwrap()])).unwrap();
+    std::fs::write(d.dir.join("placed.scene"), "[Node3D] Placed\n").unwrap();
+    d.frame();
+    d.p.session.poll_files();
+    d.key("F6");
+    let empty = d.read("placed.scene");
+    d.page("thing-0");
+    d.drag(Vec3::new(-6.0, 0.0, 0.0), Vec3::new(6.0, 0.0, 0.0));
+    let first = town(&d);
+    // The first cell is where the stroke began, so the middle of the yard is 2 0 0.
+    assert_eq!(first.len(), 7 * 3, "{first:?}");
+    let text = d.read("placed.scene");
+    assert!(text.contains("] Village\n") && text.contains("[house.scene] House_"), "{text}");
+    d.shot("town");
+    // More beside it: one step, and what stands further away stays.
+    d.drag(Vec3::new(-6.0, 0.0, 6.0), Vec3::new(6.0, 0.0, 6.0));
+    let more = town(&d);
+    assert!(more.len() >= 7 * 5, "{more:?}");
+    assert!((0..=4).all(|x| more[&format!("{x} 0 -1")] == first[&format!("{x} 0 -1")]));
+    d.shot("town-more");
+    d.key("R");
+    let again = town(&d);
+    assert!(again != more && again.len() == more.len());
+    d.chord("Z");
+    assert_eq!(town(&d), more);
+    // Choose one by hand; it stays when the area is thrown again.
+    d.click(Vec3::ZERO);
+    d.shot("town-choose");
+    d.page("tile-1");
+    let chosen = town(&d);
+    assert_eq!(chosen["2 0 0"], r#"["crossing",0,true]"#);
+    d.key("Escape");
+    d.key("R");
+    d.drag(Vec3::new(-6.0, 0.0, 0.0), Vec3::new(6.0, 0.0, 0.0));
+    assert_eq!(town(&d)["2 0 0"], chosen["2 0 0"]);
+    assert!(d.has("Placed/Village/Crossing_2_0"));
+    // Every node belongs to a cell.
+    let (nodes, cells) = (d.read("placed.scene").matches(".scene] ").count(), town(&d).values().filter(|v| !v.contains("meadow")).count());
+    assert_eq!(nodes, cells);
+    d.shot("town-crossing");
+    d.key("X");
+    d.drag(Vec3::new(-3.0, 0.0, 3.0), Vec3::new(3.0, 0.0, 3.0));
+    assert!(!d.has("Placed/Village/Crossing_2_0") || !town(&d).contains_key("2 0 1"));
+    d.key("Escape");
+    for _ in 0..9 {
+        d.chord("Z");
+    }
+    assert_eq!(d.read("placed.scene"), empty);
     d.no_errors();
 }
