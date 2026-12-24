@@ -468,28 +468,26 @@ impl Land {
         s
     }
 
-    /// Metres from the middle of one road (see `Surface::road_of`), with a sign for its sides, and half its width.
-    /// Nothing beyond its ends.
-    pub fn off_road(&self, of: u32, p: DVec2) -> Option<(f32, f32)> {
-        let (kind, k) = (of % 3, (of & !BEYOND) / 3);
-        let near = |lines: &mut dyn Iterator<Item = (DVec2, DVec2, bool, bool, f32)>| {
-            lines.map(|(a, b, first, last, half)| (to_line(p, a, b), a, b, first, last, half)).min_by(|x, y| x.0.0.total_cmp(&y.0.0))
-                .filter(|((_, t), _, _, first, last, _)| !(*first && *t <= 0.0 || *last && *t >= 1.0))
-                .map(|((d, _), a, b, _, _, half)| (d.copysign(side(p, a, b)), half))
+    /// Metres from the edge of one road (see `Surface::road_of`), below 0 on it, with its ends round as `Surface::road`
+    /// has them.
+    pub fn to_edge(&self, of: u32, p: DVec2) -> Option<f32> {
+        let (kind, k) = ((of & !BEYOND) % 3, (of & !BEYOND) / 3);
+        let near = |lines: &mut dyn Iterator<Item = (DVec2, DVec2, f32)>| {
+            lines.map(|(a, b, half)| to_line(p, a, b).0 - half).min_by(f32::total_cmp)
         };
         let built = self.built();
-        match if of & BEYOND != 0 { (of & !BEYOND) % 3 } else { kind } {
+        match kind {
             0 => near(&mut self.near_roads.at(p).iter().filter_map(|i| {
                 let (w, j) = self.road_pieces[*i as usize];
                 let (q, j) = (&self.network.roads[w as usize], j as usize);
-                (w == k).then(|| (q.points[j].at, q.points[j + 1].at, j == 0, j + 2 == q.points.len(), q.kind.half()))
+                (w == k).then(|| (q.points[j].at, q.points[j + 1].at, q.kind.half()))
             })),
             // Rails are 0 there, and what was built comes after them.
             1 if k > 0 => near(&mut built.near.at(p).iter().filter_map(|i| {
-                let (Built::Way { a, b, half, .. }, tips) = (built.all[*i as usize], built.tips[*i as usize]) else { return None };
-                (built.line[*i as usize] == k - 1).then_some((a, b, tips.0, tips.1, half))
+                let Built::Way { a, b, half, .. } = built.all[*i as usize] else { return None };
+                (built.line[*i as usize] == k - 1).then_some((a, b, half))
             })),
-            2 => self.streets.get(k as usize).and_then(|t| near(&mut std::iter::once((t.a, t.b, true, true, t.half)))),
+            2 => self.streets.get(k as usize).and_then(|t| near(&mut std::iter::once((t.a, t.b, t.half)))),
             _ => None,
         }
     }

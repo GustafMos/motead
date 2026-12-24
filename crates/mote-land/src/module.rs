@@ -43,7 +43,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.places", sig: "(kind: Str = \"\") -> List", doc: "Towns, villages and farms as maps: name, kind, position, radius, people. `kind` is a name of the recipe's `places`." },
     GlobalDef { name: "land.houses", sig: "(point: Vec3, radius: Float) -> List", doc: "Houses as maps: id, kind, style (kind of the recipe, which can be a variety of another), position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls." },
     GlobalDef { name: "land.show_house", sig: "(id: Int, visible: Bool = true)", doc: "Leave a house out of the picture near the camera, because the game shows its rooms or a model instead." },
-    GlobalDef { name: "land.mow", sig: "(point: Vec3, radius: Float)", doc: "No grass, flowers or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again." },
+    GlobalDef { name: "land.mow", sig: "(point: Vec3, radius: Float)", doc: "No grass, flowers or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point." },
     GlobalDef { name: "land.build", sig: "(works: List)", doc: "What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with `kind`: \"road\" or \"track\" with `from`, `to` and `width`; \"floor\" with `position`, `size` and `turn` in degrees, level ground for a house at the height of the position; \"clear\" with the same, where no trees, boulders and crops are; \"paved\" too, set with stones as in a town. Part of saves." },
     GlobalDef { name: "land.trees", sig: "(point: Vec3, radius: Float) -> List", doc: "Trees as maps: id, kind, position, size. Felled ones are left out." },
     GlobalDef { name: "land.remove", sig: "(id: Int)", doc: "Fell a tree for good." },
@@ -184,8 +184,8 @@ impl Lands {
                 if let Some(changed) = self.changes.remove(at) {
                     crowd.grid.restore(*at, changed);
                 }
-                // What was changed may come from another season.
-                crowd.grid.swap(*at, g, &[WATER, ICE]);
+                // What was changed may come from another season. Games also block dry ground with water; that stays.
+                crowd.grid.swap(*at, g, |now, new| now == ICE || now == WATER && new == ICE);
             } else {
                 crowd.grid.give(*at, g.clone());
             }
@@ -319,8 +319,9 @@ impl Lands {
                 let edge = land.edge(p);
                 let forest = if land.forest(p) > 0.5 { land.network.forests.iter().min_by(|a, b| a.at.distance(p).total_cmp(&b.at.distance(p))).map_or("", |f| f.name.as_str()) } else { "" };
                 let water = if edge == "river" { "rapids" } else if s0.river[0] < 0.0 { "river" } else if s0.height[0] < 0.0 { "sea" } else { "" };
+                let crop = if s0.hedge[0] > 0.0 { ["", "wheat", "ploughed", "beet", "stubble", "green", "fallow"][(s0.crop[0] * 6.0 + 0.5) as usize % 7] } else { "" };
                 let s = land.network.sites.iter().find(|s| s.at.distance(p) < s.radius as f64 * 1.1);
-                return Ok(map([("country", land.band(p).into()), ("place", s.map_or("", |s| s.name.as_str()).into()), ("loaded", self.loaded.contains(&chunk_of(p)).into()), ("edge", edge.into()), ("forest", forest.into()), ("woods", s0.woods[0].into()), ("water", water.into())]));
+                return Ok(map([("country", land.band(p).into()), ("place", s.map_or("", |s| s.name.as_str()).into()), ("loaded", self.loaded.contains(&chunk_of(p)).into()), ("edge", edge.into()), ("forest", forest.into()), ("woods", s0.woods[0].into()), ("water", water.into()), ("crop", crop.into())]));
             }
             "land.set_ice" => {
                 let on = a[0].as_bool();
@@ -535,7 +536,7 @@ impl Module for Lands {
     fn placed(&self, w: &World, node: NodeId, _alpha: f32, out: &mut Vec<Placed>) {
         let n = w.node(node);
         let (Some(land), true) = (&self.land, n.is(CrowdInstance3D::ID)) else { return };
-        let bits = n.i64(CrowdInstance3D::look);
+        let (bits, mask) = (n.i64(CrowdInstance3D::look), n.i64(CrowdInstance3D::look_mask));
         let mut heights = self.heights.borrow_mut();
         if heights.len() > 60_000 {
             heights.clear();
@@ -543,7 +544,7 @@ impl Module for Lands {
         self.folk.far(SEEN, |p, at, yaw, speed, walked| {
             let k = &self.folk.kinds[self.folk.kind[p as usize] as usize];
             let look = self.folk.look(p);
-            if look.bits & bits == 0 {
+            if !mote_core::draw::shares_look(look.bits, bits, mask) {
                 return;
             }
             let y = *heights.entry(((at.x / 2.0).floor() as i32, (at.y / 2.0).floor() as i32)).or_insert_with(|| land.height(at));

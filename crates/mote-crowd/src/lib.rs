@@ -19,7 +19,7 @@ mod grid;
 pub use agents::{state, Agent, Agents, Goal, Id};
 pub use grid::{Cell, Given, Grid, Kind, HEIGHTS, SOLID, STEP, TILE, WATER};
 
-use mote_core::draw::Placed;
+use mote_core::draw::{shares_look, Placed};
 use mote_core::glam::Vec3;
 use mote_core::nodes::CrowdInstance3D;
 use mote_core::world::{Args, CallResult, GlobalDef, Phase};
@@ -58,12 +58,12 @@ impl Module for Crowd {
         if !n.is(CrowdInstance3D::ID) {
             return;
         }
-        let look = n.i64(CrowdInstance3D::look);
+        let (look, mask) = (n.i64(CrowdInstance3D::look), n.i64(CrowdInstance3D::look_mask));
         // While the game is paused, units stay at the last tick.
         let alpha = if w.paused { 1.0 } else { alpha };
         let dt = 1.0 / w.settings.tick_rate as f32;
         let now = self.agents.tick;
-        out.extend(self.agents.iter().filter(|a| a.look & look != 0).map(|a| {
+        out.extend(self.agents.iter().filter(|a| shares_look(a.look, look, mask)).map(|a| {
             // A longer step than any walk is a teleport.
             let from = if a.before.distance_squared(a.at) < 1.0 { a.before } else { a.at };
             let p = from.lerp(a.at, alpha as f64);

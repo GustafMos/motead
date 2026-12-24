@@ -199,7 +199,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
         let (sin, cos) = libm::sincosf(crop as f32 * 1.7 + 0.4);
         let (across, along) = (DVec2::new(cos as f64, sin as f64), DVec2::new(-sin as f64, cos as f64));
         let sunny = crop == 5 && warm.1;
-        let (gap, long) = match crop { 1 | 5 if !sunny => (0.95, 2.7), 5 => (1.35, 1.7), 3 => (1.0, 1.1), 4 => (1.25, 2.9), _ => (2.3, 2.3) };
+        let (gap, long) = match crop { 1 => (0.78, 2.7), 5 if !sunny => (0.95, 2.7), 5 => (1.35, 1.7), 3 => (1.0, 1.1), 4 => (1.25, 2.9), _ => (2.3, 2.3) };
         let middle = corner + size / 2.0;
         let (row, step) = (middle.dot(across) / gap, middle.dot(along) / long);
         let (rows, steps) = ((size * 0.71 / gap) as i64 + 1, (size * 0.71 / long) as i64 + 1);
@@ -208,22 +208,22 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
                 let (i, j) = (row.floor() as i64 + i, step.floor() as i64 + j);
                 let at = across * i as f64 * gap + along * (j as f64 + (i & 1) as f64 * 0.5) * long;
                 let q = at - corner;
-                if q.min_element() < 0.0 || q.max_element() >= size || s.other_crop(at, crop) || s.value(&s.hedge, at) < 0.35 {
+                if q.min_element() < 0.0 || q.max_element() >= size || s.other_crop(at, crop) || s.value(&s.hedge, at) < 0.35 || built(at) {
                     continue;
                 }
                 let mut rng = Rng::new(seed ^ 330 ^ crop as u64, i, j);
                 // Trampled and thin places.
-                if rng.f() < 0.04 + smoothstep(0.45, 0.8, noise(seed ^ 331, at.x / 19.0, at.y / 19.0)) * 0.7 {
+                if rng.f() < 0.04 + smoothstep(0.45, 0.8, noise(seed ^ 331, at.x / 19.0, at.y / 19.0)) * if crop == 1 { 0.45 } else { 0.7 } {
                     continue;
                 }
                 let own = rng.next() as u32;
                 // Nobody sows with a ruler: anywhere along the row, a little beside it, and weeds stand where they like.
-                let (aside, ahead) = match crop { 1 => (0.1, 1.2), 5 if sunny => (0.2, 0.6), 5 => (0.08, 1.2), 4 => (0.16, 1.4), 3 => (0.14, 0.55), _ => (1.1, 1.1) };
+                let (aside, ahead) = match crop { 1 => (0.26, 1.2), 5 if sunny => (0.2, 0.6), 5 => (0.08, 1.2), 4 => (0.16, 1.4), 3 => (0.14, 0.55), _ => (1.1, 1.1) };
                 let at = at + across * rng.range(-aside, aside) as f64 + along * rng.range(-ahead, ahead) as f64;
-                let turn = libm::atan2f(along.y as f32, along.x as f32) + rng.range(-0.08, 0.08);
+                let turn = libm::atan2f(along.y as f32, along.x as f32) + if crop == 1 { rng.range(-0.3, 0.3) } else { rng.range(-0.08, 0.08) };
                 let tone = rng.range(0.86, 1.14);
                 match crop {
-                    1 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.85, 1.05), rng.range(0.12, 0.3), ink("#c4a766", tone, sort::GRAIN), own),
+                    1 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.82, 1.08), rng.range(0.28, 0.5), ink("#c4a766", tone, sort::GRAIN), own),
                     5 if sunny => f.pair(at, turn, long as f32, rng.range(1.2, 1.6), rng.range(0.35, 0.6), ink("#f2bd22", tone, sort::SUNFLOWER), own),
                     5 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.6, 0.8), rng.range(0.2, 0.4), ink("#8a9550", tone, sort::GRAIN), own),
                     4 => f.pair(at, turn, long as f32 * rng.range(0.45, 1.05), rng.range(0.14, 0.27), 0.4, ink("#b89f68", tone, sort::GRAIN), own),
@@ -446,9 +446,14 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
         out.push((format!("rock{i}"), b));
     }
     let mut out: Vec<_> = out.into_iter().map(|(n, b)| (n, mote_model::Mesh::new(b.v, b.idx))).collect();
+    use crate::draw::Dress;
     for t in &recipe.trees {
-        out.push((t.name.clone(), crate::draw::tree(t, 3, true)));
-        out.push((format!("{}_far", t.name), crate::draw::tree(t, 3, false)));
+        out.push((t.name.clone(), crate::draw::tree(t, 3, true, Dress::Whole)));
+        if !t.evergreen {
+            out.push((format!("{}_crown", t.name), crate::draw::tree(t, 3, true, Dress::Leafy)));
+            out.push((format!("{}_branches", t.name), crate::draw::tree(t, 3, true, Dress::Branches)));
+        }
+        out.push((format!("{}_far", t.name), crate::draw::tree(t, 3, false, Dress::Whole)));
     }
     out
 }

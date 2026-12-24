@@ -334,6 +334,9 @@ pub struct Tree {
     /// Pointed at the top, as a spruce is.
     #[serde(default)]
     pub pointed: bool,
+    /// Keeps its leaves in winter, so its branches are never seen and not made.
+    #[serde(default)]
+    pub evergreen: bool,
     /// Only beside rivers, as a willow.
     #[serde(default)]
     pub wet: bool,

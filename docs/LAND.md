@@ -140,7 +140,8 @@ In a browser there are no threads and the picture makes them itself. `detail` se
 | ground with more than 4 m between points | share of road; minus the share of water | the same | |
 | water | depth; metres from the bank | | metres between points |
 | houses | metres along the wall from its middle, metres above the floor | color; kind: 0 wall, 0.2 wall with the door, 0.4 roof, 0.6 flat, 0.8 stone, 1 metal and wood | |
-| trees | across and along a bunch of leaves | color; kind: 0 stem, 0.1 branches inside the leaves, 0.25 needles, 0.35 twigs (a card along its branch, for trees without leaves: leave it out while there are any), 0.5 leaves, far away 0.75 pointed, 1 round | |
+| trees | across and along a bunch of leaves | color; kind: 0 stem, 0.25 needles, 0.5 leaves, far away 0.75 pointed, 1 round; bushes also have 0.35 as below | |
+| branches | across and along the piece of wood | color; kind: 0.1 branches, 0.35 twigs (a card along its branch, whose shader draws the shoots) | |
 
 Where the middle of a road runs through a square of ground, `uv.x` is metres from that middle plus a hundred
 for each tenth of a metre of half its width: `to_road` in `ground.wgsl` reads both. Otherwise narrow tracks zigzag.
@@ -150,6 +151,11 @@ front along -z and the middle of the floor at the origin. A `LandMesh3D` with th
 the one with `houses`, draws them within 130 m times `detail`, colored through the instance; farther away stands
 the simple shape. `"hip": 3.5` gives that one a roof with four slopes, 3.5 m high,
 and `"towers": [{"at": [x, z], "width": 5, "height": 25, "cap": 9, "color": "#..."}]` towers with a round roof (`"pointed": true` for a spire).
+
+The part `branches` is what trees carry under their leaves. It is twice as many triangles as the leaves, so give it a
+`LandMesh3D` of its own with the material of `trees`, and set `visible` only from the first bare tree to the last. When the
+last leaf has fallen, `bare_trees` in place of both draws no leaves at all, only evergreens keep theirs. Kinds
+with `"evergreen": true` in the recipe have none.
 
 `Land.Sketch(corner, metres, cells)` gives rows of letters for a map: roads, water, woods, fields, paving.
 

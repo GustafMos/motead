@@ -1105,33 +1105,35 @@ public partial class CrowdInstance3D : MeshInstance3D
     internal override ushort TypeId => 40;
     /// <summary>Set of 64 bits; units whose <c>look</c> shares one are drawn. In C# write <c>1L &lt;&lt; n</c>. Default 1.</summary>
     public long Look { get => Prop.Long(this, 23); set => Prop.Set(this, 23, value); }
+    /// <summary>Bits of <c>look</c> that are read as a number, for more kinds of bodies than there are bits: when set, only units are drawn whose <c>look</c> is the same as this node's within these bits. Default 0.</summary>
+    public long LookMask { get => Prop.Long(this, 24); set => Prop.Set(this, 24, value); }
     /// <summary>Rigged model to draw instead of the mesh. File: glb, gltf. Default "".</summary>
-    public string Model { get => Prop.Str(this, 24); set => Prop.Set(this, 24, value); }
+    public string Model { get => Prop.Str(this, 25); set => Prop.Set(this, 25, value); }
     /// <summary>A simpler version of <c>model</c> with the same bones, drawn for units that are small in the picture. File: glb, gltf. Default "".</summary>
-    public string FarModel { get => Prop.Str(this, 25); set => Prop.Set(this, 25, value); }
+    public string FarModel { get => Prop.Str(this, 26); set => Prop.Set(this, 26, value); }
     /// <summary>Height in pixels under which a unit is drawn with <c>far_model</c>. Range 0..4096. Default 90.</summary>
-    public float FarPixels { get => Prop.Float(this, 26); set => Prop.Set(this, 26, value); }
+    public float FarPixels { get => Prop.Float(this, 27); set => Prop.Set(this, 27, value); }
     /// <summary>Moves of the model by pose: <c>{"0": {"stand": "Idle", "walk": "Walk", "run": "Run"}, "1": "Aim"}</c>. A list of moves is spread over the units. A move can also be <c>{"move": "Walk", "speed": 1.3, "rate": 1, "loop": true}</c>; <c>speed</c> is what fits the feet, in metres per second, and is found out for people. Without pose 0 the usual names are looked for. Reading gives a copy; assign it again to change it. Default {}.</summary>
-    public Dictionary<string, Variant> Moves { get => Prop.Variant(this, 27).AsDictionary(); set => Prop.Set(this, 27, value); }
+    public Dictionary<string, Variant> Moves { get => Prop.Variant(this, 28).AsDictionary(); set => Prop.Set(this, 28, value); }
     /// <summary>Seconds of cross-fade between moves. Range 0..2. Default 0.2.</summary>
-    public double BlendTime { get => Prop.Double(this, 28); set => Prop.Set(this, 28, value); }
+    public double BlendTime { get => Prop.Double(this, 29); set => Prop.Set(this, 29, value); }
     /// <summary>Names of the materials of the model that take the color of the unit, separated by commas; empty for all. Default "".</summary>
-    public string Tint { get => Prop.Str(this, 29); set => Prop.Set(this, 29, value); }
+    public string Tint { get => Prop.Str(this, 30); set => Prop.Set(this, 30, value); }
     /// <summary>Degrees to turn the model by. People turn the right way by themselves, other models should look along +z. Default 0.</summary>
-    public float ModelTurn { get => Prop.Float(this, 30); set => Prop.Set(this, 30, value); }
+    public float ModelTurn { get => Prop.Float(this, 31); set => Prop.Set(this, 31, value); }
     /// <summary>Factor for the size of the model. Range 0.0001..10000. Default 1.</summary>
-    public float ModelScale { get => Prop.Float(this, 31); set => Prop.Set(this, 31, value); }
+    public float ModelScale { get => Prop.Float(this, 32); set => Prop.Set(this, 32, value); }
 }
 
 /// <summary>Draws one part of the landscape that <c>land.open</c> made, out to the horizon: fine near the camera, coarser far away. Its shader gets measures of the place instead of colors, see LAND.md.</summary>
 public partial class LandMesh3D : GeometryInstance3D
 {
     internal override ushort TypeId => 41;
-    /// <summary><c>ground</c>, <c>water</c>, <c>houses</c> (with bridges and rails), <c>near_houses</c> (the recipe's own meshes for those close by), <c>trees</c> (with bushes), <c>plants</c> (grass, flowers, crops) or <c>rocks</c>. Default "ground".</summary>
+    /// <summary><c>ground</c>, <c>water</c>, <c>houses</c> (with bridges and rails), <c>near_houses</c> (the recipe's own meshes for those close by), <c>trees</c> (with bushes), <c>branches</c> (what is under the leaves of those that shed them: show it only while they are bare), <c>bare_trees</c> (instead of <c>trees</c> when all leaves have fallen), <c>plants</c> (grass, flowers, crops) or <c>rocks</c>. Default "ground".</summary>
     public PartEnum Part { get => (PartEnum)Prop.Enum(this, 17, __Part); set => Prop.Set(this, 17, __Part[(int)value]); }
     /// <summary>Values of <see cref="Part"/>.</summary>
-    public enum PartEnum { Ground, Water, Houses, NearHouses, Trees, Plants, Rocks }
-    static readonly string[] __Part = { "ground", "water", "houses", "near_houses", "trees", "plants", "rocks" };
+    public enum PartEnum { Ground, Water, Houses, NearHouses, Trees, Branches, BareTrees, Plants, Rocks }
+    static readonly string[] __Part = { "ground", "water", "houses", "near_houses", "trees", "branches", "bare_trees", "plants", "rocks" };
     /// <summary>How fine things are far away; 2 looks twice as far with the same detail. Range 0.2..8. Default 1.</summary>
     public float Detail { get => Prop.Float(this, 18); set => Prop.Set(this, 18, value); }
 }
