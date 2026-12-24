@@ -1103,8 +1103,8 @@ public partial class MultiMeshInstance3D : MeshInstance3D
 public partial class CrowdInstance3D : MeshInstance3D
 {
     internal override ushort TypeId => 40;
-    /// <summary>Set of bits; units whose <c>look</c> shares one are drawn. Default 1.</summary>
-    public int Look { get => Prop.Int(this, 23); set => Prop.Set(this, 23, value); }
+    /// <summary>Set of 64 bits; units whose <c>look</c> shares one are drawn. In C# write <c>1L &lt;&lt; n</c>. Default 1.</summary>
+    public long Look { get => Prop.Long(this, 23); set => Prop.Set(this, 23, value); }
     /// <summary>Rigged model to draw instead of the mesh. File: glb, gltf. Default "".</summary>
     public string Model { get => Prop.Str(this, 24); set => Prop.Set(this, 24, value); }
     /// <summary>A simpler version of <c>model</c> with the same bones, drawn for units that are small in the picture. File: glb, gltf. Default "".</summary>

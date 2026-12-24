@@ -134,6 +134,7 @@ public static class Gen
         foreach (var (k, x) in v.To<Dictionary<string, Variant>>()) r[k] = to(x);
         return r;
     }
+    public static Variant FromNullable<T>(T? v, Func<T, Variant> from) where T : struct => v is { } x ? from(x) : default;
     public static Variant FromItems<T>(IEnumerable<T>? items, Func<T, Variant> from)
     {
         if (items == null) return default;

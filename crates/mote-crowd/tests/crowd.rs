@@ -306,3 +306,28 @@ fn a_blast_throws_units_and_walls_stop_them() {
     assert_eq!(state(&mut w, &free) & 16, 0);
     assert!(at(&mut w, &free).x < 2.0);
 }
+
+fn looks_have_64_bits_and_sizes_can_change() {
+    let main = "[Node3D] Root\n  [CrowdInstance3D] Low\n    look = 256\n  [CrowdInstance3D] High\n    look = 1099511627776\n  [CrowdInstance3D] Last\n    look = -9223372036854775808\n";
+    let mut w = World::new(Settings::default(), Rc::new(MemoryAssets::new(&[("main.scene", main)])));
+    w.add_module(Box::new(Crowd::new()));
+    w.start().unwrap();
+    let id = call(&mut w, "add", &[v(0.0, 0.0)]);
+    let nodes = ["Low", "High", "Last"].map(|n| w.find(w.scene_root(), n).unwrap());
+    let scales = |w: &World| nodes.map(|n| w.placed(n, 1.0).iter().map(|p| p.scale).collect::<Vec<_>>());
+    // Bit 40 is not mistaken for bit 8.
+    for (bit, seen) in [(8, 0), (40, 1), (63, 2)] {
+        call(&mut w, "set_look", &[id.clone(), Value::Int(1 << bit), "#ffffff".into()]);
+        let all = scales(&w);
+        assert!((0..3).all(|i| all[i].len() == usize::from(i == seen)), "bit {bit}: {all:?}");
+    }
+    call(&mut w, "set_scale", &[id.clone(), 1.25.into()]);
+    let saved = w.save_snapshot();
+    call(&mut w, "set_scale", &[id.clone(), 0.5.into()]);
+    assert_eq!(scales(&w)[2], [0.5]);
+    w.load_snapshot(&saved).unwrap();
+    assert_eq!(scales(&w)[2], [1.25]);
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(w.call_global("crowd.set_scale", &[id.clone(), bad.into()]).is_err(), "{bad}");
+    }
+}

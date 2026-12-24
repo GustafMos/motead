@@ -1,5 +1,5 @@
 //! Play a project without a window, from a list of commands:
-//! `cargo run --release -p mote-runtime --example drive -- <project> [scene=x.scene] [size=1600x900] < commands`
+//! `cargo run --release -p mote-runtime --example drive -- <project> [scene=x.scene] [size=1600x900] [saves=<folder>] < commands`
 //!
 //! One command per line; `#` starts a comment.
 //!   step 60                      ticks
@@ -23,7 +23,11 @@ fn main() -> Result<(), String> {
     let get = |k: &str| args.iter().find_map(|a| a.split_once('=').filter(|(n, _)| *n == k).map(|(_, v)| v.to_string()));
     let size = get("size").and_then(|s| s.split_once('x').map(|(w, h)| (w.parse::<u32>().unwrap(), h.parse::<u32>().unwrap()))).unwrap_or((1600, 900));
     let t = Instant::now();
-    let mut g = Game::open(args.first().ok_or("usage: drive <project>")?, Options { scene: get("scene"), ..Options::default() })?;
+    let mut options = Options { scene: get("scene"), ..Options::default() };
+    if let Some(dir) = get("saves") {
+        options.store = mote_runtime::Storage(std::rc::Rc::new(mote_runtime::FileStore::new(std::path::PathBuf::from(dir))));
+    }
+    let mut g = Game::open(args.first().ok_or("usage: drive <project>")?, options)?;
     println!("opened in {:.1} s", t.elapsed().as_secs_f32());
     let mut seen = 0;
     let mut logs = |g: &Game| {

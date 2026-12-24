@@ -60,7 +60,8 @@ pub fn list(packs: &[Pack], filter: &str) -> String {
 }
 
 fn packs(s: &mut Session, a: &Args) -> Result<Reply, String> {
-    let root = s.game.root().ok_or("a packed game keeps the packs it was made with")?;
+    let delivered = mote_script::project::Delivered::here().is_some();
+    let root = s.game.root().filter(|_| !delivered).ok_or("a released game keeps the packs it was made with")?;
     let found = sync(&root);
     // The game sees new files with its next look at the folder; its models are read again then.
     s.poll_files();

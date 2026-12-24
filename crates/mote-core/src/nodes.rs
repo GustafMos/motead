@@ -657,7 +657,7 @@ MultiMeshInstance3D: MeshInstance3D {
 "Draws units of the crowd, see `crowd.add`: with a rigged `model` that walks, or with the mesh, which stands on y = 0 and looks along -z. The material's shader gets `custom`: metres walked, speed, pose and seed of the unit. In a BoneAttachment3D under another one it is held by the units of that one."
 CrowdInstance3D: MeshInstance3D {
     props {
-        "Set of bits; units whose `look` shares one are drawn." look: Int = 1;
+        "Set of 64 bits; units whose `look` shares one are drawn. In C# write `1L << n`." look: Int = 1;
         "Rigged model to draw instead of the mesh." model: Asset = "", File(MODEL);
         "A simpler version of `model` with the same bones, drawn for units that are small in the picture." far_model: Asset = "", File(MODEL);
         "Height in pixels under which a unit is drawn with `far_model`." far_pixels: Float = 90.0, Range(0.0, 4096.0);
