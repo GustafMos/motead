@@ -217,6 +217,7 @@ pub static RESOURCES: &[ResourceDef] = &[
             "[[u, v], ...]" uvs: List = "[]";
             "One color per vertex." colors: List = "[]";
             "Three per triangle, counter-clockwise from the front; empty uses the positions in order." indices: List = "[]";
+            "[{\"count\", \"off\"}, ...], from fine to coarse: only the first `count` indices are drawn where `off` metres are too small to see, such as a roof without its single tiles." far: List = "[]";
         },
         items: None,
         example: r#"{"positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0]]}"#,
