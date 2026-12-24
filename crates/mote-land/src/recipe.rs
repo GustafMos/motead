@@ -43,6 +43,24 @@ pub struct Recipe {
     /// Kinds of trees; bands pick from them by name.
     #[serde(default)]
     pub trees: Vec<Tree>,
+    /// Flat ground out of everybody's way, for cellars and tunnels that a script opens.
+    #[serde(default)]
+    pub floors: Vec<Floor>,
+}
+
+/// A level rectangle, best far out in the sea. Nobody can walk there until a script writes cells into the crowd's ground.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Floor {
+    /// Its middle, and metres from side to side, along x and z.
+    pub at: (f64, f64),
+    pub size: (f64, f64),
+    pub height: f32,
+}
+impl Floor {
+    pub fn has(&self, p: mote_core::glam::DVec2) -> bool {
+        (p.x - self.at.0).abs() <= self.size.0 / 2.0 && (p.y - self.at.1).abs() <= self.size.1 / 2.0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -159,6 +177,8 @@ pub struct Band {
 pub enum Layout {
     /// Blocks with houses along every street, and a square.
     Streets,
+    /// An old centre of closed blocks around a market square, and streets around it. See `old_town.rs`.
+    OldTown,
     /// Houses along the roads that come through.
     Along,
     /// One yard with houses around it.
@@ -198,6 +218,30 @@ pub struct Place {
     /// Grass and trees behind the houses instead of paving or crops up to the walls.
     #[serde(default)]
     pub yards: bool,
+    /// For `old_town`: share of the radius that is the old centre.
+    #[serde(default = "Place::core")]
+    pub core: f32,
+    /// Two boulevards that cross, and a wide ring road around the centre. Without it all streets are narrow.
+    #[serde(default)]
+    pub ring: bool,
+    /// Tram lines along the boulevard from north to south and around the ring.
+    #[serde(default)]
+    pub tram: bool,
+    /// An underground line below the boulevard from west to east.
+    #[serde(default)]
+    pub metro: bool,
+    /// Smallest and largest side of the market square, between the middles of its streets.
+    #[serde(default = "Place::market")]
+    pub market: (f32, f32),
+    /// Houses with weights that stand wall to wall around the blocks, those at the corners (as deep as wide; their
+    /// second front is on the left of the first), and those around the square. All need `row`.
+    /// The first of `once` is the church in the square, the second the town hall that looks at it.
+    #[serde(default)]
+    pub rows: Vec<(String, f32)>,
+    #[serde(default)]
+    pub corners: Vec<(String, f32)>,
+    #[serde(default)]
+    pub around_market: Vec<(String, f32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default, Deserialize)]
@@ -255,10 +299,30 @@ pub struct House {
     /// Flat for ruins and factories.
     #[serde(default)]
     pub flat: bool,
+    /// Towers of the simple shape, so that a town keeps its outline from far away.
+    #[serde(default)]
+    pub towers: Vec<Tower>,
+    /// Stands wall to wall with its neighbours: no windows at its sides, and the ridge runs along the street.
+    #[serde(default)]
+    pub row: bool,
     #[serde(default = "white")]
     pub walls: Vec<String>,
     #[serde(default = "tiles")]
     pub roof: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tower {
+    /// From the middle of the house whose front looks along -z.
+    pub at: (f32, f32),
+    pub width: f32,
+    pub height: f32,
+    /// The roof over it, round as an onion or pointed.
+    pub cap: f32,
+    #[serde(default)]
+    pub pointed: bool,
+    pub color: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -334,8 +398,23 @@ impl Recipe {
             for b in &p.bands {
                 known("band", b, self.bands.iter().map(|b| &*b.name).collect())?;
             }
-            for h in p.houses.iter().map(|h| &h.0).chain(&p.once) {
+            for h in p.houses.iter().chain(&p.rows).chain(&p.corners).chain(&p.around_market).map(|h| &h.0).chain(&p.once) {
                 known("house", h, self.houses.iter().map(|h| &*h.name).collect())?;
+            }
+            for h in p.rows.iter().chain(&p.corners).chain(&p.around_market) {
+                // What stands there by the custom of a band has to fit as well.
+                for h in std::iter::once(&h.0).chain(self.bands.iter().filter_map(|b| b.houses.get(&h.0))) {
+                    let h = &self.houses[self.houses.iter().position(|o| o.name == *h).ok_or_else(|| format!("house `{h}` is not declared"))?];
+                    if !h.row || h.width % 2.0 != 0.0 || h.depth % 2.0 != 0.0 {
+                        return Err(format!("house `{}` stands in a row: it needs `row`, and an even width and depth", h.name));
+                    }
+                }
+            }
+            for h in p.corners.iter().map(|h| &self.houses[self.house(&h.0)]).filter(|h| h.width != h.depth) {
+                return Err(format!("house `{}` stands at corners: it must be as deep as it is wide", h.name));
+            }
+            if p.layout == Layout::OldTown && (p.rows.is_empty() || p.houses.is_empty()) {
+                return Err(format!("place `{}`: an old town needs `rows` and `houses`", p.kind));
             }
         }
         for h in self.bands.iter().flat_map(|b| b.houses.iter().flat_map(|(a, b)| [a, b])).chain(self.houses.iter().filter_map(|h| h.like.as_ref())) {
@@ -412,6 +491,12 @@ impl Band {
 impl Place {
     fn dense() -> f32 {
         0.85
+    }
+    fn core() -> f32 {
+        0.6
+    }
+    fn market() -> (f32, f32) {
+        (56.0, 70.0)
     }
 }
 impl Railway {

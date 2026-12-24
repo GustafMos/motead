@@ -14,6 +14,7 @@
 
 use crate::ground::{For, Land, Surface, TreeAt, CHUNK};
 use crate::noise::{lerp, Rng};
+use crate::old_town::{LineKind, TRACKS};
 use crate::plants::{bushes, plants, stones};
 use mote_core::draw::{Made, Placed};
 use mote_core::glam::{DVec2, Vec2, Vec3, Vec4};
@@ -926,6 +927,124 @@ pub(crate) fn paint(color: &str, tone: f32, kind: f32) -> [u8; 4] {
 }
 
 /// Houses, bridges and rails of a tile. With `models`, of a house that has meshes of its own only what reaches into the ground.
+/// Rails in the paving, and the wires above them with their poles. `near`: also what is only seen close by.
+fn tramways(land: &Land, b: &mut Build, corner: DVec2, size: f64, near: bool) {
+    let inside = |p: DVec2| p.cmpge(corner).all() && p.cmplt(corner + size).all();
+    let local = |p: DVec2, y: f32| Vec3::new((p.x - corner.x) as f32, y, (p.y - corner.y) as f32);
+    let ground = |p: DVec2| land.height(p);
+    let (steel, groove, bed) = (paint("#77675a", 1.0, kind::METAL), paint("#17120e", 1.0, kind::METAL), paint("#5a554d", 0.75, kind::STONE));
+    let wire = paint("#1d1c1b", 1.0, kind::METAL);
+    let iron = paint("#2f3a33", 1.0, kind::METAL);
+    for (number, l) in land.lines.iter().enumerate().filter(|l| l.1.kind == LineKind::Tram) {
+        let (lo, hi) = l.points.iter().fold((DVec2::MAX, DVec2::MIN), |(a, b), p| (a.min(*p), b.max(*p)));
+        if (hi + 30.0).cmplt(corner).any() || (lo - 30.0).cmpgt(corner + size).any() {
+            continue;
+        }
+        // Points no farther apart than those of the ground, each with the direction across the line.
+        let mut way: Vec<(DVec2, f64)> = vec![(l.points[0], 0.0)];
+        let mut gone = 0.0;
+        for w in l.points.windows(2) {
+            let d = w[0].distance(w[1]);
+            let n = (d / 2.0).ceil().max(1.0) as usize;
+            way.extend((1..=n).map(|i| (w[0].lerp(w[1], i as f64 / n as f64), gone + d * i as f64 / n as f64)));
+            gone += d;
+        }
+        let last = way.len() - 1;
+        let across = |i: usize| {
+            let (a, c) = if l.round { ((i + last - 1) % last, (i + 1) % last) } else { (i.saturating_sub(1), (i + 1).min(last)) };
+            (way[c].0 - way[a].0).normalize_or(DVec2::X).perp()
+        };
+        for i in 0..last {
+            if !inside(way[i].0) {
+                continue;
+            }
+            let (p, q, op, oq) = (way[i].0, way[i + 1].0, across(i), across(i + 1));
+            let mut strip = |from: f64, to: f64, up: f32, color: [u8; 4]| {
+                let c = [(p, op, from), (q, oq, from), (q, oq, to), (p, op, to)].map(|(p, o, d)| { let at = p + o * d; local(at, ground(at) + up) });
+                b.quad(c, [Vec2::new(0.0, from as f32), Vec2::new(2.0, from as f32), Vec2::new(2.0, to as f32), Vec2::new(0.0, to as f32)], color, [1.0; 4]);
+            };
+            for track in [-TRACKS, TRACKS] {
+                for rail in [-0.72, 0.72] {
+                    let m = track + rail;
+                    if near {
+                        strip(m + 0.15, m - 0.15, 0.035, bed);
+                        strip(m + 0.055, m - 0.055, 0.05, steel);
+                        strip(m + 0.012, m - 0.02, 0.058, groove);
+                    } else {
+                        strip(m + 0.11, m - 0.11, 0.07, steel);
+                    }
+                }
+            }
+        }
+        if !near {
+            continue;
+        }
+        // Every 26 m two poles with a wire across the street, which carries those the trams run under. Some came down.
+        const SPAN: usize = 13;
+        const HIGH: f32 = 5.9;
+        let broken = |k: usize| crate::noise::hash(land.seed ^ 0x7f0, number as i64, k as i64) % 7 == 0;
+        for k in 0..way.len() / SPAN {
+            let i = k * SPAN + SPAN / 2;
+            if i > last { break; }
+            let next = i + SPAN;
+            let straight = |i: usize| { let o = across(i); o.x.abs() > 0.99 || o.y.abs() > 0.99 };
+            let y = ground(way[i].0) + HIGH;
+            if inside(way[i].0) && straight(i) {
+                let o = across(i);
+                for s in [-1.0, 1.0] {
+                    let foot = way[i].0 + o * s * 6.7;
+                    let g = ground(foot);
+                    let m = local(foot, 0.0);
+                    b.block(m, Vec3::X * 0.17, Vec3::Z * 0.17, g - 0.3, g + 0.75, iron, iron);
+                    b.block(m, Vec3::X * 0.085, Vec3::Z * 0.085, g + 0.75, y + 0.9, iron, iron);
+                    b.block(m, Vec3::X * 0.13, Vec3::Z * 0.13, y + 0.9, y + 1.05, iron, iron);
+                }
+                if !broken(k) {
+                    line(b, local(way[i].0 - o * 6.7, y + 0.55), local(way[i].0, y + 0.1), 0.35, wire);
+                    line(b, local(way[i].0, y + 0.1), local(way[i].0 + o * 6.7, y + 0.55), 0.35, wire);
+                }
+            }
+            for track in [-TRACKS, TRACKS] {
+                if broken(k) || !inside(way[i].0) {
+                    continue;
+                }
+                let start = way[i].0 + across(i) * track;
+                // A broken one hangs down to the street, on both sides of where the poles lost it.
+                let hangs = next > last || broken(k + 1);
+                if hangs {
+                    let to = (i + 5).min(last);
+                    let end = way[to].0 + across(to) * track * 1.7;
+                    line(b, local(start, y + 0.1), local(end, ground(end) + 0.06), 0.5, wire);
+                    continue;
+                }
+                let mut a = local(start, y + 0.1);
+                // Through curves in short pieces.
+                let steps = if straight(i) && straight(next) && across(i).dot(across(next)) > 0.99 { vec![next] } else { (1..=6).map(|j| i + (next - i) * j / 6).collect() };
+                for j in steps {
+                    let e = way[j].0 + across(j) * track;
+                    let q = local(e, y + 0.1 + (ground(way[next].0) + HIGH - y) * (j - i) as f32 / (next - i) as f32);
+                    line(b, a, q, if j == next && a.distance(q) > 20.0 { 0.22 } else { 0.0 }, wire);
+                    a = q;
+                }
+            }
+        }
+    }
+}
+/// A thin wire between two points that hangs through.
+fn line(b: &mut Build, p: Vec3, q: Vec3, sag: f32, color: [u8; 4]) {
+    let n = if sag > 0.0 { 5 } else { 1 };
+    let at = |i: usize| { let t = i as f32 / n as f32; p.lerp(q, t) - Vec3::Y * sag * 4.0 * t * (1.0 - t) };
+    let side = (q - p).cross(Vec3::Y).normalize_or(Vec3::X) * 0.016;
+    for i in 0..n {
+        let (a, c) = (at(i), at(i + 1));
+        // Three faces, so that it is seen from everywhere.
+        let ring = [side - Vec3::Y * 0.01, -side - Vec3::Y * 0.01, Vec3::Y * 0.02];
+        for k in 0..3 {
+            let (u, v) = (ring[k], ring[(k + 1) % 3]);
+            b.quad([a + v, c + v, c + u, a + u], [Vec2::ZERO; 4], color, [1.0; 4]);
+        }
+    }
+}
 fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>, models: bool) -> Option<Arc<Mesh>> {
     let size = k.0 as f64;
     let mut b = Build::default();
@@ -978,6 +1097,9 @@ fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>, models: bo
         }
     }
     walls_and_signs(land, &mut b, k, corner);
+    if k.0 <= HIDING {
+        tramways(land, &mut b, corner, size, k.0 <= TREES_NEAR);
+    }
     for w in &land.network.broken {
         let along = Vec3::new(w.along.x as f32, 0.0, w.along.y as f32);
         let side = Vec3::new(-along.z, 0.0, along.x);
@@ -1075,6 +1197,8 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
     let (color, tone) = walls(kind_, &mut rng);
     let (hx, hz) = (h.half.x as f32, h.half.y as f32);
     let (wall, front) = (paint(color, tone, kind::WALL), paint(color, tone, kind::FRONT));
+    // Fire walls have no windows.
+    let blank = paint(color, tone * 0.85, kind::FLAT);
     let c = [Vec3::new(-hx, 0.0, -hz), Vec3::new(hx, 0.0, -hz), Vec3::new(hx, 0.0, hz), Vec3::new(-hx, 0.0, hz)].map(|p| p + at);
     let tall = kind_.height;
     let up = Vec3::Y;
@@ -1084,7 +1208,22 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
         let (p, q) = (c[(i + 1) % 4], c[i]);
         let half = p.distance(q) / 2.0;
         // Down into the ground, so slopes show no gap.
-        b.quad([p - up * 2.5, q - up * 2.5, q + up * tall, p + up * tall], [Vec2::new(-half, -2.5), Vec2::new(half, -2.5), Vec2::new(half, tall), Vec2::new(-half, tall)], if i == front_side { front } else { wall }, [0.35, 0.35, 1.0, 1.0]);
+        b.quad([p - up * 2.5, q - up * 2.5, q + up * tall, p + up * tall], [Vec2::new(-half, -2.5), Vec2::new(half, -2.5), Vec2::new(half, tall), Vec2::new(-half, tall)], if i == front_side { front } else if kind_.row && (i + front_side) % 2 == 1 { blank } else { wall }, [0.35, 0.35, 1.0, 1.0]);
+    }
+    for t in &kind_.towers {
+        let (x, z) = match h.quarter % 4 { 0 => t.at, 1 => (t.at.1, -t.at.0), 2 => (-t.at.0, -t.at.1), _ => (-t.at.1, t.at.0) };
+        let (m, half) = (at + Vec3::new(x, 0.0, z), t.width / 2.0);
+        b.block(m, Vec3::X * half, Vec3::Z * half, 0.0, t.height, wall, wall);
+        let sheet = paint(&t.color, 1.0, kind::FLAT);
+        let rings: &[(f32, f32)] = if t.pointed { &[(1.2, 0.0), (0.8, 0.22), (0.0, 1.0)] } else { &[(1.12, 0.0), (0.88, 0.14), (1.06, 0.3), (0.26, 0.6), (0.0, 1.0)] };
+        for w in rings.windows(2) {
+            let ring = |(r, y): (f32, f32)| [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, z)| m + Vec3::new(x * r * half, t.height + y * t.cap, z * r * half));
+            let (lo, hi) = (ring(w[0]), ring(w[1]));
+            for i in 0..4 {
+                let (p, q, r, o) = (lo[(i + 1) % 4], lo[i], hi[i], hi[(i + 1) % 4]);
+                if w[1].0 == 0.0 { b.tri([p, q, r], [Vec2::ZERO; 3], sheet) } else { b.quad([p, q, r, o], [Vec2::ZERO; 4], sheet, [1.0; 4]) }
+            }
+        }
     }
     let roof = paint(&kind_.roof, rng.range(0.75, 1.15), kind::ROOF);
     if let Some(rise) = kind_.hip {
@@ -1115,11 +1254,11 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
         b.quad([p[3], p[2], p[1], p[0]], [Vec2::new(-hx, hz), Vec2::new(hx, hz), Vec2::new(hx, -hz), Vec2::new(-hx, -hz)], top, [0.8; 4]);
         return;
     }
-    // Ridge along the longer side.
-    let (long, wide) = if hx >= hz { (Vec3::X * hx, Vec3::Z * hz) } else { (Vec3::Z * hz, Vec3::X * hx) };
+    // Ridge along the longer side, in a row along the street.
+    let (long, wide) = if if kind_.row { h.quarter % 2 == 0 } else { hx >= hz } { (Vec3::X * hx, Vec3::Z * hz) } else { (Vec3::Z * hz, Vec3::X * hx) };
     let steep = rng.range(0.75, 1.0);
     let rise = wide.length() * steep;
-    let over = 0.45;
+    let over = if kind_.row { 0.02 } else { 0.45 };
     let ridge = at + up * (tall + rise);
     let (l, w) = (long * (1.0 + over / long.length()), wide * (1.0 + over / wide.length()));
     let slope = (rise * rise + wide.length_squared()).sqrt() * (1.0 + over / wide.length());
@@ -1137,7 +1276,7 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
         let g = at + long * s;
         let turn = if wide.cross(long).y * s > 0.0 { 1.0 } else { -1.0 };
         let half = wide.length();
-        b.tri([g + up * tall + wide * turn, g + up * tall - wide * turn, g + up * (tall + rise)], [Vec2::new(-half, tall), Vec2::new(half, tall), Vec2::new(0.0, tall + rise)], wall);
+        b.tri([g + up * tall + wide * turn, g + up * tall - wide * turn, g + up * (tall + rise)], [Vec2::new(-half, tall), Vec2::new(half, tall), Vec2::new(0.0, tall + rise)], if kind_.row { blank } else { wall });
     }
     if kind_.name == "church" {
         let front = Vec3::new(crate::town::front(h.quarter).x as f32, 0.0, crate::town::front(h.quarter).y as f32);

@@ -3,6 +3,7 @@
 
 use crate::network::{Network, Site};
 use crate::noise::{fbm, noise, Rng};
+use crate::old_town::Line;
 use crate::recipe::{Layout, Recipe, Road};
 use crate::relief::Relief;
 use mote_core::glam::DVec2;
@@ -59,24 +60,28 @@ pub fn paved(seed: u64, at: DVec2, radius: f32, p: DVec2) -> f32 {
 }
 
 pub struct Towns<'a> {
-    r: &'a Recipe,
-    l: &'a Relief,
+    pub(crate) r: &'a Recipe,
+    pub(crate) l: &'a Relief,
     pub streets: Vec<Street>,
     pub houses: Vec<House>,
     /// Open squares: middle and half size.
     pub squares: Vec<(DVec2, DVec2)>,
+    pub parks: Vec<(DVec2, DVec2)>,
+    /// Trams and underground lines.
+    pub lines: Vec<Line>,
     /// First house and street of the place that is being built.
-    first: (usize, usize),
+    pub(crate) first: (usize, usize),
 }
 
 impl<'a> Towns<'a> {
     pub fn new(r: &'a Recipe, l: &'a Relief, n: &mut Network) -> Towns<'a> {
-        let mut me = Towns { r, l, streets: vec![], houses: vec![], squares: vec![], first: (0, 0) };
+        let mut me = Towns { r, l, streets: vec![], houses: vec![], squares: vec![], parks: vec![], lines: vec![], first: (0, 0) };
         for i in 0..n.sites.len() {
             me.first = (me.houses.len(), me.streets.len());
             let mut rng = Rng::new(l.seed, 5000, i as i64);
             match r.places[n.sites[i].place].layout {
                 Layout::Streets => me.streets(n, i, &mut rng),
+                Layout::OldTown => me.old_town(n, i, &mut rng),
                 Layout::Along => me.along(n, i, &mut rng),
                 Layout::Yard => me.yard(n, i, &mut rng),
             }
@@ -99,7 +104,7 @@ impl<'a> Towns<'a> {
     }
 
     /// Build a house if there is room for it.
-    fn put(&mut self, n: &Network, site: usize, kind: usize, at: DVec2, quarter: u8, rng: &mut Rng) -> bool {
+    pub(crate) fn put(&mut self, n: &Network, site: usize, kind: usize, at: DVec2, quarter: u8, rng: &mut Rng) -> bool {
         let h = &self.r.houses[kind];
         let half = if quarter % 2 == 0 { DVec2::new(h.width as f64, h.depth as f64) } else { DVec2::new(h.depth as f64, h.width as f64) } / 2.0;
         let house = House { kind, site, at: at.round(), y: 0.0, quarter, half, seed: rng.next() };
@@ -112,7 +117,9 @@ impl<'a> Towns<'a> {
         if lo < 1.0 || hi - lo > 5.5 || self.l.rivers_at(house.at).any(|(w, d, _)| d < w[0].half + half.max_element() as f32 + 8.0) {
             return false;
         }
-        let room = |o: &House| { let d = (o.at - house.at).abs() - o.half - half; d.x > 1.4 || d.y > 1.4 };
+        // Rows stand wall to wall.
+        let apart = if h.row { -0.01 } else { 1.4 };
+        let room = |o: &House| { let d = (o.at - house.at).abs() - o.half - half; let apart = if self.r.houses[o.kind].row { apart } else { 1.4 }; d.x > apart || d.y > apart };
         if !self.houses[self.first.0..].iter().all(room) {
             return false;
         }

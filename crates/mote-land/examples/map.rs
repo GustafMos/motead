@@ -77,5 +77,19 @@ fn main() {
             }
         }
     }
+    // Trams in green, the underground in blue, with their stops.
+    for l in &l.lines {
+        let c = if l.kind == mote_land::old_town::LineKind::Tram { [20, 160, 60] } else { [40, 90, 240] };
+        let dots = l.points.windows(2).flat_map(|w| { let n = w[0].distance(w[1]).ceil().max(1.0); (0..n as usize).map(move |i| (w[0].lerp(w[1], i as f64 / n), 1)) }).chain(l.stops.iter().map(|s| (s.0, 5)));
+        for (p, wide) in dots {
+            let q = (p - s.at) / step;
+            for k in 0..wide * wide {
+                let (x, y) = (q.x as i64 + k % wide - wide / 2, q.y as i64 + k / wide - wide / 2);
+                if (0..SIZE as i64).contains(&x) && (0..SIZE as i64).contains(&y) {
+                    img.put_pixel(x as u32, y as u32, image::Rgb(c));
+                }
+            }
+        }
+    }
     img.save(&a[2]).unwrap();
 }

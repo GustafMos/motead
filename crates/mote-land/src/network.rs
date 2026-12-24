@@ -788,7 +788,7 @@ impl Network {
     /// A way on foot across the land, as points about 100 m apart: along roads where that is not much
     /// longer, over bridges, around lakes and cliffs. `None` when there is none, or only a very long one.
     pub fn route(&self, l: &Relief, from: DVec2, to: DVec2) -> Option<Vec<DVec2>> {
-        self.route_within(l, from, to, if l.border.is_empty() { Self::effort(from, to) } else { l.n * l.n })
+        self.route_within(l, from, to, if l.border.is_empty() { Self::effort(from, to) } else { 4 * l.n * l.n })
     }
     /// Points to look at for a way without great detours.
     pub fn effort(from: DVec2, to: DVec2) -> usize {
@@ -800,6 +800,8 @@ impl Network {
         if a == b {
             return Some(vec![to]);
         }
+        // Up there it is steep but not everywhere too steep. Who climbed it already may come down again.
+        let up = l.is_wall(l.at(a));
         let line = search(l, a, &|i| i == b, &|i| l.at(i).distance(to) as f32 * 0.7 - 100.0, most, &|i, o, far| {
             let mark = |i: usize| self.marks.get(i).copied().unwrap_or(0);
             if mark(i) & mark(o) & 4 != 0 && self.links.contains(&(i.min(o) as u32, i.max(o) as u32)) {
@@ -813,12 +815,16 @@ impl Network {
                 if wet(o) || x != 0 && z != 0 && l.beside(i, (x, 0)).is_some_and(wet) && l.beside(i, (0, z)).is_some_and(wet) || self.walled(l, i, o) {
                     return None;
                 }
+                // Rather a long way to a road or a gap than through mines.
                 if l.mined(o) {
-                    return Some(far * 9.0);
+                    return Some(far * 60.0);
                 }
                 if mark(o) & 2 != 0 {
                     return Some(far * 2.2);
                 }
+            }
+            if !up && !l.border.is_empty() && l.is_wall(l.at(o)) {
+                return None;
             }
             // Brooks can be waded through, rivers cannot.
             if l.height[o] < 0.3 || l.border_at(o) != 0 || slope > 0.75 || !l.water[o].is_nan() && l.area[o] > 14.0 && o != b {
@@ -878,7 +884,9 @@ fn suits(l: &Relief, at: DVec2, place: &Place) -> Option<f32> {
         }
     }
     let slope = (hi - lo) / (2.0 * radius.max(CELL as f32));
-    if slope > 0.16 || sea * 10 > all * 4 || water * 10 > all * 3 || water > 0 && place.layout == Layout::Streets {
+    // Trams climb little, and rows of houses look odd on a steep hill.
+    let steepest = if place.layout == Layout::OldTown && place.tram { 0.045 } else { 0.16 };
+    if slope > steepest || sea * 10 > all * 4 || water * 10 > all * 3 || water > 0 && matches!(place.layout, Layout::Streets | Layout::OldTown) {
         return None;
     }
     if harbour && sea * 20 < all {
