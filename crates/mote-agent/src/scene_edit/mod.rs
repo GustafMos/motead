@@ -193,6 +193,8 @@ pub fn view(s: &Session, v: &mut View) {
     if let Some(eye) = s.editor.as_ref().filter(|e| e.open).and_then(|e| e.eye.as_ref()) {
         eye.show(v);
     }
+    // The game's interface would lie under the panels, and in the way of the mouse.
+    v.hide_ui |= is_open(s);
 }
 
 impl Editor {
@@ -310,6 +312,11 @@ impl Editor {
     /// Press a button of the page by its id, such as `undo` or `thing-0`.
     pub fn press_button(&mut self, id: &str) {
         self.asked.push(id.into());
+    }
+
+    /// Look from somewhere, for tests: a place, and radians to the side and up.
+    pub fn look_from(&mut self, at: Vec3, yaw: f32, pitch: f32) {
+        self.eye = Some(Eye::Deep { at, yaw, pitch, fov: 50.0, orthogonal: false });
     }
 
     /// For the last argument of `Game::draw`.
@@ -579,7 +586,11 @@ impl Editor {
         // The outermost node that has a place of its own would be the whole island; the nearest one that the open scene
         // names is what a person means. Without one, whatever file names it.
         let named = |scene: Option<&str>| up.iter().position(|n| w.node(*n).origins.last().is_some_and(|o| scene.is_none_or(|s| &*o.scene == s)));
-        let from = named(Some(&w.current_scene)).or_else(|| named(None)).unwrap_or(0);
+        let mut from = named(Some(&w.current_scene)).or_else(|| named(None)).unwrap_or(0);
+        // What a script builds below a plain node is meant by itself: that node may hold half the world.
+        if w.node(seen).origins.is_empty() && !w.node(up[from]).script_attached && !up[from..].iter().any(|n| w.node(*n).origins.len() > 1) {
+            from = 0;
+        }
         up[..=from.min(up.len().saturating_sub(1))].iter().rev().copied().collect()
     }
 
@@ -599,13 +610,19 @@ impl Editor {
             self.picked = None;
             return self.tell("That is the interface. It is written in HTML and CSS; ask Claude (F1) to change it.");
         }
-        let copy = place.filter(|_| w.node(seen).is(MultiMeshInstance3D::ID)).and_then(|p| space::instance_at(w, seen, p));
+        // A single copy is the same as its node.
+        let many = w.node(seen).is(MultiMeshInstance3D::ID) && (w.node(seen).origins.is_empty() || w.node(seen).v(MultiMeshInstance3D::instances).as_list().len() > 1);
+        let copy = place.filter(|_| many).and_then(|p| space::instance_at(w, seen, p));
         if let Some(o) = place.and_then(|p| self.offered(s, seen, copy, p)) {
             let extent = copy.and_then(|_| space::piece(&s.game.world, seen));
             self.picked = Some(Picked { node: seen, path: o.name.clone(), copy, offer: Some(o), seen, extent });
             return;
         }
         let w = &s.game.world;
+        if w.node(seen).is(nodes::LandMesh3D::ID) || w.node(seen).is(nodes::CrowdInstance3D::ID) {
+            self.picked = None;
+            return self.tell(if w.node(seen).is(nodes::LandMesh3D::ID) { "That is part of the land and cannot be moved by itself." } else { "That one moves by itself." });
+        }
         let chain = self.chain(w, seen);
         // Another click on the same place goes one step further in.
         let again = self.picked.as_ref().filter(|p| p.seen == seen && p.offer.is_none()).and_then(|p| chain.iter().position(|n| *n == p.node));
@@ -715,7 +732,7 @@ impl Editor {
         let taken = |n: &str| doc.find(&below(n)).is_some() || w.find(parent, n).is_some();
         let name = (1..).map(|i| if i == 1 { base.clone() } else { format!("{base}{i}") }).find(|n| !taken(n)).expect("endless");
         let path = format!("{}/{name}", w.path_of(parent));
-        let list: Vec<(String, Json)> = props.into_iter().collect();
+        let list: Vec<(String, Json)> = props.into_iter().map(|(k, v)| (k, tidy(v))).collect();
         self.history.change(s, label, &at.scene, |d| d.add_node(&at.path, what, &name, &list))?;
         self.history.select(String::new(), path.clone());
         Ok(path)
@@ -1023,6 +1040,10 @@ impl Editor {
         if !mine(self, s) {
             self.picked = None;
             self.pick(s, at);
+            // Ground is selected by a click, not dragged away by accident.
+            if self.picked.as_ref().and_then(|p| p.extent).is_some_and(|(lo, hi)| (hi - lo).max_element() > 50.0) {
+                return None;
+            }
         }
         self.picked.as_ref()?;
         let r = self.take(s);
@@ -1055,8 +1076,11 @@ impl Editor {
 
     fn handle(&mut self, s: &mut Session) -> Option<Drag> {
         let (a, long) = self.arrows(s)?;
+        // On the thing itself a drag moves it along the ground; there only the ends of the arrows count.
+        let on = s.renderer.as_mut().and_then(|r| r.pick_point(self.mouse.x, self.mouse.y).ok().flatten()).is_some_and(|(n, _)| self.picked.as_ref().is_some_and(|p| s.game.world.subtree(p.node).contains(&n)));
+        let least = if on { 0.8 } else { 0.25 };
         let near = |p: Vec2, q: Vec2| {
-            let t = ((self.mouse - p).dot(q - p) / (q - p).length_squared().max(1.0)).clamp(0.25, 1.0);
+            let t = ((self.mouse - p).dot(q - p) / (q - p).length_squared().max(1.0)).clamp(least, 1.0);
             self.mouse.distance(p + (q - p) * t)
         };
         let ring = self.ring(s, long).windows(2).map(|w| near(w[0], w[1])).fold(f32::MAX, f32::min);

@@ -2,6 +2,7 @@
 
 mod common;
 use common::*;
+use mote_core::glam::Vec2;
 use mote_core::input::InputEvent;
 use mote_core::world::Level;
 use mote_core::Value;
@@ -62,6 +63,11 @@ fn lifecycle(host: Rc<CSharpHost>) {
     assert_eq!(w.get(at(&w, "Goal"), "visible"), Some(Value::Bool(false)));
     assert!(field(&w, hero, "Trace").as_str().ends_with("hurt:20:Hero hurt:30:Goal "));
     assert_eq!(call(&mut w, hero, "Summary", &["idle".into()]).to_json()["mode"], json!("Idle"));
+    let nothing = Value::Nil;
+    assert_eq!(["Seen", "Count"].map(|m| call(&mut w, hero, m, &[true.into()])), [Vec2::new(3.0, 4.0).into(), Value::Int(7)]);
+    assert_eq!(["Seen", "Count"].map(|m| call(&mut w, hero, m, &[false.into()])), [nothing.clone(), nothing]);
+    assert_eq!(call(&mut w, hero, "Gaps", &[]).to_json(), json!([1, null]));
+    assert_eq!(call(&mut w, hero, "Looks", &[]).as_str(), format!("16 {}", 16 + (1i64 << 40)));
     let e = w.call(hero, "TakeDamage", &["x".into()]).unwrap_err();
     assert!(e.contains("argument 1") && e.contains("whole number") || e.contains("expected"), "{e}");
 }

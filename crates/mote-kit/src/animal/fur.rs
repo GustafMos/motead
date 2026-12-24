@@ -34,7 +34,8 @@ fn growth(s: &Shape, q: Vec3, n: Vec3, part: Part, horse: bool, wool: bool, fur:
     // Wool ends behind the face and above the knees.
     if wool { return match part { Part::Ear | Part::Jaw => (0.0, 1.0), Part::Head => (1.6 * step(0.045, 0.015, head.z), 0.7), Part::Fore | Part::Hind => (1.2 * step(0.30, 0.38, h), 0.60), _ => (1.3, 0.66) } }
     // A short coat stands up only where hair is longest: cheeks, throat, belly, the back of the thighs, the tail.
-    let short = step(0.6, 0.3, fur);
+    // A bison is shaggy in front and smooth behind.
+    let short = if s.cape { step(0.28, 0.02, q.z + if part == Part::Hind { -1.0 } else { 0.0 }) } else { step(0.6, 0.3, fur) };
     let (much, size) = match part {
         Part::Ear | Part::Jaw => (0.0, 1.0),
         Part::Head => (1.6 * step(0.15, 0.09, head.z) * (0.5 + 0.5 * step(0.04, -0.01, head.y)), 0.50 + 0.35 * step(0.0, -0.05, head.y) * step(0.11, 0.05, head.z)),
@@ -45,10 +46,19 @@ fn growth(s: &Shape, q: Vec3, n: Vec3, part: Part, horse: bool, wool: bool, fur:
         Part::Hind => if h > 0.42 { (1.0 + 0.8 * behind, 0.8 + 0.35 * behind) } else { ((0.5 + 0.9 * behind) * step(0.10, 0.18, h), 0.50) },
     };
     let keep = match part {
+        Part::Head if s.cape => 1.0,
         Part::Head => step(0.0, -0.03, head.y),
         Part::Trunk | Part::Neck => (step(0.0, -0.5, n.y) * step(0.0, 0.2, q.z)).max(step(0.3, 0.8, n.z)),
         Part::Fore | Part::Hind => behind,
         _ => 1.0,
+    };
+    let keep = if s.cape && part != Part::Tail && q.z < 0.0 { 0.10 * keep } else { keep };
+    // The legs of a bear are as shaggy as the rest, those of a bison down to the knees.
+    let (much, size) = match part {
+        Part::Fore | Part::Hind if s.claws => (1.5 * step(0.07, 0.16, h), if h > 0.42 { 1.0 } else { 0.72 }),
+        Part::Head if s.cape => (2.0 * step(0.26, 0.20, head.z), 0.50 + 0.35 * step(0.16, 0.06, head.z)),
+        Part::Fore if s.cape => (2.2 * step(0.21, 0.27, h), 0.95),
+        _ => (much, size),
     };
     // None in the fold between belly and thigh, where it would stick out when the animal sits.
     let fold = if part == Part::Trunk || part == Part::Hind { step(0.10, 0.03, s.body.lofts.iter().filter(|l| l.part == if part == Part::Hind { Part::Trunk } else { Part::Hind }).map(|l| l.hit(vec3(q.x.abs(), q.y, q.z)).d).fold(f32::MAX, f32::min)) * step(-0.12, -0.2, q.z) * step(0.75, 0.62, h) } else { 0.0 };
@@ -101,8 +111,9 @@ pub fn leaves(s: &Shape, skin: &Skin, seed: u32, count: usize, fur: f32, horse: 
             let root = q - n * (0.003 + 0.004 * loose);
             let mirror = q.x < 0.0;
             let w = pulls(s, vec3(q.x.abs(), q.y, q.z));
-            // Where a leg folds, stiff leaves would stand out of a short coat like rags.
-            if (s.sleek || fur < 0.2) && matches!(part, Part::Fore | Part::Hind) && w.1[0] < 0.93 { continue }
+            // Where a leg folds, stiff leaves would stand out of a short coat like rags, and off a coarse skin they would float.
+            let coarse = skin.tris.len() < 3000;
+            if (s.sleek || fur < 0.2 || coarse) && matches!(part, Part::Fore | Part::Hind) && w.1[0] < if coarse { 0.995 } else { 0.93 } { continue }
             // The color comes from where the middle of the leaf lies, on the skin.
             let at = q + way * len * 0.45;
             let at = at - s.body.normal(at) * s.body.d(at);
@@ -124,7 +135,7 @@ pub fn beard(s: &Shape, seed: u32, count: usize) -> Vec<Leaf> {
         let (along, aside) = (rng.range(-1.0, 1.0f32), rng.range(-1.0, 1.0f32));
         let edge = along * along * 0.55 + aside * aside * 0.45;
         // Down to the skin under the chin.
-        let mut root = s.head.place(0.222 + 0.036 * along, -0.045, 0.020 * aside);
+        let mut root = s.head.place(if s.cape { 0.285 + 0.075 * along } else { 0.222 + 0.036 * along }, if s.cape { -0.09 } else { -0.045 }, if s.cape { 0.034 } else { 0.020 } * aside);
         for _ in 0..12 { root.y += s.body.d(vec3(root.x.abs(), root.y, root.z)).min(0.0) }
         root.y += 0.006;
         let len = s.beard * rng.range(0.075, 0.145) * (1.0 - 0.6 * edge);

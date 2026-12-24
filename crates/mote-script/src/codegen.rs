@@ -28,6 +28,8 @@ const ELEMENTS: &[(&str, &str)] = &[
 ];
 /// Times are `double`, as in Godot; other numbers are `float`.
 const DOUBLES: &[&str] = &["wait_time", "time_left", "lifetime", "blend_time", "current_position", "playback_position", "animation_time", "previous_time", "start_time"];
+/// Sets of bits that need all 64; other whole numbers are `int`.
+const LONGS: &[&str] = &["look"];
 const KEYWORDS: &[&str] = &[
     "base", "bool", "class", "const", "default", "double", "event", "false", "fixed", "float", "for", "if", "in", "int", "is", "lock", "long", "new", "null",
     "object", "operator", "out", "params", "ref", "return", "string", "switch", "this", "true", "using", "void",
@@ -110,7 +112,7 @@ fn cs_type(ty: Ty, name: &str, owner: &str) -> String {
     match ty {
         Ty::Nil => "void".into(),
         Ty::Bool => "bool".into(),
-        Ty::Int => "int".into(),
+        Ty::Int => if LONGS.contains(&name) { "long" } else { "int" }.into(),
         Ty::Float => if DOUBLES.contains(&name) { "double" } else { "float" }.into(),
         Ty::Str | Ty::Asset | Ty::Path => "string".into(),
         Ty::Vec2 => "Vector2".into(),
@@ -240,6 +242,7 @@ fn property(o: &mut String, t: &NodeType, p: &PropDef, index: usize) {
         (_, Ty::Node) => format!("Prop.Variant(this, {index}).AsNode()"),
         (_, t) => format!("Prop.{}(this, {index})", match t {
             Ty::Bool => "Bool",
+            Ty::Int if ty == "long" => "Long",
             Ty::Int => "Int",
             Ty::Float if ty == "double" => "Double",
             Ty::Float => "Float",
