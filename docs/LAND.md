@@ -49,6 +49,7 @@ every place can be reached on foot.
 - `bridges_down` breaks this share of the bridges, but none without which some place could not be reached. Small rivers
   get fords far from the bridges.
 - `forests` are dense and have names. A place with `"yards": true` stands on trodden ground instead of on a meadow.
+  Houses `along` a road can show it their `gables`, have barns `behind` them and leave a `green` open in the middle.
 
 The engine says where all this is and the game says what it does to people: `Land.Edges`, `Land.Bridges`,
 `Land.Mines(point)`, `Land.Forests`, and `edge`, `forest`, `woods` and `water` in `Land.Info(point)`. `Land.Route` keeps

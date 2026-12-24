@@ -164,7 +164,18 @@ impl Mesh {
         if let Some(i) = indices.iter().find(|i| **i as usize >= pos.len()) {
             return Err(format!("custom mesh: index {i} but there are {} positions", pos.len()));
         }
+        let mut levels = vec![];
+        for l in v.field("far").as_list().iter() {
+            let (count, off) = (l.field("count").as_i64(), l.field("off").as_f32());
+            if count < 3 || count % 3 != 0 || count as usize > indices.len() || !(off > 0.0) {
+                return Err(format!("custom mesh: `far` needs a `count` of indices from 3 to {}, a multiple of 3, and `off` in metres above 0, not {count} and {off}", indices.len()));
+            }
+            levels.push(crate::Level { error: off, indices: indices[..count as usize].to_vec() });
+        }
         let mut m = Mesh::new(vertices, indices);
+        if !levels.is_empty() {
+            m.chunks = vec![crate::Chunk { indices: vec![], levels }];
+        }
         if normals.is_empty() {
             m.compute_normals();
         }
