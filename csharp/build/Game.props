@@ -47,7 +47,6 @@
     <PublishDocumentationFile>false</PublishDocumentationFile>
     <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
     <GenerateDependencyFile>true</GenerateDependencyFile>
-    <MoteRuntimePack>Microsoft.NETCore.App.Runtime.$(RuntimeIdentifier)</MoteRuntimePack>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MoteTarget)' == 'native'">
     <OutputType>Library</OutputType>
