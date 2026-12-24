@@ -550,6 +550,10 @@ impl Network {
             self.sites.push(Site { place, band: if m.2 < 0.5 { m.0 } else { m.1 }, name: String::new(), at, radius: p.radius, angle: 0.0, people: p.people, node: 0 });
             self.sites.len() - 1
         });
+        // Room at the end, for whatever closes the way there.
+        let last = way[way.len() - 1];
+        self.shelves.push((last.at, 14.0, last.y));
+        way.iter_mut().rev().take(4).filter(|w| w.at.distance(last.at) < 14.0).for_each(|w| w.y = last.y);
         let start = self.nodes.iter().position(|q| q.distance(foot) < 1.0).unwrap_or(0);
         way[0].y = self.at_node[start].first().map_or(way[0].y, |w| { let w = &self.roads[*w]; if w.ends.0 == start { w.points[0].y } else { w.points[w.points.len() - 1].y } });
         let end = way[way.len() - 1].at;
