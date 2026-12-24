@@ -33,6 +33,8 @@ pub enum WireEvent {
 /// All calls return at once; work goes on elsewhere and shows up in [`Wire::poll`]. Called on the game thread
 /// about once per tick.
 pub trait Wire {
+    /// Who this computer is, as others see it in [`WireEvent::Joined`].
+    fn key(&self) -> String;
     /// Let others connect.
     fn host(&mut self, options: &HostOptions) -> Result<(), String>;
     /// Connect to the host that a code names; `Err` when the code is not one of this wire.

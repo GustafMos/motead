@@ -8,3 +8,6 @@ publish.workspace = true
 
 [dependencies]
 mote-core = { path = "../mote-core" }
+serde = { workspace = true }
+bincode = "1"
+miniz_oxide = { version = "0.9", features = ["with-alloc"] }

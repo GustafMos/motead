@@ -1,0 +1,729 @@
+//! One game that several computers play. The host decides in which beat each order runs and tells everybody;
+//! nobody waits for a slow guest unless it falls far behind. A guest whose game parts from the host's, joins
+//! late or lost the connection gets the whole state again.
+
+use crate::message::{squeeze, unsqueeze, Message, Order, PROTOCOL};
+use crate::wire::{HostOptions, Lane, Peer, Wire, WireEvent, MOST_NOW};
+use mote_core::input::InputEvent;
+use mote_core::net::{Link, NetRequest, Player};
+use mote_core::world::Level;
+use mote_core::{NodeId, World};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::mpsc;
+
+/// Orders that one player may give in a second; more only come from a broken or changed game.
+const MOST_ORDERS: f64 = 200.0;
+
+/// Which game this is: only equal ones can be played together.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Identity {
+    pub game: String,
+    pub version: String,
+}
+
+/// What is measured, for tools and tests.
+#[derive(Clone, Debug, Default)]
+pub struct Stats {
+    /// Ticks in which this computer had to wait for the host, or slowed down for a guest.
+    pub waited: u64,
+    /// Times a game was found to differ from the host's.
+    pub parted: u64,
+    /// States of the whole game that were sent or taken over, and the size of the last one.
+    pub states: u64,
+    pub state_bytes: usize,
+    pub sent_bytes: u64,
+    pub got_bytes: u64,
+    /// What differed the last time.
+    pub differed: Vec<String>,
+}
+
+struct Guest {
+    peer: Peer,
+    key: String,
+    name: String,
+    seat: u8,
+    /// Gets turns. Before that it has no state to use them on.
+    fed: bool,
+    /// Has played at least one beat since it came.
+    playing: bool,
+    wants_state: bool,
+    done: u64,
+    /// Rises with each order and falls with time.
+    eager: f64,
+    last_check: u64,
+}
+
+struct Hosting {
+    options: HostOptions,
+    most: u8,
+    guests: Vec<Guest>,
+    /// Connected, but have not said who they are.
+    strangers: Vec<(Peer, String, f64)>,
+    /// Keys that were sent away.
+    banned: Vec<String>,
+    /// To run in the next beat.
+    pending: Vec<Order>,
+    /// Run since the last turn went out.
+    orders: Vec<(u64, Order)>,
+    sent_to: u64,
+    /// Fingerprints of recent checks.
+    checks: VecDeque<(u64, BTreeMap<String, u64>)>,
+    squeezing: Vec<(Vec<Peer>, u64, mpsc::Receiver<Vec<u8>>)>,
+}
+
+#[derive(Default)]
+struct Turns {
+    known: u64,
+    orders: VecDeque<(u64, Order)>,
+}
+
+struct Joined {
+    code: String,
+    host: Option<Peer>,
+    name: String,
+    /// By epoch, because the turns after a loaded game may arrive before the state itself.
+    turns: BTreeMap<u32, Turns>,
+    /// The first state has been loaded.
+    ready: bool,
+    /// Smallest number of beats in hand lately, and since when it is measured.
+    least: u64,
+    since: f64,
+    last_checks: VecDeque<(u64, BTreeMap<String, u64>)>,
+    /// When to try to connect again, and how often it was tried.
+    again: Option<(f64, u32)>,
+    heard: f64,
+}
+
+enum Role {
+    Host(Hosting),
+    Guest(Joined),
+}
+
+pub struct Session {
+    wire: Box<dyn Wire>,
+    id: Identity,
+    role: Role,
+    link: Link,
+    told: Link,
+    told_at: f64,
+    epoch: u32,
+    now: f64,
+    pub stats: Stats,
+    /// Seconds between comparisons.
+    pub check_every: f64,
+    over: bool,
+}
+
+impl Session {
+    /// Open the running game to others.
+    pub fn host(mut wire: Box<dyn Wire>, id: Identity, w: &World, name: &str, internet: bool, most: u8) -> Result<Session, String> {
+        let options = HostOptions { name: name.into(), internet };
+        wire.host(&options)?;
+        let mut s = Session {
+            link: Link { state: "opening".into(), ..Default::default() },
+            told: Link::default(),
+            told_at: 0.0,
+            role: Role::Host(Hosting { options, most, guests: vec![], strangers: vec![], banned: vec![], pending: vec![], orders: vec![], sent_to: w.beat(), checks: VecDeque::new(), squeezing: vec![] }),
+            wire,
+            id,
+            epoch: 1,
+            now: 0.0,
+            stats: Stats::default(),
+            check_every: 4.0,
+            over: false,
+        };
+        s.take_seats(&w.input.link);
+        Ok(s)
+    }
+
+    pub fn join(mut wire: Box<dyn Wire>, id: Identity, code: &str, name: &str) -> Result<Session, String> {
+        wire.join(code)?;
+        Ok(Session {
+            link: Link { state: "joining".into(), code: code.into(), ..Default::default() },
+            told: Link::default(),
+            told_at: 0.0,
+            role: Role::Guest(Joined { code: code.into(), host: None, name: name.into(), turns: BTreeMap::new(), ready: false, least: u64::MAX, since: 0.0, last_checks: VecDeque::new(), again: None, heard: 0.0 }),
+            wire,
+            id,
+            epoch: 0,
+            now: 0.0,
+            stats: Stats::default(),
+            check_every: 4.0,
+            over: false,
+        })
+    }
+
+    pub fn hosting(&self) -> bool {
+        matches!(self.role, Role::Host(_))
+    }
+    pub fn link(&self) -> &Link {
+        &self.link
+    }
+    /// Nothing more will happen; the game goes on alone.
+    pub fn over(&self) -> bool {
+        self.over
+    }
+
+    /// Seats as the game remembers them, with this computer on its own.
+    fn take_seats(&mut self, old: &Link) {
+        let Role::Host(h) = &self.role else { return };
+        let me = self.wire.key();
+        let mut players = old.players.clone();
+        players.iter_mut().for_each(|p| (p.here, p.ping, p.behind) = (false, 0, 0));
+        let seat = players.iter().find(|p| p.key == me).map_or(old.seat, |p| p.seat);
+        players.retain(|p| p.seat != seat);
+        players.push(Player { seat, name: h.options.name.clone(), here: true, key: me, ping: 0, behind: 0 });
+        players.sort_by_key(|p| p.seat);
+        (self.link.seat, self.link.players) = (seat, players);
+    }
+
+    // ------------------------------------------------------------ in
+
+    /// Take in what arrived. Call before each tick; `now` in milliseconds. Returns the state of the whole game
+    /// when it has to be replaced by the host's.
+    pub fn poll(&mut self, w: &mut World, now: f64) -> Option<Vec<u8>> {
+        self.now = now;
+        let mut state = None;
+        for e in self.wire.poll() {
+            match e {
+                WireEvent::Open { code } => {
+                    if self.hosting() {
+                        (self.link.state, self.link.code, self.link.text) = ("hosting".into(), code, String::new());
+                    }
+                }
+                WireEvent::Failed { why } => {
+                    if self.hosting() && self.link.state == "hosting" {
+                        // Those who are connected play on.
+                        self.link.text = why;
+                    } else {
+                        self.lost(why, false);
+                    }
+                }
+                WireEvent::Joined { peer, key } => self.met(peer, key),
+                WireEvent::Left { peer, why } => self.gone(peer, why, w),
+                WireEvent::Message { peer, data, .. } => {
+                    self.stats.got_bytes += data.len() as u64;
+                    match Message::read(&data) {
+                        Some(m) => {
+                            if let Some(d) = self.hear(peer, m, w) {
+                                state = Some(d);
+                            }
+                        }
+                        None => {
+                            self.wire.close(peer);
+                            self.gone(peer, "it sent something that makes no sense".into(), w);
+                        }
+                    }
+                }
+            }
+        }
+        self.keep_up();
+        state
+    }
+
+    fn send(&mut self, peer: Peer, lane: Lane, m: &Message) {
+        let b = m.write();
+        self.stats.sent_bytes += b.len() as u64;
+        self.wire.send(peer, lane, b);
+    }
+
+    fn met(&mut self, peer: Peer, key: String) {
+        let id = self.id.clone();
+        let now = self.now;
+        match &mut self.role {
+            Role::Host(h) if h.banned.contains(&key) => {
+                self.send(peer, Lane::Now, &Message::Refused { why: "The host does not want you back.".into() });
+                self.wire.close(peer);
+            }
+            Role::Host(h) => h.strangers.push((peer, key, now)),
+            Role::Guest(g) => {
+                (g.host, g.again, g.heard) = (Some(peer), None, now);
+                let hello = Message::Hello { protocol: PROTOCOL, game: id.game, version: id.version, name: g.name.clone() };
+                self.link.state = "loading".into();
+                self.send(peer, Lane::Now, &hello);
+            }
+        }
+    }
+
+    fn hear(&mut self, peer: Peer, m: Message, w: &mut World) -> Option<Vec<u8>> {
+        if self.hosting() {
+            self.hear_guest(peer, m, w);
+            None
+        } else {
+            self.hear_host(peer, m, w)
+        }
+    }
+
+    fn hear_guest(&mut self, peer: Peer, m: Message, w: &mut World) {
+        let (now, epoch, rate) = (self.now, self.epoch, w.settings.tick_rate as f64);
+        let Role::Host(h) = &mut self.role else { return };
+        if let Message::Hello { protocol, game, version, name } = m {
+            let Some(i) = h.strangers.iter().position(|s| s.0 == peer) else { return };
+            let (_, key, _) = h.strangers.remove(i);
+            let clean: String = name.chars().filter(|c| !c.is_control()).take(32).collect();
+            let known = self.link.players.iter().find(|p| p.key == key && !key.is_empty()).map(|p| p.seat);
+            let free = (0..h.most).find(|s| self.link.players.iter().all(|p| p.seat != *s));
+            let why = if protocol != PROTOCOL || game != self.id.game || version != self.id.version {
+                Some("The host has another version of the game. Both need the same one.")
+            } else if h.guests.len() + 1 >= h.most as usize || known.or(free).is_none() {
+                Some("The game is full.")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                self.send(peer, Lane::Now, &Message::Refused { why: why.into() });
+                return self.wire.close(peer);
+            }
+            // The same computer again, before the old connection was known to be dead.
+            if let Some(old) = h.guests.iter().find(|g| g.key == key).map(|g| g.peer) {
+                self.wire.close(old);
+                self.gone(old, String::new(), w);
+            }
+            let Role::Host(h) = &mut self.role else { return };
+            let seat = known.or(free).unwrap_or(0);
+            h.guests.push(Guest { peer, key: key.clone(), name: clean.clone(), seat, fed: false, playing: false, wants_state: true, done: 0, eager: 0.0, last_check: 0 });
+            self.link.players.retain(|p| p.seat != seat);
+            self.link.players.push(Player { seat, name: clean, here: false, key, ping: 0, behind: 0 });
+            self.link.players.sort_by_key(|p| p.seat);
+            self.send(peer, Lane::Now, &Message::Welcome { seat });
+            return self.tell_players();
+        }
+        let Some(g) = h.guests.iter_mut().find(|g| g.peer == peer) else { return };
+        match m {
+            Message::Orders(l) => {
+                let seat = g.seat;
+                if !g.playing {
+                    return;
+                }
+                for mut o in l {
+                    g.eager += 1.0;
+                    // Names with an underscore and orders to nobody in particular are the engine's.
+                    if g.eager > MOST_ORDERS || o.node.is_empty() || o.method.starts_with('_') {
+                        continue;
+                    }
+                    o.seat = seat;
+                    h.pending.push(o);
+                }
+            }
+            Message::Done { epoch: e, beat } if e == epoch => {
+                g.done = g.done.max(beat.min(w.beat()));
+                if !g.playing && g.fed {
+                    g.playing = true;
+                    let (seat, name) = (g.seat, g.name.clone());
+                    h.pending.push(Order { seat, node: String::new(), method: "_PlayerJoined".into(), args: mote_core::net::pack(&[(seat as i64).into(), name.as_str().into()]) });
+                    if let Some(p) = self.link.players.iter_mut().find(|p| p.seat == seat) {
+                        p.here = true;
+                    }
+                    self.tell_players();
+                }
+            }
+            Message::Check { epoch: e, beat, sum } if e == epoch && beat > g.last_check => {
+                g.last_check = beat;
+                if let Some((_, parts)) = h.checks.iter().find(|c| c.0 == beat) {
+                    if total(parts) != sum {
+                        // Give the last repair time to arrive before the next.
+                        g.wants_state = true;
+                        g.last_check = beat + (rate * 2.0) as u64;
+                        self.stats.parted += 1;
+                        let m = Message::Differs { beat, parts: parts.iter().map(|(k, v)| (k.clone(), *v)).collect() };
+                        w.log(Level::Warning, "net", NodeId::NONE, format!("the game of {} differs at beat {beat}; sending it the whole state", g.name));
+                        self.send(peer, Lane::Bulk, &m);
+                    }
+                }
+            }
+            Message::Bye { .. } => {
+                self.wire.close(peer);
+                self.gone(peer, String::new(), w);
+            }
+            _ => {}
+        }
+        let _ = now;
+    }
+
+    fn hear_host(&mut self, peer: Peer, m: Message, w: &mut World) -> Option<Vec<u8>> {
+        let (now, rate) = (self.now, w.settings.tick_rate as u64);
+        let Role::Guest(g) = &mut self.role else { return None };
+        if g.host != Some(peer) {
+            return None;
+        }
+        g.heard = now;
+        match m {
+            Message::Refused { why } => self.lost(why, false),
+            Message::Bye { why } => self.lost(if why.is_empty() { "The host has ended the game.".into() } else { why }, false),
+            Message::Welcome { seat } => self.link.seat = seat,
+            Message::Players(p) => {
+                // What comes from outside is never trusted to be sensible.
+                self.link.players = p.into_iter().filter(|p| p.seat < mote_core::net::SEATS).take(mote_core::net::SEATS as usize).collect();
+            }
+            Message::Turn { epoch, to, orders } if epoch >= self.epoch => {
+                let t = g.turns.entry(epoch).or_default();
+                t.known = t.known.max(to);
+                t.orders.extend(orders);
+                // What a repair may need again.
+                while t.orders.front().is_some_and(|o| o.0 + rate * 60 < t.known) {
+                    t.orders.pop_front();
+                }
+            }
+            Message::State { epoch, beat, data } if epoch >= self.epoch => {
+                let data = unsqueeze(&data)?;
+                self.epoch = epoch;
+                g.turns = g.turns.split_off(&epoch);
+                let t = g.turns.entry(epoch).or_default();
+                t.known = t.known.max(beat);
+                (g.ready, g.least, g.since) = (true, u64::MAX, now);
+                g.last_checks.clear();
+                self.stats.states += 1;
+                self.stats.state_bytes = data.len();
+                self.link.state = "playing".into();
+                self.link.text.clear();
+                return Some(data);
+            }
+            Message::Differs { beat, parts } => {
+                self.stats.parted += 1;
+                if let Some((_, mine)) = g.last_checks.iter().find(|c| c.0 == beat) {
+                    let host: BTreeMap<_, _> = parts.into_iter().collect();
+                    let mut l: Vec<String> = host.iter().filter(|(k, v)| mine.get(*k) != Some(v)).map(|(k, _)| k.clone()).collect();
+                    l.extend(mine.keys().filter(|k| !host.contains_key(*k)).cloned());
+                    w.log(Level::Warning, "net", NodeId::NONE, format!("this game differs from the host's at beat {beat} in: {}", l.join(", ")));
+                    self.stats.differed = l;
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
+    fn tell_players(&mut self) {
+        let Role::Host(h) = &self.role else { return };
+        let to: Vec<Peer> = h.guests.iter().map(|g| g.peer).collect();
+        let m = Message::Players(self.link.players.clone());
+        to.into_iter().for_each(|p| self.send(p, Lane::Now, &m));
+    }
+
+    fn gone(&mut self, peer: Peer, why: String, _w: &mut World) {
+        match &mut self.role {
+            Role::Host(h) => {
+                h.strangers.retain(|s| s.0 != peer);
+                let Some(i) = h.guests.iter().position(|g| g.peer == peer) else { return };
+                let g = h.guests.remove(i);
+                if g.playing {
+                    h.pending.push(Order { seat: g.seat, node: String::new(), method: "_PlayerLeft".into(), args: mote_core::net::pack(&[(g.seat as i64).into()]) });
+                }
+                if let Some(p) = self.link.players.iter_mut().find(|p| p.seat == g.seat) {
+                    p.here = false;
+                }
+                // Somebody who never got to play leaves no seat behind.
+                if !g.playing && g.done == 0 {
+                    self.link.players.retain(|p| p.seat != g.seat || !p.name.is_empty() && p.key != g.key);
+                }
+                self.tell_players();
+            }
+            Role::Guest(g) if g.host == Some(peer) || g.host.is_none() => {
+                let again = g.ready;
+                self.lost(if why.is_empty() { "The connection to the host is lost.".into() } else { why }, again);
+            }
+            Role::Guest(_) => {}
+        }
+    }
+
+    /// The connection of a guest, or the opening of a game, came to an end.
+    fn lost(&mut self, why: String, again: bool) {
+        self.link.text = why;
+        if let Role::Guest(g) = &mut self.role {
+            if let Some(p) = g.host.take() {
+                self.wire.close(p);
+            }
+            if again {
+                let tried = g.again.map_or(0, |a| a.1);
+                g.again = Some((self.now + (1000.0 * 1.5f64.powi(tried.min(6) as i32)).min(10_000.0), tried + 1));
+                self.link.state = "waiting".into();
+                return;
+            }
+        }
+        self.link.state = "alone".into();
+        self.over = true;
+    }
+
+    /// Things that time brings.
+    fn keep_up(&mut self) {
+        let now = self.now;
+        match &mut self.role {
+            Role::Host(h) => {
+                let late: Vec<Peer> = h.strangers.iter().filter(|s| now - s.2 > 10_000.0).map(|s| s.0).collect();
+                h.strangers.retain(|s| now - s.2 <= 10_000.0);
+                late.into_iter().for_each(|p| self.wire.close(p));
+            }
+            Role::Guest(g) => {
+                if let Some((at, n)) = g.again {
+                    if now >= at {
+                        g.again = Some((now + 15_000.0, n));
+                        let code = g.code.clone();
+                        if let Err(e) = self.wire.join(&code) {
+                            self.link.text = e;
+                        }
+                    }
+                } else if g.ready && self.link.state != "loading" {
+                    self.link.state = if now - g.heard > 3000.0 { "waiting" } else { "playing" }.into();
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ the tick
+
+    /// What the next tick gets besides the player's own input.
+    pub fn next(&mut self, w: &World) -> Vec<InputEvent> {
+        let mut out = vec![];
+        if self.link != self.told && (self.now - self.told_at > 500.0 || quiet(&self.link) != quiet(&self.told)) {
+            (self.told, self.told_at) = (self.link.clone(), self.now);
+            out.push(InputEvent::Link(Box::new(self.link.clone())));
+        }
+        let beat = w.beat() + 1;
+        match &mut self.role {
+            Role::Host(h) => {
+                let rate = w.settings.tick_rate as u64;
+                let behind = h.guests.iter().filter(|g| g.playing).map(|g| w.beat().saturating_sub(g.done)).max().unwrap_or(0);
+                // A guest that cannot keep up slows the game for all, first to half speed, then until it is back.
+                if behind > rate * 3 && (w.tick % 2 == 0 || behind > rate * 8) {
+                    self.stats.waited += 1;
+                    out.push(InputEvent::Waiting);
+                    return out;
+                }
+                for o in std::mem::take(&mut h.pending) {
+                    out.push(InputEvent::Order(order(&o)));
+                    h.orders.push((beat, o));
+                }
+            }
+            Role::Guest(g) => {
+                let t = g.turns.get(&self.epoch).filter(|t| g.ready && t.known >= beat);
+                match t {
+                    Some(t) => {
+                        g.least = g.least.min(t.known - beat);
+                        out.extend(t.orders.iter().filter(|o| o.0 == beat).map(|o| InputEvent::Order(order(&o.1))));
+                    }
+                    None if g.ready => {
+                        (g.least, g.since) = (u64::MAX, self.now);
+                        self.stats.waited += 1;
+                        out.push(InputEvent::Waiting);
+                    }
+                    // Until the state is here, the game that was running goes on, such as a title picture.
+                    None => {}
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether to make another tick right away, because this computer is behind the host.
+    pub fn hurry(&mut self, w: &World) -> bool {
+        let Role::Guest(g) = &mut self.role else { return false };
+        let Some(t) = g.turns.get(&self.epoch).filter(|_| g.ready) else { return false };
+        let ahead = t.known.saturating_sub(w.beat());
+        if ahead > w.settings.tick_rate as u64 / 2 {
+            return true;
+        }
+        // Beats that stayed in hand for two seconds were never needed: give one back.
+        if self.now - g.since > 2000.0 {
+            let spare = g.least != u64::MAX && g.least > 2;
+            (g.least, g.since) = (u64::MAX, if spare { self.now - 1700.0 } else { self.now });
+            return spare && ahead > 0;
+        }
+        false
+    }
+
+    /// After each tick: send what it brought. `waited` tells that the shared game stood still in it.
+    pub fn after(&mut self, w: &mut World, waited: bool) {
+        let beat = w.beat();
+        let mut mine = vec![];
+        w.net_requests.retain(|r| match r {
+            NetRequest::Order(o) => {
+                mine.push(Order { seat: o.seat, node: o.node.clone(), method: o.method.clone(), args: o.packed.clone() });
+                false
+            }
+            _ => true,
+        });
+        let every = ((self.check_every * w.settings.tick_rate as f64) as u64).max(1);
+        let check = !waited && beat % every == 0;
+        let (epoch, seat, rate) = (self.epoch, self.link.seat, w.settings.tick_rate as f64);
+        let mut out: Vec<(Peer, Lane, Message)> = vec![];
+        match &mut self.role {
+            Role::Host(h) => {
+                for mut o in mine {
+                    o.seat = seat;
+                    h.pending.push(o);
+                }
+                for g in &mut h.guests {
+                    g.eager = (g.eager - MOST_ORDERS / rate).max(0.0);
+                }
+                if check && !h.guests.is_empty() {
+                    h.checks.push_back((beat, w.shared_parts()));
+                    if h.checks.len() > 16 {
+                        h.checks.pop_front();
+                    }
+                }
+                if !h.orders.is_empty() || beat >= h.sent_to + 2 || waited && beat > h.sent_to {
+                    let m = Message::Turn { epoch, to: beat, orders: std::mem::take(&mut h.orders) };
+                    out.extend(h.guests.iter().filter(|g| g.fed).map(|g| (g.peer, Lane::Now, m.clone())));
+                    h.sent_to = beat;
+                }
+                if h.guests.iter().any(|g| g.wants_state) && h.squeezing.is_empty() {
+                    // Turns go out up to this beat above, so the state fits exactly before the next one.
+                    if h.sent_to < beat {
+                        let m = Message::Turn { epoch, to: beat, orders: vec![] };
+                        out.extend(h.guests.iter().filter(|g| g.fed).map(|g| (g.peer, Lane::Now, m.clone())));
+                        h.sent_to = beat;
+                    }
+                    let data = w.save_snapshot();
+                    self.stats.states += 1;
+                    self.stats.state_bytes = data.len();
+                    let mut to = vec![];
+                    for g in h.guests.iter_mut().filter(|g| g.wants_state) {
+                        (g.wants_state, g.fed) = (false, true);
+                        to.push(g.peer);
+                    }
+                    let (tx, rx) = mpsc::channel();
+                    std::thread::spawn(move || tx.send(squeeze(&data)));
+                    h.squeezing.push((to, beat, rx));
+                }
+                h.squeezing.retain(|(to, beat, rx)| match rx.try_recv() {
+                    Ok(data) => {
+                        let m = Message::State { epoch, beat: *beat, data };
+                        out.extend(to.iter().map(|p| (*p, Lane::Bulk, m.clone())));
+                        false
+                    }
+                    Err(e) => e == mpsc::TryRecvError::Empty,
+                });
+                for g in &h.guests {
+                    let (ping, behind) = (self.wire.ping(g.peer).unwrap_or(0), if g.playing { (beat.saturating_sub(g.done) as f64 / rate * 1000.0) as u32 } else { 0 });
+                    if let Some(p) = self.link.players.iter_mut().find(|p| p.seat == g.seat) {
+                        (p.ping, p.behind) = (ping, behind);
+                    }
+                }
+            }
+            Role::Guest(g) => {
+                let Some(host) = g.host.filter(|_| g.ready) else { return };
+                if !mine.is_empty() {
+                    out.push((host, Lane::Now, Message::Orders(mine)));
+                }
+                if !waited && beat % 8 == 0 {
+                    out.push((host, Lane::Now, Message::Done { epoch, beat }));
+                }
+                if check {
+                    let parts = w.shared_parts();
+                    out.push((host, Lane::Now, Message::Check { epoch, beat, sum: total(&parts) }));
+                    g.last_checks.push_back((beat, parts));
+                    if g.last_checks.len() > 4 {
+                        g.last_checks.pop_front();
+                    }
+                }
+            }
+        }
+        for (p, l, m) in out {
+            if let Message::Orders(o) = &m {
+                if m.write().len() > MOST_NOW {
+                    w.log(Level::Error, "net", NodeId::NONE, format!("{} orders in one tick are too much to send; they are dropped", o.len()));
+                    continue;
+                }
+            }
+            self.send(p, l, &m);
+        }
+    }
+
+    /// The host has loaded another state, such as a saved game: everybody gets it.
+    pub fn reloaded(&mut self, w: &World) {
+        if !self.hosting() {
+            return self.leave("");
+        }
+        self.epoch += 1;
+        let old = w.input.link.clone();
+        self.take_seats(&old);
+        let Role::Host(h) = &mut self.role else { return };
+        h.pending.clear();
+        h.orders.clear();
+        h.checks.clear();
+        h.squeezing.clear();
+        h.sent_to = w.beat();
+        let mut again = vec![];
+        for g in &mut h.guests {
+            // Everybody keeps the seat they had in that game; whoever is new there gets a free one.
+            let players = &mut self.link.players;
+            let seat = players.iter().find(|p| p.key == g.key).map(|p| p.seat).or_else(|| (0..mote_core::net::SEATS).find(|s| players.iter().all(|p| p.seat != *s))).unwrap_or(g.seat);
+            players.retain(|p| p.seat != seat);
+            players.push(Player { seat, name: g.name.clone(), here: false, key: g.key.clone(), ping: 0, behind: 0 });
+            players.sort_by_key(|p| p.seat);
+            (g.seat, g.playing, g.wants_state, g.fed, g.done, g.last_check) = (seat, false, true, false, 0, 0);
+            again.push((g.peer, seat));
+        }
+        for (p, seat) in again {
+            self.send(p, Lane::Now, &Message::Welcome { seat });
+        }
+        self.tell_players();
+    }
+
+    /// Send a player away for good.
+    pub fn kick(&mut self, seat: u8, w: &mut World) {
+        let Role::Host(h) = &mut self.role else { return };
+        let Some(g) = h.guests.iter().find(|g| g.seat == seat) else { return };
+        let peer = g.peer;
+        h.banned.push(g.key.clone());
+        self.send(peer, Lane::Now, &Message::Bye { why: "The host has sent you away.".into() });
+        self.wire.close(peer);
+        self.gone(peer, String::new(), w);
+    }
+
+    /// End it for this computer. What remains to be told to the game is in [`Session::farewell`].
+    pub fn leave(&mut self, why: &str) {
+        let to: Vec<Peer> = match &self.role {
+            Role::Host(h) => h.guests.iter().map(|g| g.peer).chain(h.strangers.iter().map(|s| s.0)).collect(),
+            Role::Guest(g) => g.host.into_iter().collect(),
+        };
+        for p in to {
+            self.send(p, Lane::Now, &Message::Bye { why: String::new() });
+            self.wire.close(p);
+        }
+        (self.link.state, self.link.text) = ("alone".into(), why.into());
+        self.over = true;
+    }
+
+    /// Input for the first tick alone: the others have left, and the seats stay for when they come back.
+    pub fn farewell(&mut self) -> Vec<InputEvent> {
+        self.link.state = "alone".into();
+        self.link.code.clear();
+        let played = match &self.role {
+            Role::Host(_) => true,
+            Role::Guest(g) => g.ready,
+        };
+        let mut out = vec![];
+        for p in &mut self.link.players {
+            (p.ping, p.behind) = (0, 0);
+            if std::mem::take(&mut p.here) && p.seat != self.link.seat && played {
+                out.push(InputEvent::Order(mote_core::net::Order { seat: p.seat, method: "_PlayerLeft".into(), packed: mote_core::net::pack(&[(p.seat as i64).into()]), ..Default::default() }));
+            }
+        }
+        if !played {
+            self.link.players.clear();
+            self.link.seat = 0;
+        }
+        out.insert(0, InputEvent::Link(Box::new(self.link.clone())));
+        out
+    }
+}
+
+/// The link without what changes all the time.
+fn quiet(l: &Link) -> Link {
+    let mut l = l.clone();
+    l.players.iter_mut().for_each(|p| (p.ping, p.behind) = (0, 0));
+    l
+}
+
+fn order(o: &Order) -> mote_core::net::Order {
+    mote_core::net::Order { seat: o.seat, node: o.node.clone(), method: o.method.clone(), packed: o.args.clone(), args: vec![] }
+}
+
+/// One number for all parts.
+fn total(parts: &BTreeMap<String, u64>) -> u64 {
+    parts.iter().fold(0xcbf2_9ce4_8422_2325, |h, (k, v)| {
+        let h = k.bytes().fold(h, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
+        (h.rotate_left(23) ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    })
+}

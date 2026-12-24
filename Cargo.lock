@@ -1947,7 +1947,10 @@ dependencies = [
 name = "mote-net"
 version = "0.1.0"
 dependencies = [
+ "bincode",
+ "miniz_oxide 0.9.1",
  "mote-core",
+ "serde",
 ]
 
 [[package]]
