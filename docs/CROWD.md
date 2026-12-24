@@ -50,6 +50,9 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
   not, there is an error that says so; give `{"move": "Trot", "speed": 2.5}`.
 - **Things in hands** are a `CrowdInstance3D` in a `BoneAttachment3D`. Its `look` says who has one. They are in
   metres, also when the skeleton is in centimetres.
+- **A fist around it**: `grips = {"RightHand": {"move": "Sword_Idle", "look": 4}}` keeps the bones below that one as they
+  are at the start of the move, for units whose `look` shares a bit, whatever the arm does. The model needs bones for
+  its fingers; `"fingers": "few"` in [KIT.md](KIT.md) makes the smallest set.
 - `tint` names the materials that take the unit's color. `model_scale` and `model_turn` fit the model in.
 - `far_model` is a simpler file with the same bones, drawn for units lower than `far_pixels` (90) in the picture.
 - Not possible yet: legs that walk under arms that aim, and faces (morph targets).

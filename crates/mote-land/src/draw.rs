@@ -288,7 +288,7 @@ impl View {
     pub fn draw(&mut self, land: &Arc<Land>, felled: &BTreeSet<i64>, hidden: &BTreeSet<u32>, part: &str, detail: f32, eye: Vec3, out: &mut Vec<Made>) {
         self.hide(land, hidden);
         self.choose(land, felled, part, detail, eye);
-        let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, 0.0, 0.0], id: 0, pose_age: f32::INFINITY } };
+        let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, 0.0, 0.0], id: 0, look: 0, pose_age: f32::INFINITY } };
         let close = |k: &Key, t: &Tile| k.0 == LEAF && t.away(*k, eye) < MODELS * detail;
         if part == "near_houses" {
             let Some(models) = &self.models else { return };
@@ -301,7 +301,7 @@ impl View {
                     }
                     let (color, tone) = walls(&land.recipe.houses[h.kind], &mut looks(h));
                     let color = (mote_core::value::parse_color(color).unwrap_or(Vec4::ONE) * tone.sqrt()).with_w(1.0);
-                    let at = Placed { position: Vec3::new(h.at.x as f32, h.y, h.at.y as f32), yaw: h.quarter as f32 * std::f32::consts::FRAC_PI_2, scale: 1.0, color, custom: [0.0; 4], id: i as i64, pose_age: f32::INFINITY };
+                    let at = Placed { position: Vec3::new(h.at.x as f32, h.y, h.at.y as f32), yaw: h.quarter as f32 * std::f32::consts::FRAC_PI_2, scale: 1.0, color, custom: [0.0; 4], id: i as i64, look: 0, pose_age: f32::INFINITY };
                     out.extend(models[h.kind].iter().map(|m| Made { mesh: m.clone(), at }));
                 }
             }
@@ -1537,7 +1537,7 @@ fn woods(land: &Land, felled: &BTreeSet<i64>, k: Key) -> Woods {
     if k.0 <= TREES_NEAR {
         let single = found.iter().map(|t| {
             let tone = 0.85 + (t.id * 7919 % 97) as f32 / 97.0 * 0.15;
-            (t.kind * SHAPES + (t.id % SHAPES as i64) as usize, Placed { position: Vec3::new(t.at.x as f32, t.y, t.at.y as f32), yaw: t.turn.to_radians(), scale: t.size, color: Vec4::new(tone, 1.0, tone * 0.95, 1.0), custom: [0.0, 0.0, 0.0, (t.id % 1000) as f32 / 1000.0], id: 0, pose_age: f32::INFINITY })
+            (t.kind * SHAPES + (t.id % SHAPES as i64) as usize, Placed { position: Vec3::new(t.at.x as f32, t.y, t.at.y as f32), yaw: t.turn.to_radians(), scale: t.size, color: Vec4::new(tone, 1.0, tone * 0.95, 1.0), custom: [0.0, 0.0, 0.0, (t.id % 1000) as f32 / 1000.0], id: 0, look: 0, pose_age: f32::INFINITY })
         }).collect();
         let mut b = Build::default();
         let s = land.surface(corner - 2.0, k.0 as f64 / 32.0, 35, For::Sight);

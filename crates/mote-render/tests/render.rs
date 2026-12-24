@@ -633,6 +633,29 @@ fn a_roof_opens_over_what_should_stay_in_sight() {
     }
 }
 
+/// What thins out leaves a trace of its foremost layer only, over whatever is behind, without speckles.
+#[test]
+fn a_roof_thins_out_like_mist() {
+    let mut seen = vec![];
+    for open in ["", ", 0.25"] {
+        let mut g = game("", &"[Node3D] Root\n  [WorldEnvironment] E\n    environment = {\"tonemap\": \"none\"}\n  [Camera3D] C\n    position = [0, 10, 0]\n    rotation_degrees = [-90, 0, 0]\n    fov = 60\n    reveal = [[0, 0.5, 0, 2OPEN]]\n  [MeshInstance3D] Roof\n    mesh = \"box\"\n    size = [30, 0.1, 30]\n    position = [0, 4, 0]\n    material = {\"albedo\": \"#ff0000\", \"unshaded\": true, \"shader\": \"roof.wgsl\"}\n  [MeshInstance3D] Below\n    mesh = \"box\"\n    size = [30, 0.1, 30]\n    position = [0, 3, 0]\n    material = {\"albedo\": \"#0000ff\", \"unshaded\": true, \"shader\": \"roof.wgsl\"}\n  [MeshInstance3D] Floor\n    mesh = \"box\"\n    size = [60, 0.1, 60]\n    material = {\"albedo\": \"#00ff00\", \"unshaded\": true}\n".replace("OPEN", open));
+        g.files.0.borrow_mut().insert("roof.wgsl".into(), b"fn surface(in: SurfaceIn, base: Surface) -> Surface { var s = base; s.veil = 0.75 * smoothstep(0.0, 0.8, hiding(in.world_position, 2.0)); return s; }"[..].into());
+        g.steps(1);
+        let i = g.draw();
+        assert!(g.problems().is_empty());
+        let [r, green, b] = px(&i, 160, 90)[..3] else { panic!() };
+        seen.push(green);
+        if !open.is_empty() { break; }
+        // A quarter of red over green, in linear light, and none of the blue between them.
+        assert!((130..146).contains(&r) && (218..232).contains(&green) && b < 6, "{r} {green} {b}");
+        assert!(px(&i, 4, 90)[0] > 250 && px(&i, 4, 90)[1] < 5, "solid away from it: {:?}", px(&i, 4, 90));
+        // Smooth all the way from one to the other.
+        let row: Vec<i32> = (4..160).map(|x| px(&i, x, 90)[1] as i32).collect();
+        assert!(row.windows(2).all(|w| w[1] >= w[0] - 1 && w[1] - w[0] < 24), "{row:?}");
+    }
+    assert!(seen[1] > 60 && seen[1] < seen[0] - 40, "it fades in: {seen:?}");
+}
+
 #[test]
 fn missing_and_changed_images() {
     let mut g = game("", "[Node2D] Root\n  [Sprite2D] A\n    texture = \"tow.png\"\n    position = [160, 90]\n    size = [64, 64]\n");

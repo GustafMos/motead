@@ -1115,14 +1115,16 @@ public partial class CrowdInstance3D : MeshInstance3D
     public float FarPixels { get => Prop.Float(this, 27); set => Prop.Set(this, 27, value); }
     /// <summary>Moves of the model by pose: <c>{"0": {"stand": "Idle", "walk": "Walk", "run": "Run"}, "1": "Aim"}</c>. A list of moves is spread over the units. A move can also be <c>{"move": "Walk", "speed": 1.3, "rate": 1, "loop": true}</c>; <c>speed</c> is what fits the feet, in metres per second, and is found out for people. Without pose 0 the usual names are looked for. Reading gives a copy; assign it again to change it. Default {}.</summary>
     public Dictionary<string, Variant> Moves { get => Prop.Variant(this, 28).AsDictionary(); set => Prop.Set(this, 28, value); }
+    /// <summary>Hands that hold something: <c>{"RightHand": {"move": "Sword_Idle", "look": 4}}</c>. Whatever the arm does, all bones below the named one stay as they are at the start of that move, for units whose <c>look</c> shares a bit. Several for one bone go in a list. Reading gives a copy; assign it again to change it. Default {}.</summary>
+    public Dictionary<string, Variant> Grips { get => Prop.Variant(this, 29).AsDictionary(); set => Prop.Set(this, 29, value); }
     /// <summary>Seconds of cross-fade between moves. Range 0..2. Default 0.2.</summary>
-    public double BlendTime { get => Prop.Double(this, 29); set => Prop.Set(this, 29, value); }
+    public double BlendTime { get => Prop.Double(this, 30); set => Prop.Set(this, 30, value); }
     /// <summary>Names of the materials of the model that take the color of the unit, separated by commas; empty for all. Default "".</summary>
-    public string Tint { get => Prop.Str(this, 30); set => Prop.Set(this, 30, value); }
+    public string Tint { get => Prop.Str(this, 31); set => Prop.Set(this, 31, value); }
     /// <summary>Degrees to turn the model by. People turn the right way by themselves, other models should look along +z. Default 0.</summary>
-    public float ModelTurn { get => Prop.Float(this, 31); set => Prop.Set(this, 31, value); }
+    public float ModelTurn { get => Prop.Float(this, 32); set => Prop.Set(this, 32, value); }
     /// <summary>Factor for the size of the model. Range 0.0001..10000. Default 1.</summary>
-    public float ModelScale { get => Prop.Float(this, 32); set => Prop.Set(this, 32, value); }
+    public float ModelScale { get => Prop.Float(this, 33); set => Prop.Set(this, 33, value); }
 }
 
 /// <summary>Draws one part of the landscape that <c>land.open</c> made, out to the horizon: fine near the camera, coarser far away. Its shader gets measures of the place instead of colors, see LAND.md.</summary>
@@ -1396,7 +1398,7 @@ public partial class Camera3D : Node3D
     public float Near { get => Prop.Float(this, 17); set => Prop.Set(this, 17, value); }
     /// <summary>Farthest visible distance. Range 0.1..10000000. Default 1000.</summary>
     public float Far { get => Prop.Float(this, 18); set => Prop.Set(this, 18, value); }
-    /// <summary>Places that should stay in sight as [[x, y, z, radius], ...], the first 16. Shaders open up in front of them with <c>revealed</c>. Reading gives a copy; assign it again to change it. Default [].</summary>
+    /// <summary>Places that should stay in sight as [[x, y, z, radius], ...], the first 16. A fifth number from 0 to 1 says how far it is open, to fade one in. Shaders open up in front of them with <c>revealed</c>. Reading gives a copy; assign it again to change it. Default [].</summary>
     public List<Variant> Reveal { get => Prop.Variant(this, 19).ToList<Variant>(); set => Prop.Set(this, 19, Variant.FromList(value)); }
     /// <summary>How much of what opens for <c>reveal</c> also lets the light of the sun through, so that such a place in a wood is not dark. 0 keeps the whole shadow. Range 0..1. Default 0.</summary>
     public float RevealLight { get => Prop.Float(this, 20); set => Prop.Set(this, 20, value); }

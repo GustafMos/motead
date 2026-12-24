@@ -19,13 +19,14 @@ struct Globals {
     sky_horizon: vec4<f32>,
     ground: vec4<f32>,
     counts: vec4<u32>,       // suns, then light grid x, y, z
-    grid: vec4<f32>,         // depth slice = log2(depth) * x + y; z 1: alpha says how many samples of a pixel are covered
+    grid: vec4<f32>,         // depth slice = log2(depth) * x + y; z 1: alpha says how many samples of a pixel are covered; w: Camera3D.reveal_light
     origin: vec4<f32>,       // all other positions count from here
     wind: vec4<f32>,         // metres per second along x and z, cloud shadows, wetness
     suns: array<Sun, 4>,
     cascades: array<mat4x4<f32>, 3>,
     cascade_info: array<vec4<f32>, 3>,  // end distance, size of a texel in metres
     reveal: array<vec4<f32>, 16>,       // places that should stay in sight, with a radius
+    open: array<vec4<f32>, 4>,          // how far each of them is open
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var joint_tex: texture_2d<f32>;
@@ -162,7 +163,7 @@ fn direct_light(s: Shading, p: vec3<f32>, geometric_n: vec3<f32>, frag: vec2<f32
         let sun = g.suns[i];
         var c = brdf(s, sun.dir.xyz);
         if sun.dir.w > 0.0 && any(c > vec3<f32>(0.0)) {
-            c *= sun_shadow(p, geometric_n, depth);
+            c *= mix(sun_shadow(p, geometric_n, depth), 1.0, lifted(p));
         }
         if i == 0u && g.wind.z > 0.0 { c *= 1.0 - g.wind.z * cloud(p + g.origin.xyz); }
         sum += c * sun.color.rgb;
@@ -259,9 +260,48 @@ fn revealed(at: vec3<f32>) -> f32 {
         } else {
             aside *= far / max(along, 1e-3);
         }
-        most = max(most, (1.0 - smoothstep(0.6, 1.0, aside / r.w)) * smoothstep(0.2, 1.0, far - along) * step(0.0, along));
+        most = max(most, g.open[i / 4][i % 4] * (1.0 - smoothstep(0.6, 1.0, aside / r.w)) * smoothstep(0.2, 1.0, far - along) * step(0.0, along));
     }
     return most * g.origin.w;
+}
+/// The same without an edge: 1 and more in the middle of an opening, falling softly to 0 at `reach` times its radius.
+/// Only what stands on the camera's side of a place counts. Openings that lie near each other add up and flow together. For `Surface.veil`, with noise of your own.
+fn hiding(at: vec3<f32>, reach: f32) -> f32 {
+    let p = at - g.origin.xyz - g.camera.xyz;
+    var all_ = 0.0;
+    for (var i = 0; i < 16; i++) {
+        let r = g.reveal[i];
+        if r.w <= 0.0 { continue; }
+        var to = r.xyz - g.camera.xyz;
+        if g.forward.w > 0.5 { to = g.forward.xyz * dot(to, g.forward.xyz); }
+        let far = length(to);
+        let dir = to / max(far, 1e-3);
+        let along = dot(p, dir);
+        var aside = length(p - dir * along);
+        if g.forward.w > 0.5 {
+            let q = p - (r.xyz - g.camera.xyz);
+            aside = length(q - g.forward.xyz * dot(q, g.forward.xyz));
+        } else {
+            aside *= far / max(along, 1e-3);
+        }
+        let near = max(1.0 - aside / (r.w * reach), 0.0);
+        // A tall wall behind the place reaches closer to the camera than the place itself, and hides nothing.
+        let flat_ = length(dir.xz);
+        let before = mix(1.0, smoothstep(-2.0, 0.5, dot((r.xyz - g.camera.xyz - p).xz, dir.xz / max(flat_, 1e-3))), smoothstep(0.05, 0.2, flat_));
+        all_ += g.open[i / 4][i % 4] * near * near * (3.0 - 2.0 * near) * 1.25 * smoothstep(0.2, 1.4, far - along) * step(0.0, along) * before;
+    }
+    return all_ * g.origin.w;
+}
+/// How much a place is lit although something stands between it and the sun: only what lies in an opening.
+fn lifted(p: vec3<f32>) -> f32 {
+    var most = 0.0;
+    if g.grid.w <= 0.0 { return most; }
+    for (var i = 0; i < 16; i++) {
+        let r = g.reveal[i];
+        if r.w <= 0.0 { continue; }
+        most = max(most, (1.0 - smoothstep(0.3, 2.2, distance(p, r.xyz) / r.w)) * g.open[i / 4][i % 4]);
+    }
+    return most * g.grid.w;
 }
 /// How much of the sun a cloud takes away over a place, 0..1.
 fn cloud(at: vec3<f32>) -> f32 {

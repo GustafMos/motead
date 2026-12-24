@@ -16,6 +16,7 @@ fn kinds() -> Vec<String> {
         r#"{"kind": "person", "age": "child", "dead": true}"#,
         r#"{"kind": "person", "age": "baby", "dead": 0.8}"#,
         r#"{"kind": "person", "age": "old", "gas_mask": true, "fingers": false, "triangles": 1000}"#,
+        r#"{"kind": "person", "fingers": "few", "triangles": 1500}"#,
     ].map(String::from).into();
     all.extend([
         r#"{"kind": "animal", "breed": "noriker", "triangles": 1500, "texture": 256}"#,

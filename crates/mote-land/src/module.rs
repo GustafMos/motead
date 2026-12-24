@@ -560,7 +560,7 @@ impl Module for Lands {
                 return;
             }
             let y = *heights.entry(((at.x / 2.0).floor() as i32, (at.y / 2.0).floor() as i32)).or_insert_with(|| land.height(at));
-            out.push(Placed { position: Vec3::new(at.x as f32, y, at.y as f32), yaw, scale: look.scale, color: look.color, custom: [walked, speed, k.pose, look.seed], id: -1 - p as i64, pose_age: f32::INFINITY });
+            out.push(Placed { position: Vec3::new(at.x as f32, y, at.y as f32), yaw, scale: look.scale, color: look.color, custom: [walked, speed, k.pose, look.seed], id: -1 - p as i64, look: look.bits, pose_age: f32::INFINITY });
         });
     }
     fn made(&self, w: &World, node: NodeId, eye: Vec3, out: &mut Vec<Made>) {

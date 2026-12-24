@@ -215,6 +215,8 @@ pub struct Placed {
     /// Given to the material's shader as `custom`: metres walked, speed, pose and seed.
     pub custom: [f32; 4],
     pub id: i64,
+    /// Its `look`.
+    pub look: i64,
     /// Seconds since the pose was set; infinite when it always was so.
     pub pose_age: f32,
 }
