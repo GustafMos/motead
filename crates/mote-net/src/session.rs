@@ -657,6 +657,18 @@ impl Session {
         }
     }
 
+    /// Wait until states that are being packed are ready to go out. For tests, whose clock would run ahead of it.
+    pub fn settle(&mut self) {
+        let Role::Host(h) = &mut self.role else { return };
+        for (_, _, rx) in &mut h.squeezing {
+            if let Ok(data) = rx.recv() {
+                let (tx, ready) = mpsc::channel();
+                let _ = tx.send(data);
+                *rx = ready;
+            }
+        }
+    }
+
     /// The host has loaded another state, such as a saved game: everybody gets it.
     pub fn reloaded(&mut self, w: &World) {
         if !self.hosting() {

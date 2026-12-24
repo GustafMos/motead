@@ -123,7 +123,13 @@ impl Table {
         for _ in 0..ticks {
             NOW.with(|n| n.set(n.get() + 1000.0 / 60.0));
             self.net.pass(1000.0 / 60.0);
-            self.games.iter_mut().for_each(|g| g.step(vec![]));
+            for g in &mut self.games {
+                g.step(vec![]);
+                // Packing takes its own time, and this clock does not wait for it.
+                if let Some(s) = g.session_mut() {
+                    s.settle();
+                }
+            }
         }
     }
     fn call(&mut self, i: usize, m: &str, a: &[Value]) -> Value {
