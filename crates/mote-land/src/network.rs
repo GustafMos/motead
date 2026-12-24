@@ -1,7 +1,7 @@
 //! Where people settled, and the roads and the railway between them.
 
 use crate::noise::{hash, noise, Rng};
-use crate::recipe::{Layout, Place, Recipe, Road};
+use crate::recipe::{BarrierKind, Layout, Place, Recipe, Road};
 use crate::relief::{mix, soften, Low, Relief, AROUND, CELL};
 use mote_core::glam::DVec2;
 use std::cmp::Reverse;
@@ -40,6 +40,36 @@ pub struct Way {
     pub length: f32,
 }
 
+/// A great forest.
+pub struct Wood {
+    pub name: String,
+    pub at: DVec2,
+    pub radius: f32,
+}
+pub struct Broken {
+    /// At the side of the land, with nothing behind it.
+    pub last: bool,
+    /// Where the bridge begins on the near side, and where what is left of it hangs into the water.
+    pub bank: DVec2,
+    pub end: DVec2,
+    /// Height of the deck.
+    pub y: f32,
+    /// Which way it led.
+    pub along: DVec2,
+    /// What still stands in the water: middle, upper end.
+    pub piers: Vec<(DVec2, f32)>,
+}
+pub struct Climb {
+    pub foot: DVec2,
+    /// The place on the way, if the recipe has one.
+    pub refuge: Option<usize>,
+    pub end: DVec2,
+    /// Its road.
+    pub road: usize,
+    /// Point of the road from where it is too steep to walk with free hands.
+    pub iron: usize,
+}
+
 #[derive(Default)]
 pub struct Network {
     pub sites: Vec<Site>,
@@ -55,6 +85,17 @@ pub struct Network {
     pub on_road: HashMap<u32, DVec2>,
     /// Neighbouring points of the relief that a road connects.
     pub links: std::collections::HashSet<(u32, u32)>,
+    pub forests: Vec<Wood>,
+    /// Bridges that do not lead across any more: all over the rivers at the sides, and some others.
+    pub broken: Vec<Broken>,
+    /// Where one can pass each wall: middle, half of the width, and whether a road leads through.
+    pub gaps: Vec<(DVec2, f32, bool)>,
+    /// Trails up the wall, none of which leads over it.
+    pub climbs: Vec<Climb>,
+    /// For each point of the relief: 1 at a ford, 2 in a great forest, 4 on a road.
+    pub marks: Vec<u8>,
+    /// Level places cut into slopes: middle, radius, height.
+    pub shelves: Vec<(DVec2, f32, f32)>,
     /// Places on the railway in order, and the point of `rails` where they lie.
     pub stations: Vec<(usize, usize)>,
 }
@@ -68,14 +109,26 @@ impl Network {
     pub fn new(r: &Recipe, l: &Relief) -> Network {
         let mut n = Network::default();
         n.settle(r, l);
-        let mut grid = Roads { l, edges: BTreeMap::new() };
+        n.grow(r, l);
+        let mut grid = Roads { l, edges: BTreeMap::new(), touched: vec![false; l.n * l.n], barred: r.edge.is_some() };
         n.connect(r, l, &mut grid);
+        let ends = n.ends(r, l, &mut grid);
         n.chains(l, &grid);
+        n.open_walls(r, l, false);
+        n.wreck(r, l);
+        for (side, i, kind) in ends.0 {
+            n.blow_up(l, side, i, kind);
+        }
+        for i in ends.1 {
+            n.climb(r, l, i);
+        }
+        n.at_node.resize(n.nodes.len(), vec![]);
         n.near_roads = n.sites.iter().map(|s| {
             let reach = s.radius as f64 * 1.3 + 40.0;
             (0..n.roads.len()).filter(|w| n.roads[*w].points.iter().any(|p| (p.at - s.at).length_squared() < reach * reach)).collect()
         }).collect();
         n.railway(r, l);
+        n.open_walls(r, l, true);
         n
     }
 
@@ -132,6 +185,383 @@ impl Network {
                 self.sites.push(Site { place: pi, band, name, at, radius: p.radius, angle, people, node: 0 });
             }
         }
+    }
+
+    /// Forests lie where the fewest people live.
+    fn grow(&mut self, r: &Recipe, l: &Relief) {
+        for (k, f) in r.forests.iter().enumerate() {
+            let mut rng = Rng::new(l.seed ^ 0x780, k as i64, 0);
+            for i in 0..f.count {
+                let radius = rng.range(f.radius.0, f.radius.1);
+                let mut best: Option<(f32, DVec2)> = None;
+                for _ in 0..500 {
+                    let at = DVec2::new(rng.range(-1.0, 1.0) as f64, rng.range(-1.0, 1.0) as f64) * (l.half - radius as f64);
+                    let m = mix(r, l.seed, at);
+                    let g = l.index(at);
+                    if l.height[g] < 5.0 || l.border_at(g) != 0 || l.is_wall(at) || !f.bands.is_empty() && !f.bands.contains(&r.bands[if m.2 < 0.5 { m.0 } else { m.1 }].name) {
+                        continue;
+                    }
+                    let people: f32 = self.sites.iter().filter(|s| s.at.distance(at) < (radius + s.radius) as f64).map(|s| 4.0 + s.people as f32).sum();
+                    let others: f32 = self.forests.iter().map(|o| ((o.radius + radius) * 1.3 - o.at.distance(at) as f32).max(0.0)).sum();
+                    let price = people + others;
+                    if best.is_none_or(|b| price < b.0) {
+                        best = Some((price, at));
+                    }
+                }
+                let Some((_, at)) = best else { continue };
+                self.forests.push(Wood { name: f.names.get(i).cloned().unwrap_or_default(), at, radius });
+            }
+        }
+    }
+
+    /// Lead roads to where bridges stood and trails begin.
+    fn ends(&self, r: &Recipe, l: &Relief, grid: &mut Roads) -> (Vec<(f64, usize, Road)>, Vec<usize>) {
+        let Some(e) = &r.edge else { return Default::default() };
+        let (mut bridges, mut climbs) = (vec![], vec![]);
+        let town = |p: DVec2| self.sites.iter().filter(|s| is_town(r, s)).map(|s| (s.at.distance(p), r.places[s.place].road)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((0.0, Road::Side));
+        for (rim, side) in l.rims.iter().zip([-1.0, 1.0]) {
+            // Not at the spring and not in the mouth.
+            let good: Vec<usize> = rim.iter().filter(|p| p.half > e.river_half * 0.8 && p.level > 1.5).map(|p| l.index(p.at - DVec2::X * side * (p.half as f64 + 170.0))).filter(|i| l.border_at(*i) == 0 && l.height[*i] > 1.5 && l.slope(*i) < 0.5).collect();
+            for part in good.chunks(good.len().div_ceil(e.bridges.max(1)).max(1)).take(e.bridges) {
+                // Where most people wanted to cross.
+                let Some(i) = part.iter().copied().min_by(|a, b| town(l.at(*a)).0.total_cmp(&town(l.at(*b)).0)) else { continue };
+                let kind = town(l.at(i)).1.max(Road::Side);
+                grid.find(i, None, kind);
+                bridges.push((side, i, kind));
+            }
+        }
+        for k in 0..if e.wall > 0.0 { e.climbs } else { 0 } {
+            let wide = l.half - e.inset as f64 * 1.8;
+            let x = (((k as f64 + 0.5) / e.climbs as f64) * 2.0 - 1.0) * wide;
+            let foot = (-12..=12).map(|d| x + d as f64 * (wide / e.climbs as f64 * 0.07)).filter_map(|x| l.wall_z(x).map(|z| l.index(DVec2::new(x, z + 60.0))));
+            let Some(i) = foot.filter(|i| l.border_at(*i) == 0 && l.water[*i].is_nan()).min_by(|a, b| (town(l.at(*a)).0 + l.slope(*a) as f64 * 3000.0).total_cmp(&(town(l.at(*b)).0 + l.slope(*b) as f64 * 3000.0))) else { continue };
+            grid.find(i, None, Road::Track);
+            climbs.push(i);
+        }
+        (bridges, climbs)
+    }
+
+    /// Bridges that lead across, each from the ground before it to the ground behind it.
+    pub fn bridges(&self) -> Vec<Vec<WayPoint>> {
+        let mut out = vec![];
+        for w in &self.roads {
+            let p = &w.points;
+            let mut from = None;
+            for k in 0..=p.len() {
+                match (k < p.len() && p[k].free, from) {
+                    (true, None) => from = Some(k),
+                    (false, Some(a)) => {
+                        // One that ends in the air is broken.
+                        let hangs = |end: bool, node: usize| end && self.at_node[node].len() < 2;
+                        if !hangs(a == 0, w.ends.0) && !hangs(k == p.len(), w.ends.1) {
+                            out.push(p[a.saturating_sub(2)..(k + 2).min(p.len())].to_vec());
+                        }
+                        from = None;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
+    /// Break bridges as long as every place can still be reached.
+    fn wreck(&mut self, r: &Recipe, l: &Relief) {
+        if r.bridges_down <= 0.0 {
+            return;
+        }
+        // Where roads cross water: the middle of what is off the ground.
+        let mut found: Vec<DVec2> = vec![];
+        for w in &self.roads {
+            let mut from = None;
+            for (k, p) in w.points.iter().enumerate() {
+                match (p.free, from) {
+                    (true, None) => from = Some(k),
+                    (false, Some(a)) => {
+                        if a > 1 && k + 2 < w.points.len() {
+                            found.push(w.points[(a + k - 1) / 2].at);
+                        }
+                        from = None;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut rng = Rng::new(l.seed ^ 0x7a0, 0, 0);
+        let mut order: Vec<(u64, DVec2)> = found.iter().map(|p| (rng.next(), *p)).collect();
+        order.sort_by_key(|o| o.0);
+        let mut left = (found.len() as f32 * r.bridges_down).round() as usize;
+        for (_, at) in order {
+            if left == 0 {
+                break;
+            }
+            left -= self.break_bridge(l, at, &mut rng) as usize;
+        }
+    }
+    fn break_bridge(&mut self, l: &Relief, at: DVec2, rng: &mut Rng) -> bool {
+        let Some((w, k)) = self.roads.iter().enumerate().find_map(|(i, w)| w.points.iter().position(|p| p.at.distance(at) < 0.01).map(|k| (i, k))) else { return false };
+        let points = self.roads[w].points.clone();
+        let (a, b) = (points[..k].iter().rposition(|p| !p.free).unwrap_or(0) + 1, k + points[k..].iter().position(|p| !p.free).unwrap_or(points.len() - 1 - k) - 1);
+        let (one, two) = self.roads[w].ends;
+        if a >= b || a < 2 || b + 3 > points.len() || self.sites.iter().any(|s| s.radius > 100.0 && s.at.distance(at) < s.radius as f64 + 250.0) {
+            return false;
+        }
+        let Some((level, half)) = l.rivers_at(at).min_by(|x, y| x.1.total_cmp(&y.1)).map(|(r, _, t)| (r[0].level + (r[1].level - r[0].level) * t, r[0].half)) else { return false };
+        let place = &self.on_road;
+        let whole = |i: u32| place.get(&i).copied().unwrap_or_else(|| l.at(i as usize));
+        let gone: Vec<(u32, u32)> = self.links.iter().filter(|(i, o)| {
+            let (i, o) = (whole(*i), whole(*o));
+            i.distance(at) < 400.0 && crate::bins::to_line(at, i, o).0 < half + 25.0
+        }).copied().collect();
+        self.links.retain(|k| !gone.contains(k));
+        if !self.joined(l, l.index(points[a - 1].at), l.index(points[b + 1].at)) {
+            self.links.extend(gone);
+            return false;
+        }
+        // What hangs into the water on both sides.
+        let wide = points[a].at.distance(points[b].at);
+        let dir = (points[b].at - points[a].at).normalize_or(DVec2::X);
+        let hang = |from: &WayPoint, dir: DVec2, far: f64| {
+            [WayPoint { at: from.at + dir * far, ..*from }, WayPoint { at: from.at + dir * (far + 6.0), y: level - 1.6, free: true, town: false }]
+        };
+        // At least half of it is gone, however small the river.
+        let mut left = || (wide * rng.range(0.14, 0.26) as f64 - 5.0).max(0.2);
+        let (first, last) = (left(), left());
+        let mut near: Vec<WayPoint> = points[..=a].to_vec();
+        near.extend(hang(&points[a], dir, first));
+        let mut far: Vec<WayPoint> = points[b..].iter().rev().copied().collect();
+        far.extend(hang(&points[b], -dir, last));
+        let kind = self.roads[w].kind;
+        let (p, q) = (near[near.len() - 1].at, far[far.len() - 1].at);
+        let gap = p.distance(q);
+        let piers = (1..(gap / 14.0) as usize).map(|k| (p.lerp(q, k as f64 * 14.0 / gap), level + rng.range(-0.8, 2.0))).collect();
+        self.broken.push(Broken { last: false, bank: points[a].at, end: p, along: dir, y: points[a].y, piers });
+        // The first half takes the place of the whole.
+        self.at_node[two].retain(|o| *o != w);
+        self.nodes.push(p);
+        self.at_node.resize(self.nodes.len(), vec![]);
+        let end = self.nodes.len() - 1;
+        self.at_node[end].push(w);
+        let length = near.windows(2).map(|w| w[0].at.distance(w[1].at) as f32).sum();
+        self.roads[w] = Way { kind, ends: (one, end), points: near, length };
+        self.add_way(kind, two, far);
+        true
+    }
+    /// Can one still walk from one point of the grid to another, over land and what bridges are left?
+    fn joined(&self, l: &Relief, from: usize, to: usize) -> bool {
+        // From both ends in turn, as the smaller side is known sooner.
+        let mut of = vec![0u8; l.n * l.n];
+        let mut open = [std::collections::VecDeque::from([from]), std::collections::VecDeque::from([to])];
+        (of[from], of[to]) = (1, 2);
+        if from == to {
+            return true;
+        }
+        loop {
+            for (k, mine) in [(0, 1u8), (1, 2u8)] {
+                let Some(i) = open[k].pop_front() else { return false };
+                for (d, dir) in AROUND.iter().enumerate() {
+                    let Some(o) = l.beside(i, *dir).filter(|o| of[*o] != mine) else { continue };
+                    let road = self.links.contains(&(i.min(o) as u32, i.max(o) as u32));
+                    // Straight steps only, so that nobody slips through a river between two of its points.
+                    let dry = || d < 4 && l.water[o].is_nan() && l.height[o] > 0.5 && l.border_at(o) == 0 && !l.mined(o) && (l.height[i] - l.height[o]).abs() < 60.0 && !self.walled(l, i, o);
+                    if road || dry() {
+                        if of[o] != 0 {
+                            return true;
+                        }
+                        of[o] = mine;
+                        open[k].push_back(o);
+                    }
+                }
+            }
+        }
+    }
+    /// Roads and rails lead through walls, and here and there somebody has blown a hole into one.
+    fn open_walls(&mut self, r: &Recipe, l: &Relief, rails: bool) {
+        for (line, b) in l.lines.iter().zip(&r.barriers).filter(|b| b.0.kind == BarrierKind::Wall) {
+            let ways = self.roads.iter().filter(|_| !rails).map(|w| (&w.points, w.kind.half() + 1.6)).chain([(&self.rails, 4.0)]);
+            let mut gates = vec![];
+            for (points, half) in ways {
+                for w in points.windows(2) {
+                    let (a, b) = (line.off(w[0].at), line.off(w[1].at));
+                    // A tunnel leads below it, far from the wall.
+                    if (a > 0.0) != (b > 0.0) {
+                        gates.push((w[0].at.lerp(w[1].at, a / (a - b)), half, true));
+                    }
+                }
+            }
+            if rails {
+                self.gaps.extend(gates);
+                continue;
+            }
+            let mut rng = Rng::new(l.seed ^ 0x7b0, line.half as i64, 0);
+            let mut x = -l.half + b.breaches as f64 * 0.7;
+            while x < l.half {
+                let at = DVec2::new(x, line.z(x));
+                let i = l.index(at);
+                if l.border_at(i) == 0 && l.slope(i) < 0.6 && gates.iter().all(|g: &(DVec2, f32, bool)| g.0.distance(at) > b.breaches as f64 * 0.3) {
+                    gates.push((at, rng.range(3.5, 7.0), false));
+                }
+                x += (b.breaches * rng.range(0.6, 1.4)) as f64;
+            }
+            self.gaps.extend(gates);
+        }
+    }
+    /// Remember for every point what a way on foot asks for.
+    pub fn mark(&mut self, l: &Relief) {
+        let round = |marks: &mut Vec<u8>, at: DVec2, radius: f64, bit: u8| {
+            let (steps, i) = ((radius / CELL).ceil() as i32, l.index(at));
+            for z in -steps..=steps {
+                for x in -steps..=steps {
+                    if let Some(o) = l.beside(i, (x, z)).filter(|o| l.at(*o).distance(at) < radius) {
+                        marks[o] |= bit;
+                    }
+                }
+            }
+        };
+        let mut marks = vec![0; l.n * l.n];
+        l.fords.iter().for_each(|f| round(&mut marks, *f, 110.0, 1));
+        self.forests.iter().for_each(|f| round(&mut marks, f.at, f.radius as f64, 2));
+        for (a, b) in &self.links {
+            (marks[*a as usize], marks[*b as usize]) = (marks[*a as usize] | 4, marks[*b as usize] | 4);
+        }
+        self.marks = marks;
+    }
+    /// Small rivers can be waded through at a few places, far from the bridges.
+    pub fn fords(&self, l: &Relief) -> Vec<DVec2> {
+        let mut out: Vec<DVec2> = vec![];
+        for w in l.rivers.iter().filter(|w| w.points[0].rush < 0.9) {
+            for p in w.points.iter().filter(|p| p.half < 7.5 && p.level > 1.0) {
+                let bridge = |r: &Way| r.points.iter().any(|q| q.free && q.at.distance(p.at) < 900.0);
+                if out.iter().all(|o| o.distance(p.at) > 3800.0) && l.border_at(l.index(p.at)) == 0 && l.is_main(l.index(p.at)) && !l.wall_z(p.at.x).is_some_and(|z| p.at.y < z + 500.0) && l.slope(l.index(p.at)) < 0.12 && !self.roads.iter().any(bridge) {
+                    out.push(p.at);
+                }
+            }
+        }
+        out
+    }
+    /// Is there a wall between two points near each other, with no way through?
+    fn walled(&self, l: &Relief, a: usize, b: usize) -> bool {
+        let lines = l.between(a, b);
+        lines != 0 && l.lines.iter().enumerate().any(|(k, w)| lines >> k & 1 == 1 && w.kind == BarrierKind::Wall) && !self.gaps.iter().any(|g| g.0.distance((l.at(a) + l.at(b)) / 2.0) < 95.0)
+    }
+
+    /// The road goes on over the river at the side of the land, but its bridge does not.
+    fn blow_up(&mut self, l: &Relief, side: f64, i: usize, kind: Road) {
+        let Some(from) = self.on_road.get(&(i as u32)).copied() else { return };
+        let rim = &l.rims[(side > 0.0) as usize];
+        let Some(k) = (1..rim.len() - 1).min_by(|a, b| rim[*a].at.distance(from).total_cmp(&rim[*b].at.distance(from))) else { return };
+        let (p, along) = (rim[k], (rim[k + 1].at - rim[k - 1].at).normalize_or(DVec2::Y));
+        let across = along.perp() * if along.perp().x * side > 0.0 { 1.0 } else { -1.0 };
+        let half = p.half as f64;
+        let mut rng = Rng::new(l.seed ^ 0x760, i as i64, 0);
+        let y = p.level + 6.5;
+        let (bank, other) = (p.at - across * (half + 9.0), p.at + across * (half + 9.0));
+        let land = |at: DVec2| WayPoint { at, y: l.base(at).max(1.4), free: false, town: false };
+        let deck = |at: DVec2, y: f32| WayPoint { at, y, free: true, town: false };
+        // Left of it: a third of the way from here, less from there. The last piece hangs into the water.
+        let piece = |from: DVec2, dir: DVec2, far: f64| {
+            let n = (far / 11.0).ceil().max(2.0) as usize;
+            let mut v: Vec<WayPoint> = (0..n).map(|k| deck(from + dir * far * k as f64 / (n - 1) as f64, y)).collect();
+            v.push(deck(from + dir * (far + 11.0), p.level - 1.6));
+            v
+        };
+        let mut near: Vec<WayPoint> = spread(&[from, bank], 12.0).into_iter().map(land).collect();
+        let n = near.len();
+        near[n - 1].y = y;
+        for k in 1..n.max(2) - 1 {
+            near[k].y = near[k].y.max(y - (n - 1 - k) as f32 * 1.6);
+        }
+        let first = near[0].y;
+        level(&mut near, 6, false);
+        near[0].y = first;
+        near.extend(piece(bank, across, half * rng.range(0.55, 0.8) as f64));
+        let end = near[near.len() - 1].at;
+        let mut far = piece(other, -across, half * rng.range(0.25, 0.6) as f64);
+        far.reverse();
+        let beyond = far[0].at;
+        let mut road: Vec<WayPoint> = spread(&[other, other + across * (l.half - other.x.abs() - 20.0).max(60.0)], 15.0).into_iter().map(land).collect();
+        for (k, q) in road.iter_mut().enumerate() {
+            q.y = q.y.max(y - k as f32 * 1.6);
+        }
+        level(&mut road, 6, false);
+        road[0].y = y;
+        far.extend(&road[1..]);
+        let (a, b) = (bank + across * near.iter().filter(|q| q.free).count() as f64 * 11.0, beyond);
+        let gap = a.distance(b);
+        let piers = (1..(gap / 22.0) as usize).map(|k| (a.lerp(b, k as f64 * 22.0 / gap), p.level + rng.range(-1.0, 5.0))).collect();
+        let start = self.nodes.iter().position(|q| q.distance(from) < 1.0).unwrap_or(0);
+        for (points, a) in [(near, Some(start)), (far, None)] {
+            let a = a.unwrap_or_else(|| { self.nodes.push(points[0].at); self.nodes.len() - 1 });
+            self.add_way(kind, a, points);
+        }
+        self.broken.push(Broken { last: true, bank, end, along: across, y, piers });
+    }
+
+    /// A way from a node that leads nowhere else.
+    fn add_way(&mut self, kind: Road, from: usize, points: Vec<WayPoint>) -> usize {
+        self.nodes.push(points[points.len() - 1].at);
+        self.at_node.resize(self.nodes.len(), vec![]);
+        let ends = (from, self.nodes.len() - 1);
+        self.at_node[ends.0].push(self.roads.len());
+        self.at_node[ends.1].push(self.roads.len());
+        let length = points.windows(2).map(|w| w[0].at.distance(w[1].at) as f32).sum();
+        self.roads.push(Way { kind, ends, points, length });
+        self.roads.len() - 1
+    }
+
+    /// Turn after turn up the wall, as steep as a path can be, to a hut; from there steeper; and then no farther.
+    fn climb(&mut self, r: &Recipe, l: &Relief, i: usize) {
+        let Some(foot) = self.on_road.get(&(i as u32)).copied() else { return };
+        let mut rng = Rng::new(l.seed ^ 0x770, i as i64, 0);
+        const STEP: f64 = 8.0;
+        let (mut at, mut points, mut side, mut leg) = (foot, vec![foot], if rng.f() < 0.5 { 1.0 } else { -1.0 }, 0.0);
+        let start = l.base(foot);
+        let (hut, end) = (rng.range(170.0, 215.0), rng.range(330.0, 400.0));
+        let mut rest: Option<usize> = None;
+        let mut turn = rng.range(70.0, 120.0) as f64;
+        while l.base(at) < start + end && points.len() < 900 {
+            let up = DVec2::new((l.base(at + DVec2::X * 10.0) - l.base(at - DVec2::X * 10.0)) as f64, (l.base(at + DVec2::Y * 10.0) - l.base(at - DVec2::Y * 10.0)) as f64) / 20.0;
+            // Always a little towards the wall, so that no knoll holds it.
+            let up = up + DVec2::NEG_Y * 0.12;
+            let slope = up.length().max(0.01);
+            let steep = if rest.is_some() { 0.75 } else { 0.3 };
+            let u = (steep / slope).min(1.0);
+            let dir = up / slope;
+            at += (dir * u + dir.perp() * side * (1.0 - u * u).sqrt()) * STEP;
+            points.push(at);
+            leg += STEP;
+            if leg > turn {
+                (side, leg, turn) = (-side, 0.0, rng.range(70.0, 130.0) as f64);
+            }
+            if rest.is_none() && l.base(at) > start + hut {
+                rest = Some(points.len() - 1);
+                // Out of the way of the shelf before it turns.
+                (leg, turn) = (0.0, 60.0);
+            }
+        }
+        let iron = rest.unwrap_or(points.len() - 1);
+        let mut way: Vec<WayPoint> = points.iter().map(|at| WayPoint { at: *at, y: l.base(*at), free: false, town: false }).collect();
+        level(&mut way, 10, false);
+        let refuge = r.edge.as_ref().and_then(|e| e.refuge.as_ref()).and_then(|k| r.places.iter().position(|p| p.kind == *k)).map(|place| {
+            let p = &r.places[place];
+            let (at, y) = (way[iron].at, way[iron].y);
+            self.shelves.push((at, p.radius, y));
+            way.iter_mut().filter(|w| w.at.distance(at) < p.radius as f64 && (w.y - y).abs() < 14.0).for_each(|w| w.y = y);
+            let m = mix(r, l.seed, at);
+            self.sites.push(Site { place, band: if m.2 < 0.5 { m.0 } else { m.1 }, name: String::new(), at, radius: p.radius, angle: 0.0, people: p.people, node: 0 });
+            self.sites.len() - 1
+        });
+        // Room at the end, for whatever closes the way there.
+        let last = way[way.len() - 1];
+        self.shelves.push((last.at, 14.0, last.y));
+        way.iter_mut().rev().take(4).filter(|w| w.at.distance(last.at) < 14.0).for_each(|w| w.y = last.y);
+        let start = self.nodes.iter().position(|q| q.distance(foot) < 1.0).unwrap_or(0);
+        way[0].y = self.at_node[start].first().map_or(way[0].y, |w| { let w = &self.roads[*w]; if w.ends.0 == start { w.points[0].y } else { w.points[w.points.len() - 1].y } });
+        let end = way[way.len() - 1].at;
+        let road = self.add_way(Road::Track, start, way);
+        if let Some(s) = refuge {
+            self.sites[s].node = self.roads[road].ends.1;
+        }
+        self.climbs.push(Climb { foot, refuge, end, road, iron });
     }
 
     fn connect(&mut self, r: &Recipe, l: &Relief, grid: &mut Roads) {
@@ -282,7 +712,7 @@ impl Network {
             let toward = (middle((k + 1).min(on.len() - 1)) - s.at).normalize_or_zero() + (middle(k.saturating_sub(1)) - s.at).normalize_or_zero();
             let price = |i: usize| {
                 let far = l.at(i).distance(s.at) as f32 - s.radius;
-                if l.height[i] < 3.0 || !l.water[i].is_nan() || far < 40.0 {
+                if l.height[i] < 3.0 || !l.water[i].is_nan() || l.border_at(i) != 0 || far < 40.0 {
                     return f32::MAX;
                 }
                 far / 100.0 + l.slope(i) * 20.0 - (l.at(i) - s.at).normalize_or_zero().dot(toward) as f32
@@ -294,14 +724,23 @@ impl Network {
         }).collect();
         let mut line: Vec<usize> = vec![];
         let mut marks = vec![];
+        let mut busy = vec![false; l.n * l.n];
+        for s in self.sites.iter().filter(|s| s.radius > 100.0) {
+            let reach = (s.radius as f64 / CELL) as i32 + 1;
+            for d in (-reach..=reach).flat_map(|z| (-reach..=reach).map(move |x| (x, z))) {
+                if let Some(i) = l.beside(l.index(s.at), d) {
+                    busy[i] |= s.at.distance(l.at(i)) < s.radius as f64 * 0.95;
+                }
+            }
+        }
         for (k, w) in on.windows(2).enumerate() {
             let leg = search(l, stops[k], &|i| i == stops[k + 1], &|_| 0.0, usize::MAX, &|a, b, far| {
                 let slope = (l.height[a] - l.height[b]).abs() / far;
-                if l.height[b] <= 1.0 {
+                if l.height[b] <= 1.0 || l.border_at(b) != 0 {
                     return None;
                 }
                 let water = if l.water[b].is_nan() { 0.0 } else { 260.0 };
-                let town = self.sites.iter().filter(|s| s.radius > 100.0).any(|s| s.at.distance(l.at(b)) < s.radius as f64 * 0.95);
+                let town = busy[b];
                 // A tunnel costs the same however high the mountain is.
                 Some(far * (1.0 + (slope / 0.02).powi(2)).min(5.0) + water + if town { 3000.0 } else { 0.0 })
             });
@@ -349,17 +788,40 @@ impl Network {
     /// A way on foot across the land, as points about 100 m apart: along roads where that is not much
     /// longer, over bridges, around lakes and cliffs. `None` when there is none, or only a very long one.
     pub fn route(&self, l: &Relief, from: DVec2, to: DVec2) -> Option<Vec<DVec2>> {
-        let (a, b) = (l.index(from), l.index(to));
+        self.route_within(l, from, to, if l.border.is_empty() { Self::effort(from, to) } else { l.n * l.n })
+    }
+    /// Points to look at for a way without great detours.
+    pub fn effort(from: DVec2, to: DVec2) -> usize {
+        2500 + (from.distance(to) / 2.0) as usize
+    }
+    /// The same, given up after looking at `most` points.
+    pub fn route_within(&self, l: &Relief, from: DVec2, to: DVec2, most: usize) -> Option<Vec<DVec2>> {
+        let (a, b) = (ashore(l, from).unwrap_or_else(|| l.index(from)), ashore(l, to)?);
         if a == b {
             return Some(vec![to]);
         }
-        let line = search(l, a, &|i| i == b, &|i| l.at(i).distance(to) as f32 * 0.7 - 100.0, 2500 + (from.distance(to) / 2.0) as usize, &|i, o, far| {
-            if self.links.contains(&(i.min(o) as u32, i.max(o) as u32)) {
+        let line = search(l, a, &|i| i == b, &|i| l.at(i).distance(to) as f32 * 0.7 - 100.0, most, &|i, o, far| {
+            let mark = |i: usize| self.marks.get(i).copied().unwrap_or(0);
+            if mark(i) & mark(o) & 4 != 0 && self.links.contains(&(i.min(o) as u32, i.max(o) as u32)) {
                 return Some(far * 0.7);
             }
             let slope = (l.height[i] - l.height[o]).abs() / far;
+            if !l.border.is_empty() {
+                // Over water only on bridges and at fords, and never between two points of it.
+                let wet = |i: usize| !l.water[i].is_nan() && i != b && mark(i) & 1 == 0;
+                let (x, z) = ((o % l.n) as i32 - (i % l.n) as i32, (o / l.n) as i32 - (i / l.n) as i32);
+                if wet(o) || x != 0 && z != 0 && l.beside(i, (x, 0)).is_some_and(wet) && l.beside(i, (0, z)).is_some_and(wet) || self.walled(l, i, o) {
+                    return None;
+                }
+                if l.mined(o) {
+                    return Some(far * 9.0);
+                }
+                if mark(o) & 2 != 0 {
+                    return Some(far * 2.2);
+                }
+            }
             // Brooks can be waded through, rivers cannot.
-            if l.height[o] < 0.3 || slope > 0.75 || !l.water[o].is_nan() && l.area[o] > 14.0 && o != b {
+            if l.height[o] < 0.3 || l.border_at(o) != 0 || slope > 0.75 || !l.water[o].is_nan() && l.area[o] > 14.0 && o != b {
                 return None;
             }
             Some(far * (1.0 + (slope / 0.25).powi(2)) + if l.water[o].is_nan() { 0.0 } else { 150.0 })
@@ -377,11 +839,28 @@ impl Network {
     }
 }
 
+/// The point of the grid a way to a place leads over. On the bank of a border river the nearest one lies in the water:
+/// then it is the nearest on land from which one gets there with dry feet. `None` in the border river itself.
+fn ashore(l: &Relief, p: DVec2) -> Option<usize> {
+    let i = l.index(p);
+    if l.border_at(i) != 1 {
+        return Some(i);
+    }
+    let wet = |p: DVec2| l.rivers_at(p).any(|(w, d, t)| d < w[0].half + (w[1].half - w[0].half) * t);
+    let dry = |o: usize| {
+        let steps = (l.at(o).distance(p) / 8.0).ceil();
+        (0..=steps as i32).all(|k| !wet(l.at(o).lerp(p, k as f64 / steps.max(1.0))))
+    };
+    let mut near: Vec<usize> = (-3..=3).flat_map(|z| (-3..=3).filter_map(move |x| l.beside(i, (x, z)))).filter(|o| l.border_at(*o) == 0 && l.water[*o].is_nan() && l.height[*o] > 0.3).collect();
+    near.sort_by(|a, b| l.at(*a).distance(p).total_cmp(&l.at(*b).distance(p)));
+    near.into_iter().find(|o| dry(*o))
+}
+
 /// How good a place is to live at, or `None` if nobody could build there.
 fn suits(l: &Relief, at: DVec2, place: &Place) -> Option<f32> {
     let (radius, harbour) = (place.radius, place.harbour);
     let i = l.index(at);
-    if l.height[i] < 3.0 || !l.water[i].is_nan() {
+    if l.height[i] < 3.0 || !l.water[i].is_nan() || l.border_at(i) != 0 || !l.is_main(i) || l.lines.iter().any(|w| w.off(at).abs() < radius as f64 * 1.3 + 60.0 + if w.kind == BarrierKind::Mines { w.half } else { 0.0 }) || l.wall_z(at.x).is_some_and(|z| at.y < z + radius as f64) {
         return None;
     }
     let steps = ((radius as f64 / CELL).ceil() as i32).max(1);
@@ -413,42 +892,52 @@ fn suits(l: &Relief, at: DVec2, place: &Place) -> Option<f32> {
 struct Roads<'a> {
     l: &'a Relief,
     edges: BTreeMap<(u32, u32), Road>,
+    touched: Vec<bool>,
+    /// Crossing rivers and walls costs so much that few roads do.
+    barred: bool,
 }
 impl Roads<'_> {
     /// Build the cheapest road from one point to another, or to any road.
     fn find(&mut self, from: usize, to: Option<usize>, kind: Road) {
         let l = self.l;
-        let mut touched = std::collections::HashSet::new();
-        for (a, b) in self.edges.keys() {
-            touched.extend([*a as usize, *b as usize]);
-        }
-        if to.is_none() && touched.contains(&from) {
+        let touched = &self.touched;
+        if to.is_none() && touched[from] {
             return;
         }
-        let goal = |i: usize| match to { Some(t) => i == t, None => touched.contains(&i) };
-        let line = search(l, from, &goal, &|_| 0.0, usize::MAX, &|a, b, far| {
-            if l.height[b] <= 1.0 {
+        let goal = |i: usize| match to { Some(t) => i == t, None => touched[i] };
+        // Straight along a road that is there already is the least that remains.
+        let ahead = |i: usize| to.filter(|_| self.barred).map_or(0.0, |t| l.at(i).distance(l.at(t)) as f32 * 0.35);
+        let line = search(l, from, &goal, &ahead, usize::MAX, &|a, b, far| {
+            if l.height[b] <= 1.0 || l.border_at(b) != 0 {
                 return None;
             }
-            if let Some(k) = self.edges.get(&(a.min(b) as u32, a.max(b) as u32)) {
+            if let Some(k) = (touched[a] && touched[b]).then(|| self.edges.get(&(a.min(b) as u32, a.max(b) as u32))).flatten() {
                 return Some(far * if *k >= kind { 0.35 } else { 0.5 });
             }
             let slope = (l.height[a] - l.height[b]).abs() / far;
-            let water = if l.water[b].is_nan() { 0.0 } else { 250.0 + l.area[b].sqrt() * 20.0 };
+            let mut water = if l.water[b].is_nan() { 0.0 } else { 250.0 + l.area[b].sqrt() * 20.0 };
+            if self.barred {
+                water = if water > 0.0 { water * 4.0 + 1500.0 } else { 0.0 };
+                if l.between(a, b) != 0 {
+                    water += 2500.0;
+                }
+            }
             Some(far * (1.0 + (slope / 0.07).powi(2)).min(60.0) + water)
         });
         for w in line.iter().flat_map(|l| l.windows(2)) {
             let k = self.edges.entry((w[0].min(w[1]) as u32, w[0].max(w[1]) as u32)).or_insert(kind);
             *k = (*k).max(kind);
+            (self.touched[w[0]], self.touched[w[1]]) = (true, true);
         }
     }
 }
 
-/// The cheapest line over the grid. `cost` gets two neighbours and their distance.
-/// The cheapest line of neighbouring points. `ahead` is a cost that remains at least; the
+/// The cheapest line of neighbouring points. `cost` gets two of them and their distance. `ahead` is a cost that remains at least; the
 /// search gives up after `most` points.
 fn search(l: &Relief, from: usize, goal: &dyn Fn(usize) -> bool, ahead: &dyn Fn(usize) -> f32, most: usize, cost: &dyn Fn(usize, usize, f32) -> Option<f32>) -> Option<Vec<usize>> {
-    let mut best: HashMap<usize, (f32, usize)> = HashMap::from([(from, (0.0, from))]);
+    // Costs, and the point before plus 1. Zeros for what was not seen take no time to write.
+    let mut best = vec![(0.0f32, 0u32); l.n * l.n];
+    best[from] = (0.0, from as u32 + 1);
     let mut open = BinaryHeap::from([Reverse((Low(ahead(from)), from))]);
     let mut looked = 0;
     while let Some(Reverse((Low(d), i))) = open.pop() {
@@ -459,12 +948,12 @@ fn search(l: &Relief, from: usize, goal: &dyn Fn(usize) -> bool, ahead: &dyn Fn(
         if goal(i) && i != from {
             let mut line = vec![i];
             while line[line.len() - 1] != from {
-                line.push(best[&line[line.len() - 1]].1);
+                line.push(best[line[line.len() - 1]].1 as usize - 1);
             }
             line.reverse();
             return Some(line);
         }
-        let known = best[&i].0;
+        let known = best[i].0;
         if d > known + ahead(i) + 0.01 {
             continue;
         }
@@ -475,8 +964,8 @@ fn search(l: &Relief, from: usize, goal: &dyn Fn(usize) -> bool, ahead: &dyn Fn(
             // A little uneven, so that roads on a plain do not all run in eight directions.
             let c = c * (1.0 + (hash(l.seed ^ 81, o as i64, 0) % 256) as f32 / 1600.0);
             let next = known + c;
-            if best.get(&o).is_none_or(|b| next < b.0) {
-                best.insert(o, (next, i));
+            if best[o].1 == 0 || next < best[o].0 {
+                best[o] = (next, i as u32 + 1);
                 open.push(Reverse((Low(next + ahead(o)), o)));
             }
         }

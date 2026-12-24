@@ -14,6 +14,7 @@ fn main() {
     let l = Land::new(r, a[1].parse().expect("a seed"));
     let n = &l.network;
     println!("{:.2} s, {} rivers, {} places, {} houses, {:.0} km of roads, {:.0} km of rails", t.elapsed().as_secs_f32(), l.relief.rivers.len(), n.sites.len(), l.houses.len(), n.roads.iter().map(|r| r.length).sum::<f32>() / 1000.0, n.rails.len() as f32 * 0.015);
+    println!("{} bridges broken, {} left, {} gaps in walls, {} fords, {} climbs, {} forests", n.broken.len(), n.roads.iter().map(|w| w.points.windows(2).filter(|p| !p[0].free && p[1].free).count()).sum::<usize>() - n.broken.len(), n.gaps.len(), l.relief.fords.len(), n.climbs.len(), n.forests.len());
     let v: Vec<f64> = a[3..].iter().map(|x| x.parse().expect("a number")).collect();
     let (at, across) = if v.len() == 3 { (DVec2::new(v[0], v[1]), v[2]) } else { (DVec2::ZERO, l.half() * 2.0) };
     if v.is_empty() {
@@ -47,7 +48,24 @@ fn main() {
         if h < 0.0 || h < s.water[i] || s.river[i] < step as f32 * 0.3 {
             c = [60.0, 95.0, 130.0];
         }
+        let p = s.at + DVec2::new((i % SIZE) as f64, (i / SIZE) as f64) * step;
+        if s.wall[i] < step as f32 * 0.8 {
+            c = [230.0, 230.0, 240.0];
+        } else if l.mines(p) > 0.3 && (i % SIZE + i / SIZE) % 3 == 0 {
+            c = [220.0, 60.0, 40.0];
+        }
         img.put_pixel((i % SIZE) as u32, (i / SIZE) as u32, image::Rgb(c.map(|c| (c * light) as u8)));
+    }
+    // Bridges that are gone in red, gaps in walls and fords in yellow.
+    let left = n.roads.iter().flat_map(|w| w.points.windows(2)).filter(|p| !p[0].free && p[1].free).map(|p| (p[1].at, [40, 255, 60]));
+    for (p, c) in left.chain(n.broken.iter().map(|b| (b.end, [255, 30, 30]))).chain(n.gaps.iter().map(|g| (g.0, [255, 230, 0]))).chain(l.relief.fords.iter().map(|f| (*f, [120, 255, 255]))) {
+        let q = (p - s.at) / step;
+        for k in 0..25 {
+            let (x, y) = (q.x as i64 + k % 5 - 2, q.y as i64 + k / 5 - 2);
+            if (0..SIZE as i64).contains(&x) && (0..SIZE as i64).contains(&y) {
+                img.put_pixel(x as u32, y as u32, image::Rgb(c));
+            }
+        }
     }
     for h in &l.houses {
         let (lo, hi) = ((h.at - h.half - s.at) / step, (h.at + h.half - s.at) / step);
