@@ -87,12 +87,12 @@ The head is made differently, because a face shows every fault:
 | `height`, `weight`, `muscle` | 0.5 to 2.3 m; thin -1 to heavy 1; weak -1 to strong 1 |
 | `features`, `character` | `european`, `african`, `asian`; 0 to 1: how much the face differs from the average, normally 0.7 |
 | `family` | a number; people with the same one resemble each other |
-| `skin`, `hair`, `shirt`, `jacket`, `vest`, `legs`, `shoes`, `stockings` | colors; without `jacket` or `vest` there is none |
-| `hair_style`, `beard` | `short`, `side`, `long`, `waves`, `bun`, `bald`, `balding`; `none`, `stubble`, `moustache`, `full` |
+| `skin`, `hair`, `eyes`, `shirt`, `jacket`, `vest`, `legs`, `shoes`, `stockings` | colors; without `jacket` or `vest` there is none |
+| `hair_style`, `beard` | `short`, `side`, `long`, `waves`, `bun`, `bald`, `balding`, tight curls: `coils` (short), `curls` (full), `rows` (plaited to a knot); `none`, `stubble`, `moustache`, `full` |
 | `sleeves`, `boots`, `barefoot` | `long`, `rolled`, `short`; `true` or `false` |
 | `coat`, `skirt` | length: 0 none, 1 to the knee, up to 1.7 and 1.8. `jacket` colors the coat, `legs` the skirt |
-| `hat`, `hat_style` | color; `cap`, `brim`, `side-cap`, `beret`, `helmet`, `headscarf`, `wool` |
-| `scarf`, `pack`, `apron`, `belt`, `strap`, `armband` | colors |
+| `hat`, `hat_style` | color; `cap`, `brim`, `side-cap`, `beret`, `helmet`, `headscarf`, `wool`, `fur` |
+| `scarf`, `gloves`, `pack`, `apron`, `belt`, `strap`, `armband` | colors |
 | `gas_mask` | `true` |
 | `without` | `left-arm`, `right-arm`, `left-leg`, `right-leg`: gone, with a bandage. The bones stay, so moves still play |
 | `dirt` | 0 to 1 |

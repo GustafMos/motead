@@ -213,7 +213,7 @@ fn mistakes_are_explained() {
 
 #[test]
 fn drawing_covers_the_land_and_changes_nothing() {
-    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Ground\n  [LandMesh3D] Trees\n    part = \"trees\"\n  [CrowdInstance3D] People\n"), ("land.json", RECIPE)]);
+    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Ground\n  [LandMesh3D] Trees\n    part = \"trees\"\n  [LandMesh3D] Branches\n    part = \"branches\"\n  [CrowdInstance3D] People\n"), ("land.json", RECIPE)]);
     let mut w = World::new(Settings::default(), Rc::new(files));
     w.add_module(Box::new(Lands::new()));
     w.add_module(Box::new(Crowd::new()));
@@ -246,11 +246,33 @@ fn drawing_covers_the_land_and_changes_nothing() {
     let at = field(&tree, "position").as_vec3();
     let stands = |w: &World| w.made(trees, v).iter().any(|m| flat(m.at.position, at) < 0.01);
     assert!(stands(&w));
+    // Its branches are a part of their own.
+    let branches = find(&w, "Branches");
+    let under = |w: &World| w.made(branches, v).iter().any(|m| flat(m.at.position, at) < 0.01);
+    assert!(under(&w));
     call(&mut w, "land.remove", &[field(&tree, "id")]);
-    assert!(!stands(&w));
+    assert!(!stands(&w) && !under(&w));
     let s = w.save_snapshot();
     w.load_snapshot(&s).unwrap();
     assert!(!stands(&w));
+}
+
+#[test]
+fn evergreens_have_no_branches_to_show() {
+    let recipe = RECIPE.replace(r#""name": "spruce", "#, r#""name": "spruce", "evergreen": true, "#);
+    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Trees\n    part = \"trees\"\n  [LandMesh3D] Branches\n    part = \"branches\"\n"), ("land.json", &recipe)]);
+    let mut w = World::new(Settings::default(), Rc::new(files));
+    w.add_module(Box::new(Lands::new()));
+    w.start().unwrap();
+    call(&mut w, "land.open", &["land.json".into(), 7.into()]);
+    let v = villages(&mut w)[0];
+    let find = |w: &World, name: &str| w.subtree(w.root).into_iter().find(|n| w.path_of(*n).ends_with(name)).unwrap();
+    assert!(!w.made(find(&w, "Trees"), v).is_empty());
+    let branches = find(&w, "Branches");
+    assert!(w.made(branches, v).is_empty());
+    let all = w.made(find(&w, "Trees"), v).len();
+    w.set(branches, "part", "bare_trees".into()).unwrap();
+    assert_eq!(w.made(branches, v).len(), all);
 }
 
 #[test]
@@ -314,4 +336,62 @@ fn a_sketch_shows_roads_and_a_placed_person_is_there() {
     assert!(flat(positions(&mut w, &vec![who].into())[0], there) < 1.0);
     let house = call(&mut w, "land.houses", &[at.into(), 300.0.into()]).as_list()[0].clone();
     assert!(field(&house, "color").as_str().starts_with('#'));
+}
+
+#[test]
+fn what_is_built_shapes_the_land_and_can_be_taken_back() {
+    let files = MemoryAssets::new(&[("main.scene", "[Node3D] Root\n  [LandMesh3D] Ground\n    part = \"ground\"\n"), ("land.json", RECIPE)]);
+    let mut w = World::new(Settings::default(), Rc::new(files));
+    w.add_module(Box::new(Lands::new()));
+    w.add_module(Box::new(Crowd::new()));
+    w.start().unwrap();
+    call(&mut w, "land.open", &["land.json".into(), 7.into()]);
+    // Somewhere steep with trees, far from every road.
+    let height = |w: &mut World, x: f32, z: f32| call(w, "land.height", &[Vec3::new(x, 0.0, z).into()]).as_f32();
+    let steep = |w: &mut World, p: Vec3| (height(w, p.x + 12.0, p.z) - height(w, p.x - 12.0, p.z)).abs();
+    let at = (0..3600).map(|i| Vec3::new((i % 60) as f32 * 100.0 - 3000.0, 0.0, (i / 60) as f32 * 60.0 - 3000.0)).find(|p| {
+        steep(&mut w, *p) > 2.0 && call(&mut w, "land.trees", &[(*p).into(), 12.0.into()]).as_list().len() > 1 && call(&mut w, "land.sketch", &[(*p - Vec3::new(60.0, 0.0, 60.0)).into(), 120.0.into(), 30.into()]).as_list().iter().all(|r| !r.as_str().contains(['=', '-', '~']))
+    }).unwrap();
+    call(&mut w, "land.load_now", &[at.into(), 100.0.into()]);
+    let trees = |w: &mut World| call(w, "land.trees", &[at.into(), 14.0.into()]).as_list().len();
+    let look = |w: &World, h: f32| -> usize {
+        let node = w.subtree(w.root).into_iter().find(|n| w.path_of(*n).ends_with("Ground")).unwrap();
+        w.made(node, at + Vec3::Y * 200.0).iter().flat_map(|m| { let o = m.at.position; m.mesh.downcast_ref::<mote_model::Mesh>().unwrap().vertices.iter().map(move |v| Vec3::from(v.position) + o).collect::<Vec<_>>() }).filter(|v| (v.x - at.x).abs() < 5.0 && (v.z - at.z).abs() < 4.0 && (v.y - h).abs() < 0.01).count()
+    };
+    let y = height(&mut w, at.x, at.z);
+    let (wood, before, bare) = (trees(&mut w), look(&w, y), w.save_snapshot());
+    // Changed by the game, and still so afterwards.
+    let own = at + Vec3::new(30.0, 0.0, 0.0);
+    call(&mut w, "crowd.set_cell", &[own.into(), "~".into()]);
+
+    let floor = Value::from_json(&serde_json::json!({"kind": "floor", "position": 0, "size": 0, "turn": 90}));
+    let with = |v: &Value, more: Vec<(&str, Value)>| { let mut m = v.as_map().unwrap().clone(); for (k, x) in more { m.insert(k.into(), x); } Value::Map(std::sync::Arc::new(m)) };
+    let floor = with(&floor, vec![("position", Vec3::new(at.x, y, at.z).into()), ("size", Vec3::new(8.0, 0.0, 12.0).into())]);
+    let (a, b) = (at + Vec3::new(-30.0, 0.0, 20.0), at + Vec3::new(30.0, 0.0, 20.0));
+    let ends = (height(&mut w, a.x, a.z), height(&mut w, b.x, b.z));
+    let road = with(&Value::from_json(&serde_json::json!({"kind": "road", "width": 6})), vec![("from", a.into()), ("to", b.into())]);
+    call(&mut w, "land.build", &[vec![floor.clone(), road.clone()].into()]);
+    for (dx, dz) in [(0.0, 0.0), (5.0, 3.0), (-5.0, -3.0)] {
+        assert!((height(&mut w, at.x + dx, at.z + dz) - y).abs() < 0.02);
+        let feet = call(&mut w, "crowd.height", &[(at + Vec3::new(dx, 0.0, dz)).into()]).as_f32();
+        assert!((feet - y).abs() < 0.02, "{feet} {y}");
+    }
+    assert!(trees(&mut w) < wood && look(&w, y) > before);
+    let middle = (a + b) / 2.0;
+    assert!((height(&mut w, middle.x, middle.z) - (ends.0 + ends.1) / 2.0).abs() < 0.3);
+    assert_eq!(call(&mut w, "crowd.get_cell", &[middle.into()]).as_str(), "0");
+    assert_eq!(call(&mut w, "crowd.get_cell", &[own.into()]).as_str(), "~");
+    assert!(call(&mut w, "land.sketch", &[(middle - Vec3::new(8.0, 0.0, 8.0)).into(), 16.0.into(), 4.into()]).as_list().iter().any(|r| r.as_str().contains('=')));
+
+    // It is part of a save, and one from before it has none.
+    let built = w.save_snapshot();
+    w.load_snapshot(&bare).unwrap();
+    assert_eq!((trees(&mut w), look(&w, y)), (wood, before));
+    w.load_snapshot(&built).unwrap();
+    assert!((height(&mut w, at.x + 5.0, at.z) - y).abs() < 0.02);
+    assert_eq!(call(&mut w, "crowd.get_cell", &[middle.into()]).as_str(), "0");
+    call(&mut w, "land.build", &[Value::List(vec![].into())]);
+    assert_eq!((trees(&mut w), look(&w, y)), (wood, before));
+    assert_ne!(call(&mut w, "crowd.get_cell", &[middle.into()]).as_str(), "0");
+    assert!(w.call_global("land.build", &[vec![Value::from_json(&serde_json::json!({"kind": "road"}))].into()]).is_err());
 }

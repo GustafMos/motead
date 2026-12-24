@@ -201,6 +201,8 @@ fn list(dir: &Path, prefix: &str, out: &mut BTreeMap<String, u64>) {
 
 /// Never needed by a running game.
 const SOURCES: &[&str] = &["cs", "csproj", "sln", "slnx", "md", "test", "replay", "psd", "xcf", "kra", "ase", "aseprite", "blend", "blend1", "bak", "log", "gitignore", "zip", "py", "sh", "ps1", "bat"];
+/// What the editor of scenes offers, see `mote_agent::scene_edit`. A build without tools has no such crate.
+const SHELF: &str = "shelf.json";
 /// Those of them that are worked on with an open project.
 const OPEN: &[&str] = &["cs", "csproj", "md", "test"];
 /// Files that name others.
@@ -234,8 +236,8 @@ fn files(root: &Path, settings: &Settings, open: bool, notes: &mut Vec<String>) 
     let mut files = BTreeMap::new();
     for f in &all {
         let work = open && OPEN.contains(&ext(f).as_str());
-        // Without its scripts the game would not compile again.
-        if work && ext(f) == "cs" {
+        // Without its scripts the game would not compile again, and the editor of scenes needs its list.
+        if work && ext(f) == "cs" || open && f == SHELF {
             files.insert(f.clone(), assets.read(f).ok_or_else(|| format!("{f}: cannot be read"))?.to_vec());
             continue;
         }

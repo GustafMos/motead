@@ -19,7 +19,7 @@ const BY_HAND: &[&str] = &[
 ];
 /// Element types of lists, which the registry only calls `List`: property or method, C# type.
 const ELEMENTS: &[(&str, &str)] = &[
-    ("groups", "string"), ("stylesheets", "string"), ("rows", "string"), ("queue_list", "string"), ("colors", "Color"), ("instance_colors", "Color"),
+    ("groups", "string"), ("stylesheets", "string"), ("rows", "string"), ("queue_list", "string"), ("colors", "Color"), ("instance_colors", "Color"), ("clear_view", "Vector3"),
     ("get_animation_list", "string"), ("get_used_cells", "Vector2"), ("get_overlapping_bodies", "Node#"), ("get_overlapping_areas", "Area#"),
     ("points", "Vector2"), ("polygon", "Vector2"), ("path", "Vector#"),
     ("find_path", "Vector#"), ("shape_overlap", "Node#"), ("point", "Node#"), ("sphere_overlap", "Node#"), ("box_overlap", "Node#"),
@@ -29,7 +29,7 @@ const ELEMENTS: &[(&str, &str)] = &[
 /// Times are `double`, as in Godot; other numbers are `float`.
 const DOUBLES: &[&str] = &["wait_time", "time_left", "lifetime", "blend_time", "current_position", "playback_position", "animation_time", "previous_time", "start_time"];
 /// Sets of bits that need all 64; other whole numbers are `int`.
-const LONGS: &[&str] = &["look"];
+const LONGS: &[&str] = &["look", "look_mask"];
 const KEYWORDS: &[&str] = &[
     "base", "bool", "class", "const", "default", "double", "event", "false", "fixed", "float", "for", "if", "in", "int", "is", "lock", "long", "new", "null",
     "object", "operator", "out", "params", "ref", "return", "string", "switch", "this", "true", "using", "void",

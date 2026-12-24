@@ -307,6 +307,7 @@ fn a_blast_throws_units_and_walls_stop_them() {
     assert!(at(&mut w, &free).x < 2.0);
 }
 
+#[test]
 fn looks_have_64_bits_and_sizes_can_change() {
     let main = "[Node3D] Root\n  [CrowdInstance3D] Low\n    look = 256\n  [CrowdInstance3D] High\n    look = 1099511627776\n  [CrowdInstance3D] Last\n    look = -9223372036854775808\n";
     let mut w = World::new(Settings::default(), Rc::new(MemoryAssets::new(&[("main.scene", main)])));
@@ -329,5 +330,19 @@ fn looks_have_64_bits_and_sizes_can_change() {
     assert_eq!(scales(&w)[2], [1.25]);
     for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert!(w.call_global("crowd.set_scale", &[id.clone(), bad.into()]).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_mask_reads_bits_of_the_look_as_a_number() {
+    let main = "[Node3D] Root\n  [CrowdInstance3D] Five\n    look = 80\n    look_mask = 240\n  [CrowdInstance3D] Four\n    look = 64\n    look_mask = 240\n  [CrowdInstance3D] Bag\n    look = 1\n";
+    let mut w = World::new(Settings::default(), Rc::new(MemoryAssets::new(&[("main.scene", main)])));
+    w.add_module(Box::new(Crowd::new()));
+    w.start().unwrap();
+    let id = call(&mut w, "add", &[v(0.0, 0.0)]);
+    let nodes = ["Five", "Four", "Bag"].map(|n| w.find(w.scene_root(), n).unwrap());
+    for (look, seen) in [(80, [1, 0, 0]), (64 | 1, [0, 1, 1]), (80 | 1 << 20, [1, 0, 0]), (0, [0, 0, 0])] {
+        call(&mut w, "set_look", &[id.clone(), Value::Int(look), "#ffffff".into()]);
+        assert_eq!(nodes.map(|n| w.placed(n, 1.0).len()), seen, "look {look}");
     }
 }

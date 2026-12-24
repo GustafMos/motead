@@ -214,6 +214,12 @@ pub fn reach(s: &mut Session, r: Option<(Vec3, Vec3)>) -> f32 {
     surface(s, ray, NodeId::NONE, 0.0).map_or(60.0, |p| p.distance(ray.0)).clamp(2.0, 3000.0)
 }
 
+/// How high the eye is above what lies under it.
+pub fn above_ground(s: &mut Session, r: Option<(Vec3, Vec3)>) -> f32 {
+    let Some((eye, _)) = r else { return 0.0 };
+    surface(s, (eye, Vec3::NEG_Y), NodeId::NONE, 0.0).map_or(if eye.y > 6000.0 { eye.y } else { 0.0 }, |p| eye.y - p.y)
+}
+
 pub fn sight(s: &Session, x: f32, y: f32) -> Option<(Vec3, Vec3)> {
     s.renderer.as_ref().and_then(|r: &Renderer| r.ray(x, y))
 }
