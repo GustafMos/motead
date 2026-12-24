@@ -4,6 +4,9 @@
 //! `.mote/Mote.props`, which tells it where the engine's C# files are; everything that is built
 //! goes under `.mote/` as well. The engine's own assemblies are compiled once per version of
 //! their sources, into `csharp/.build/<hash>` or the directory in `MOTE_CACHE`.
+//!
+//! A developer's release ([`Delivered`]) works without the SDK: it has .NET's runtime and
+//! `csharp/Mote.Compiler` with it.
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -103,48 +106,62 @@ fn dotnet(args: &[&str], dir: &Path) -> Result<(bool, String), String> {
 
 /// Folder with `Mote.Sdk.dll`, `Mote.Host.dll` and `Mote.Generators.dll`, built when needed.
 pub fn sdk_binaries() -> Result<PathBuf, String> {
-    let src = csharp_dir()?;
+    let src = &csharp_dir()?;
     // An installed engine brings them along.
     let shipped = src.join("bin");
     if shipped.join("Mote.Sdk.dll").is_file() {
         return Ok(shipped);
     }
+    engine_part(src, &["Mote.Sdk", "Mote.Generators", "Mote.Host"], "", &["build"], "Mote.Sdk.dll")
+}
+
+/// `Mote.Compiler` with everything it needs besides .NET's runtime, for the system `rid`.
+fn compiler(rid: &str) -> Result<PathBuf, String> {
+    engine_part(&csharp_dir()?, &["Mote.Compiler"], &format!("-{rid}"), &["publish", "-r", rid], "Mote.Compiler.dll")
+}
+
+/// Compile some of the engine's C# projects into a folder that is named after their sources.
+/// `proof` is a file that a finished folder has.
+fn engine_part(src: &Path, projects: &[&str], suffix: &str, command: &[&str], proof: &str) -> Result<PathBuf, String> {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     let mut files = Vec::new();
-    for d in ["Mote.Sdk", "Mote.Host", "Mote.Generators"] {
+    for d in projects {
         collect(&src.join(d), &mut files);
     }
     files.sort();
     for f in &files {
-        let name = f.strip_prefix(&src).unwrap_or(f).to_string_lossy().replace('\\', "/");
+        let name = f.strip_prefix(src).unwrap_or(f).to_string_lossy().replace('\\', "/");
         for b in name.bytes().chain(std::fs::read(f).map_err(|e| format!("{}: {e}", f.display()))?) {
             hash = (hash ^ b as u64).wrapping_mul(0x0100_0000_01b3);
         }
     }
     let base = std::env::var_os("MOTE_CACHE").map(PathBuf::from).unwrap_or_else(|| src.join(".build"));
-    let done = base.join(format!("{hash:016x}"));
-    if done.join("Mote.Sdk.dll").is_file() {
+    let done = base.join(format!("{hash:016x}{suffix}"));
+    if done.join(proof).is_file() {
         return Ok(done);
     }
     // One build per process, and each process builds aside and renames.
     static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
-    if done.join("Mote.Sdk.dll").is_file() {
+    if done.join(proof).is_file() {
         return Ok(done);
     }
     let tmp = base.join(format!("tmp-{}-{hash:016x}", std::process::id()));
     std::fs::create_dir_all(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    for p in ["Mote.Sdk", "Mote.Generators", "Mote.Host"] {
+    for p in projects {
         let project = src.join(p).join(format!("{p}.csproj"));
         let obj = format!("-p:BaseIntermediateOutputPath={}/", tmp.join("obj").join(p).display());
         let out = tmp.join("out");
-        let (ok, text) = dotnet(&["build", &project.to_string_lossy(), "-c", "Release", "-v:q", "-nologo", "-clp:NoSummary", &obj, "-o", &out.to_string_lossy()], &src)?;
+        let (project, out) = (project.to_string_lossy(), out.to_string_lossy());
+        let mut args = vec![command[0], &project, "-c", "Release", "-v:q", "-nologo", "-clp:NoSummary", &obj, "-o", &out];
+        args.extend(&command[1..]);
+        let (ok, text) = dotnet(&args, src)?;
         if !ok {
             let _ = std::fs::remove_dir_all(&tmp);
             return Err(format!("{p} does not compile:\n{text}"));
         }
     }
-    if std::fs::rename(tmp.join("out"), &done).is_err() && !done.join("Mote.Sdk.dll").is_file() {
+    if std::fs::rename(tmp.join("out"), &done).is_err() && !done.join(proof).is_file() {
         return Err(format!("cannot write {}", done.display()));
     }
     let _ = std::fs::remove_dir_all(&tmp);
@@ -215,6 +232,9 @@ pub fn prepare(root: &Path) -> Result<PathBuf, String> {
 /// Compile the scripts for CoreCLR. `Err` means that the build could not run at all; mistakes
 /// in the scripts come back as diagnostics.
 pub fn build(root: &Path) -> Result<BuildResult, String> {
+    if let Some(d) = Delivered::here().filter(|d| d.compiler.is_dir()) {
+        return d.build(root);
+    }
     let project = prepare(root)?;
     // Each build gets its own output, because the running game may still hold the last one.
     let out = plain(root).join(".mote/bin/dev");
@@ -235,6 +255,132 @@ fn run(root: &Path, project: &Path, args: &[&str], result: PathBuf) -> Result<Bu
         diagnostics.push(Diagnostic { file: String::new(), line: 0, column: 0, code: "BUILD".into(), message: text.trim().into(), error: true });
     }
     Ok(BuildResult { ok, assembly: result, diagnostics })
+}
+
+// ------------------------------------------------------------ without the SDK
+
+/// A developer's release on this computer, made with `mote export --dev`: next to the program lie
+///
+/// ```text
+/// project/    the game's files, open to change
+/// scripts/    its scripts as they were at the export, with a file `delivered` that holds their mark
+/// dotnet/     .NET's runtime
+/// compiler/   Mote.Compiler, its options, and Mote.Generators.dll
+/// ```
+#[derive(Debug)]
+pub struct Delivered {
+    pub project: PathBuf,
+    pub scripts: PathBuf,
+    pub dotnet: PathBuf,
+    pub compiler: PathBuf,
+}
+
+/// First argument that turns the program of a developer's release into the C# compiler, see [`compile`].
+pub const COMPILE: &str = "--mote-compile";
+
+impl Delivered {
+    /// The one that this program belongs to.
+    pub fn here() -> Option<&'static Delivered> {
+        static HERE: std::sync::OnceLock<Option<Delivered>> = std::sync::OnceLock::new();
+        HERE.get_or_init(|| Delivered::in_folder(real_path(&std::env::current_exe().ok()?).ok()?.parent()?)).as_ref()
+    }
+
+    fn in_folder(dir: &Path) -> Option<Delivered> {
+        let project = dir.join("project");
+        project.join("mote.toml").is_file().then(|| Delivered { project, scripts: dir.join("scripts"), dotnet: dir.join("dotnet"), compiler: dir.join("compiler") })
+    }
+
+    /// Like [`build`]. Scripts that nobody has changed need no compiler.
+    fn build(&self, root: &Path) -> Result<BuildResult, String> {
+        let fail = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+        let game = delivered_game(&self.scripts)?;
+        if std::fs::read_to_string(self.scripts.join("delivered")).is_ok_and(|m| m == mark(root)) {
+            return Ok(BuildResult { ok: true, assembly: self.scripts.join(game), diagnostics: vec![] });
+        }
+        let out = plain(root).join(".mote/bin/dev");
+        std::fs::create_dir_all(&out).map_err(|e| fail(&out, e))?;
+        for e in std::fs::read_dir(&self.scripts).map_err(|e| fail(&self.scripts, e))?.flatten() {
+            let (name, to) = (e.file_name(), out.join(e.file_name()));
+            if name != "delivered" && name != *game && !to.exists() {
+                std::fs::copy(e.path(), &to).map_err(|e| fail(&to, e))?;
+            }
+        }
+        let assembly = out.join(&game);
+        let framework = hostfxr_version(&self.dotnet)?;
+        let mut c = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+        c.arg(COMPILE).args([&plain(root), &assembly, &self.compiler, &self.dotnet.join("shared/Microsoft.NETCore.App").join(framework), &self.scripts]);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
+        let o = c.output().map_err(|e| format!("the C# compiler does not start: {e}"))?;
+        let mut diagnostics = parse(&String::from_utf8_lossy(&o.stdout), &plain(root));
+        if !o.status.success() && !diagnostics.iter().any(|d| d.error) {
+            let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            diagnostics.push(Diagnostic { file: String::new(), line: 0, column: 0, code: "BUILD".into(), message: text.trim().into(), error: true });
+        }
+        Ok(BuildResult { ok: o.status.success(), assembly, diagnostics })
+    }
+}
+
+/// Say that `scripts`, made by [`publish_bundled`], are those of `project`.
+pub fn deliver(scripts: &Path, project: &Path) -> Result<(), String> {
+    let file = scripts.join("delivered");
+    std::fs::write(&file, mark(project)).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// File name of the game's assembly in a folder made by [`publish_bundled`].
+pub(crate) fn delivered_game(scripts: &Path) -> Result<String, String> {
+    let game = std::fs::read_dir(scripts).map_err(|e| format!("{}: {e}", scripts.display()))?.flatten().find_map(|e| {
+        let name = e.file_name().to_str()?.strip_suffix(".deps.json").filter(|n| *n != "Mote.Host")?.to_string();
+        Some(name + ".dll")
+    });
+    game.ok_or_else(|| format!("{} holds no scripts", scripts.display()))
+}
+
+fn hostfxr_version(dotnet: &Path) -> Result<PathBuf, String> {
+    let dir = dotnet.join("host/fxr");
+    let first = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten().next();
+    first.map(|e| e.file_name().into()).ok_or_else(|| format!("{} is empty", dir.display()))
+}
+
+/// What the scripts of a project say, as a short text that changes with them.
+fn mark(root: &Path) -> String {
+    let mut files = vec![];
+    let mut dirs = vec![(root.to_path_buf(), String::new())];
+    while let Some((dir, prefix)) = dirs.pop() {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if e.path().is_dir() {
+                // The same as in Game.targets and Mote.Compiler.
+                let other = prefix.is_empty() && ["bin", "obj", "dist", "playtests", "target"].contains(&&*name);
+                if !other && !name.starts_with('.') && name != "node_modules" {
+                    dirs.push((e.path(), format!("{prefix}{name}/")));
+                }
+            } else if name.ends_with(".cs") {
+                files.push((format!("{prefix}{name}"), e.path()));
+            }
+        }
+    }
+    files.sort();
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for (name, path) in files {
+        for b in name.bytes().chain([0]).chain(std::fs::read(path).unwrap_or_default()).chain([0]) {
+            hash = (hash ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    format!("{hash:016x}")
+}
+
+/// Be the C# compiler: what the program does when its first argument is [`COMPILE`]. Returns its exit code.
+#[cfg(feature = "native")]
+pub fn compile(args: &[String]) -> Result<i32, String> {
+    use netcorehost::pdcstring::PdCString;
+    let d = Delivered::here().ok_or("this program came without a compiler")?;
+    let text = |s: &std::ffi::OsStr| PdCString::from_os_str(s).map_err(|e| e.to_string());
+    let args = args.iter().map(|a| text(a.as_ref())).collect::<Result<Vec<_>, _>>()?;
+    let fxr = netcorehost::hostfxr::Hostfxr::load_from_path(hostfxr(Some(&d.dotnet))?).map_err(|e| e.to_string())?;
+    let app = text(d.compiler.join("Mote.Compiler.dll").as_os_str())?;
+    let context = fxr.initialize_for_dotnet_command_line_with_args_and_dotnet_root(app, args.iter(), text(d.dotnet.as_os_str())?).map_err(|e| e.to_string())?;
+    Ok(context.run_app().value())
 }
 
 /// Lines such as `/game/Player.cs(12,9): error CS0103: The name ... [/game/Game.csproj]`.
@@ -312,12 +458,13 @@ pub fn publish_native(root: &Path, rid: &str, static_lib: bool) -> Result<BuildR
 /// fetch .NET's runtime for it. `scripts` and `dotnet` in the result's folder both belong next to the
 /// game, see [`crate::CoreClr::bundled`]. Larger than [`publish_native`], and quick to start all the same,
 /// because the scripts hold machine code already.
-pub fn publish_bundled(root: &Path, rid: &str) -> Result<BuildResult, String> {
+/// With `open` the scripts can be changed there: `compiler` comes along, see [`Delivered`].
+pub fn publish_bundled(root: &Path, rid: &str, open: bool) -> Result<BuildResult, String> {
     let project = prepare(root)?;
     let base = plain(root).join(format!(".mote/bin/bundled-{rid}"));
     let _ = std::fs::remove_dir_all(&base);
     let out = base.join("scripts");
-    let r = run(root, &project, &["publish", "-c", "Release", "-r", rid, "-p:MoteTarget=bundled", "-o", &out.to_string_lossy()], base)?;
+    let r = run(root, &project, &["publish", "-c", "Release", "-r", rid, "-p:MoteTarget=bundled", &format!("-p:MoteCompiler={open}"), "-o", &out.to_string_lossy()], base.clone())?;
     if !r.ok {
         return Ok(r);
     }
@@ -325,9 +472,18 @@ pub fn publish_bundled(root: &Path, rid: &str) -> Result<BuildResult, String> {
     let read = |f: &str| std::fs::read(sdk.join(f)).map_err(|e| format!("{}: {e}", sdk.join(f).display()));
     let config = "Mote.Host.runtimeconfig.json";
     let mut settings: serde_json::Value = serde_json::from_slice(&read(config)?).map_err(|e| format!("{config}: {e}"))?;
-    settings["runtimeOptions"]["configProperties"]["Mote.Release"] = true.into();
+    settings["runtimeOptions"]["configProperties"]["Mote.Release"] = (!open).into();
     for (name, data) in [("Mote.Host.dll", read("Mote.Host.dll")?), (config, settings.to_string().into_bytes())] {
         std::fs::write(out.join(name), data).map_err(|e| format!("{}: {e}", out.join(name).display()))?;
+    }
+    if open {
+        let (from, to) = (compiler(rid)?, base.join("compiler"));
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&from).map_err(|e| format!("{}: {e}", from.display()))?.flatten().map(|e| e.path()).collect();
+        files.push(sdk.join("Mote.Generators.dll"));
+        for f in files {
+            let to = to.join(f.file_name().unwrap_or_default());
+            std::fs::copy(&f, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+        }
     }
     Ok(r)
 }

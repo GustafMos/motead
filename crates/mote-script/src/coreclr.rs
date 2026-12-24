@@ -2,6 +2,7 @@
 //! in its own collectible load context, so code can be replaced while the game runs.
 
 use crate::bridge::{engine_call, Bridge, EngineCall};
+use crate::project::Delivered;
 use netcorehost::hostfxr::Hostfxr;
 use netcorehost::{pdcstr, pdcstring::PdCString};
 use std::cell::Cell;
@@ -60,8 +61,10 @@ impl CoreClr {
     /// Load a game assembly made by [`crate::project::build`].
     pub fn load(assembly: &Path) -> Result<CoreClr, String> {
         crate::signals::make_room();
-        let host = crate::project::sdk_binaries()?.join("Mote.Host.dll");
-        let rt = runtime(&host, None)?;
+        let rt = match Delivered::here().filter(|d| d.dotnet.is_dir()) {
+            Some(d) => runtime(&d.scripts.join("Mote.Host.dll"), Some(&d.dotnet))?,
+            None => runtime(&crate::project::sdk_binaries()?.join("Mote.Host.dll"), None)?,
+        };
         Ok(CoreClr { rt, handle: Cell::new(open(rt, assembly)?) })
     }
 
@@ -73,11 +76,7 @@ impl CoreClr {
         let whole = |p: &Path| std::path::absolute(p).map_err(|e| format!("{}: {e}", p.display()));
         let (scripts, dotnet) = (whole(scripts)?, whole(dotnet)?);
         let host = scripts.join("Mote.Host.dll");
-        let game = std::fs::read_dir(&scripts).map_err(|e| format!("{}: {e}", scripts.display()))?.flatten().find_map(|e| {
-            let name = e.file_name().to_str()?.strip_suffix(".deps.json").filter(|n| *n != "Mote.Host")?.to_string();
-            Some(scripts.join(name + ".dll"))
-        });
-        let game = game.ok_or_else(|| format!("{} holds no scripts", scripts.display()))?;
+        let game = scripts.join(crate::project::delivered_game(&scripts)?);
         let rt = runtime(&host, Some(&dotnet))?;
         Ok(CoreClr { rt, handle: Cell::new(open(rt, &game)?) })
     }
