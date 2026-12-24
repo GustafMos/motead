@@ -1,0 +1,265 @@
+//! Somebody edits a scene by hand while its game runs: the real player without its window.
+#![cfg(feature = "tools")]
+
+use mote_agent::Session;
+use mote_core::glam::Vec3;
+use mote_core::input::InputEvent;
+use mote_core::Value;
+use mote_player::play::Play;
+use mote_render::Renderer;
+use mote_runtime::{Game, Options};
+use std::path::{Path, PathBuf};
+
+const FILES: &[(&str, &str)] = &[
+    ("mote.toml", "name = \"Yard\"\n[window]\nwidth = 1280\nheight = 720\n"),
+    ("main.scene", r##"# A yard
+[Node3D] Yard
+  [Camera3D] Eye
+    position = [0, 14, 16]
+    rotation_degrees = [-42, 0, 0]
+    fov = 50
+  [DirectionalLight3D] Sun
+    rotation_degrees = [-55, 30, 0]
+    shadow_enabled = true
+  [StaticBody3D] Ground
+    position = [0, -0.5, 0]
+    [CollisionShape3D] Shape
+      size = [60, 1, 60]
+    [MeshInstance3D] Look
+      size = [60, 1, 60]
+      material = {"albedo": "#6f8a5a"}
+  [MeshInstance3D] Crate
+    position = [0, 0.5, 0]
+    material = {"albedo": "#b98a4e"}
+  [hut.scene] Hut
+    position = [-5, 0, -2]
+  [MultiMeshInstance3D] Posts
+    mesh = "cylinder"
+    size = [0.4, 1.6, 0.4]
+    instances = [[4, 0.8, 2, 0, 1], [6, 0.8, 2, 0, 1], [8, 0.8, 2, 0, 1]]
+    material = {"albedo": "#8899aa"}
+  [placed.scene] Placed
+"##),
+    ("hut.scene", "[Node3D] Hut\n  [MeshInstance3D] Walls\n    position = [0, 1, 0]\n    size = [3, 2, 3]\n    material = {\"albedo\": \"#d8c8a8\"}\n  [MeshInstance3D] Roof\n    position = [0, 2.5, 0]\n    mesh = \"prism\"\n    size = [3.4, 1, 3.4]\n    material = {\"albedo\": \"#a04a35\"}\n"),
+    ("placed.scene", "[Node3D] Placed\n  script = \"Placed\"\n"),
+    ("shelf.json", r##"{"into": "Placed", "things": [{"group": "Yard", "name": "barrel", "what": "MeshInstance3D", "props": {"mesh": "cylinder", "size": [0.8, 1.2, 0.8], "position": [0, 0.6, 0], "material": {"albedo": "#3f6f8f"}}}, {"group": "Yard", "files": "hut*.scene"}]}"##),
+    // Makes a row of rocks; one that was taken is left out.
+    ("Placed.cs", r#"using Mote;
+using System.Collections.Generic;
+using System.Linq;
+public partial class Placed : Node3D
+{
+    List<int> _gone = new();
+    [Export] public List<int> Gone { get => _gone; set { _gone = value; Make(); } }
+    public int Ticks;
+    public override void _Ready() => Make();
+    public override void _Process(double delta) => Ticks++;
+    void Make()
+    {
+        if (!IsInsideTree()) return;
+        var rocks = GetNodeOrNull<MultiMeshInstance3D>("Rocks");
+        if (rocks == null) AddChild(rocks = new MultiMeshInstance3D { Name = "Rocks", Mesh = MeshInstance3D.MeshEnum.Sphere });
+        rocks.Instances = Rocks().Select(i => (Variant)new Variant[] { At(i).X, 0.3f, At(i).Z, 0, 1 }).ToList();
+    }
+    static Vector3 At(int i) => new(-2 + i * 3, 0, 6);
+    IEnumerable<int> Rocks() => Enumerable.Range(0, 3).Where(i => !_gone.Contains(i));
+    public Dictionary<string, Variant> EditTake(Node node, int copy, Vector3 at)
+    {
+        if (copy < 0) return new();
+        int rock = Rocks().ElementAt(copy);
+        var gone = _gone.Append(rock).Select(i => (Variant)i).ToList();
+        return new()
+        {
+            ["name"] = "Rock", ["what"] = "MeshInstance3D", ["into"] = "Placed",
+            ["props"] = new Dictionary<string, Variant> { ["mesh"] = "sphere", ["position"] = At(rock) + new Vector3(0, 0.3f, 0) },
+            ["also"] = new List<Variant> { new Dictionary<string, Variant> { ["node"] = "Placed", ["prop"] = "Gone", ["value"] = Variant.FromList(gone) } },
+        };
+    }
+}
+"#),
+];
+
+struct Desk {
+    dir: PathBuf,
+    p: Play,
+}
+
+impl Desk {
+    fn new(name: &str) -> Desk {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (f, t) in FILES {
+            std::fs::write(dir.join(f), t).unwrap();
+        }
+        let mut s = Session::new(Game::open(&dir, Options::default()).unwrap());
+        s.renderer = Some(Renderer::new_headless(1280, 720).unwrap());
+        s.live = true;
+        let mut d = Desk { dir, p: Play::new(s, None) };
+        d.frame();
+        d
+    }
+    fn frame(&mut self) {
+        self.p.frame(1.0 / 60.0, true).unwrap();
+    }
+    fn key(&mut self, k: &str) {
+        for pressed in [true, false] {
+            self.p.input(InputEvent::Key { key: k.into(), pressed });
+        }
+        self.frame();
+    }
+    fn chord(&mut self, k: &str) {
+        self.p.input(InputEvent::Key { key: "ControlLeft".into(), pressed: true });
+        self.key(k);
+        self.p.input(InputEvent::Key { key: "ControlLeft".into(), pressed: false });
+    }
+    fn button(&mut self, pressed: bool) {
+        self.p.input(InputEvent::MouseButton { button: "left".into(), pressed });
+        self.frame();
+    }
+    fn to(&mut self, at: Vec3) -> (f64, f64) {
+        let p = self.p.session.renderer.as_ref().unwrap().project(at).unwrap();
+        self.p.mouse_at(p.x as f64, p.y as f64);
+        self.frame();
+        (p.x as f64, p.y as f64)
+    }
+    fn click(&mut self, at: Vec3) {
+        self.to(at);
+        self.button(true);
+        self.button(false);
+    }
+    fn drag(&mut self, from: Vec3, to: Vec3) {
+        self.to(from);
+        self.button(true);
+        self.to(from.lerp(to, 0.5));
+        self.to(to);
+        self.button(false);
+    }
+    /// Click a button of the page by its id.
+    fn page(&mut self, id: &str) {
+        self.p.session.editor.as_mut().unwrap().press_button(id);
+        self.frame();
+        self.frame();
+    }
+    fn read(&self, f: &str) -> String {
+        std::fs::read_to_string(self.dir.join(f)).unwrap()
+    }
+    fn get(&self, node: &str, prop: &str) -> Value {
+        let w = &self.p.session.game.world;
+        w.get(w.find(w.scene_root(), node).unwrap_or_else(|| panic!("no {node}")), prop).unwrap()
+    }
+    fn at(&self, node: &str) -> Vec3 {
+        self.get(node, "global_position").as_vec3()
+    }
+    fn has(&self, node: &str) -> bool {
+        let w = &self.p.session.game.world;
+        w.find(w.scene_root(), node).is_some()
+    }
+    fn shot(&mut self, name: &str) {
+        let Some(d) = std::env::var_os("MOTE_SHOTS") else { return };
+        (0..3).for_each(|_| self.frame());
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(Path::new(&d).join(format!("{name}.png")), mote_render::encode_png(&self.p.session.renderer.as_ref().unwrap().capture().unwrap()).unwrap()).unwrap();
+    }
+    fn no_errors(&self) {
+        let l: Vec<_> = self.p.session.game.world.log.iter().filter(|l| l.level >= mote_core::world::Level::Warning).map(|l| format!("{}: {}", l.source, l.message)).collect();
+        assert!(l.is_empty(), "{l:#?}");
+    }
+}
+
+fn near(a: Vec3, b: Vec3, by: f32) {
+    assert!(a.distance(b) < by, "{a} is not near {b}");
+}
+
+#[test]
+fn what_a_scene_file_names_is_moved_copied_removed_and_undone() {
+    let mut d = Desk::new("edit-named");
+    d.key("F6");
+    assert!(d.p.session.held, "the game stands still");
+    let first = d.read("main.scene");
+
+    // Select, then drag along the ground.
+    d.click(Vec3::new(0.0, 1.0, 0.0));
+    d.shot("selected");
+    d.drag(Vec3::new(0.3, 1.0, 0.4), Vec3::new(3.3, 1.0, -2.6));
+    near(d.at("Crate"), Vec3::new(3.0, 0.5, -3.0), 0.5);
+    let moved = d.read("main.scene");
+    assert!(moved.starts_with("# A yard") && moved.contains("[MeshInstance3D] Crate\n    position = [") && moved != first, "{moved}");
+
+    d.chord("Z");
+    assert_eq!(d.read("main.scene"), first);
+    near(d.at("Crate"), Vec3::new(0.0, 0.5, 0.0), 1e-3);
+    d.chord("Y");
+    assert_eq!(d.read("main.scene"), moved);
+
+    // Part of an instanced scene: the whole hut first, its roof with another click.
+    let roof = Vec3::new(-5.8, 2.4, -0.4);
+    d.click(roof);
+    d.drag(roof, roof + Vec3::X);
+    assert!((d.at("Hut").x + 5.0).abs() > 0.5 && d.get("Hut/Roof", "position").as_vec3().x == 0.0);
+    assert_eq!(d.read("hut.scene"), FILES[2].1);
+    d.key("R");
+    assert!(d.read("main.scene").contains("rotation_degrees = [0, 15, 0]"));
+    d.chord("D");
+    assert!(d.has("Hut2/Roof"));
+    d.key("Delete");
+    assert!(!d.has("Hut2"));
+
+    // One of many copies in a file.
+    d.click(Vec3::new(6.0, 1.0, 2.2));
+    d.key("Delete");
+    assert!(d.read("main.scene").contains("instances = [[4, 0.8, 2, 0, 1], [8, 0.8, 2, 0, 1]]"), "{}", d.read("main.scene"));
+    d.chord("Z");
+    assert_eq!(d.get("Posts", "instances").as_list().len(), 3);
+
+    // The game goes on where it was, with everything in force.
+    let tick = d.p.session.game.world.tick;
+    d.key("Space");
+    (0..5).for_each(|_| d.frame());
+    assert!(d.p.session.game.world.tick > tick);
+    d.key("F6");
+    assert!(!d.p.session.held && !mote_agent::scene_edit::is_open(&d.p.session));
+    d.no_errors();
+}
+
+#[test]
+fn things_come_from_the_shelf_and_from_the_game_itself() {
+    if mote_script::project::dotnet_root().is_none() {
+        eprintln!("skipped: .NET is not installed");
+        return;
+    }
+    let mut d = Desk::new("edit-shelf");
+    d.key("F6");
+    d.page("thing-0");
+    d.to(Vec3::new(-2.0, 0.0, 3.0));
+    d.shot("placing");
+    d.click(Vec3::new(-2.0, 0.0, 3.0));
+    near(d.at("Placed/Barrel"), Vec3::new(-2.0, 0.6, 3.0), 0.1);
+    assert!(d.read("placed.scene").contains("[MeshInstance3D] Barrel\n"));
+    // Strewing puts down many in one stroke, which is one step to undo.
+    d.page("strew");
+    d.drag(Vec3::new(-6.0, 0.0, 4.0), Vec3::new(2.0, 0.0, 4.0));
+    let n = d.read("placed.scene").matches("Barrel").count();
+    assert!(n >= 4, "{}", d.read("placed.scene"));
+    d.chord("Z");
+    assert_eq!(d.read("placed.scene").matches("Barrel").count(), 1);
+    d.key("Escape");
+    assert!(!d.has("EditGhost"));
+
+    // A rock that a script made: nothing changes until it is moved, then it belongs to the scene.
+    let rock = Vec3::new(1.0, 0.6, 6.2);
+    let before = d.read("placed.scene");
+    d.click(rock);
+    d.shot("offered");
+    assert_eq!(d.read("placed.scene"), before);
+    d.drag(rock, rock + Vec3::new(0.0, 0.0, -3.0));
+    let after = d.read("placed.scene");
+    assert!(after.contains("Gone = [1]") && after.contains("[MeshInstance3D] Rock"), "{after}");
+    near(d.at("Placed/Rock"), Vec3::new(1.0, 0.3, 3.0), 0.5);
+    assert_eq!(d.get("Placed/Rocks", "instances").as_list().len(), 2);
+    d.shot("taken");
+    d.chord("Z");
+    assert_eq!(d.read("placed.scene"), before);
+    assert_eq!(d.get("Placed/Rocks", "instances").as_list().len(), 3);
+    d.no_errors();
+}

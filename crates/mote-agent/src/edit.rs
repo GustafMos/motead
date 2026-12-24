@@ -87,7 +87,7 @@ pub fn written_at(w: &World, id: NodeId, prop: &str) -> Option<String> {
 }
 
 /// Property and value as a scene file should say them.
-fn as_written(w: &World, id: NodeId, prop: &str, given: Option<&Json>) -> (String, Json) {
+pub(crate) fn as_written(w: &World, id: NodeId, prop: &str, given: Option<&Json>) -> (String, Json) {
     let get = |p: &str| w.get(id, p).unwrap_or_default().to_json();
     match prop {
         "global_position" => ("position".into(), get("position")),

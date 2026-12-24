@@ -1,0 +1,59 @@
+<link rel="stylesheet" href="panel.css">
+
+<div class="bar">
+  <b>Editing</b><span class="dim">{{scene}}</span>
+  <button id="run" title="Space">{{running ? 'Stand still' : 'Let it run'}}</button>
+  <button id="undo" disabled="{{!undo}}" title="Ctrl+Z">Undo</button>
+  <button id="redo" disabled="{{!redo}}" title="Ctrl+Y">Redo</button>
+  <button id="home" data-if="away" title="Look from where the game looks">Game's view</button>
+  <button id="close" title="F6">Play</button>
+</div>
+
+<div class="side left">
+  <div class="tabs">
+    <button id="things" class="{{tree ? '' : 'on'}}">Things</button>
+    <button id="tree" class="{{tree ? 'on' : ''}}">Scene</button>
+  </div>
+  <input id="find" type="text" placeholder="Search">
+  <div class="list" id="list">
+    <div data-if="!tree" data-for="g in groups">
+      <div class="group">{{g.name}}</div>
+      <div class="things"><button class="thing {{t.on ? 'on' : ''}}" data-for="t in g.things" id="thing-{{t.i}}">{{t.name}}</button></div>
+    </div>
+    <button data-if="tree" class="leaf {{l.on ? 'on' : ''}}" data-for="l in leaves" id="leaf-{{l.i}}" style="padding-left: {{l.pad}}px"><span>{{l.name}}</span><span class="dim">{{l.kind}}</span></button>
+  </div>
+</div>
+
+<div class="side right" data-if="picked">
+  <div class="name">{{picked.name}}</div>
+  <div class="dim small">{{picked.kind}}</div>
+  <div class="dim small note">{{picked.note}}</div>
+  <div class="acts">
+    <button id="copy" title="Ctrl+D">Copy</button>
+    <button id="remove" title="Delete">Remove</button>
+    <button id="drop" title="G">To the ground</button>
+    <button id="look" title="F">Look at it</button>
+    <button id="up" data-if="picked.free" title="Select what it belongs to">Around it</button>
+  </div>
+  <div class="rows" id="rows">
+    <div class="row" data-for="r in picked.rows">
+      <label for="p-{{r.i}}" title="{{r.name}}">{{r.name}}</label>
+      <input data-if="r.kind == 'text'" id="p-{{r.i}}" type="text" value="{{r.value}}">
+      <input data-if="r.kind == 'check'" id="p-{{r.i}}" type="checkbox" checked="{{r.value}}">
+      <div data-if="r.kind == 'range'" class="slide"><input id="p-{{r.i}}" type="range" min="{{r.min}}" max="{{r.max}}" value="{{r.value}}"><span>{{r.shown}}</span></div>
+      <select data-if="r.kind == 'choice'" id="p-{{r.i}}" value="{{r.value}}"><option data-for="o in r.options" value="{{o}}">{{o}}</option></select>
+    </div>
+  </div>
+  <button id="every" class="plain" data-if="picked.free">{{every ? 'Show less' : 'Show everything'}}</button>
+</div>
+
+<div class="foot" data-if="placing">
+  <b>{{placing.name}}</b><span class="dim">Click where it belongs. R turns, [ and ] change the size, Esc ends it.</span>
+  <span class="dim">{{placing.turn}}°, {{placing.size}}%</span>
+  <button id="strew" class="{{strew ? 'on' : ''}}" title="Hold the button and draw: many, each a little different">Strew</button>
+</div>
+<div class="foot" data-if="!placing">
+  <span class="dim">Click to select, drag to move.  W A S D fly, Q E down and up, right button looks around, wheel goes closer.  R turns, Delete removes.  F1 asks Claude.</span>
+</div>
+
+<div class="told {{bad ? 'bad' : ''}}" data-if="told">{{told}}</div>
