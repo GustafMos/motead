@@ -89,10 +89,12 @@ public static partial class Crowd
     public static void SetTeam(int id, int team) { using var c = new Call("crowd.set_team"u8, 2); c.Add(id); c.Add(team); c.Run(); }
     /// <summary>Nothing blocks the view between two points.</summary>
     public static bool Sight(Vector3 from, Vector3 to) { using var c = new Call("crowd.sight"u8, 2); c.Add(from); c.Add(to); return c.Bool(); }
-    /// <summary>What many units are doing, as bits: 1 moving, 2 arrived, 4 there is no way, 8 stopped by a wall or fence that can be broken.</summary>
+    /// <summary>What many units are doing, as bits: 1 moving, 2 arrived, 4 there is no way, 8 stopped by a wall or fence that can be broken, 16 thrown through the air.</summary>
     public static List<int> States(List<int> ids) { using var c = new Call("crowd.states"u8, 1); c.Add(Variant.FromList(ids)); return c.Run().ToList<int>(); }
     /// <summary>Drop the order and stand still.</summary>
     public static void Stop(int id) { using var c = new Call("crowd.stop"u8, 1); c.Add(id); c.Run(); }
+    /// <summary>Throw a unit, also a ghost, through the air, by a blast for example. Walls stop it. Until it lies still it follows no orders and <c>states</c> has bit 16.</summary>
+    public static void Throw(int id, Vector3 velocity) { using var c = new Call("crowd.throw"u8, 2); c.Add(id); c.Add(velocity); c.Run(); }
     /// <summary>Forget the ground of an area, in blocks of 32 m. Units there stay where they are.</summary>
     public static void UnloadCells(Vector3 corner, Vector3 size) { using var c = new Call("crowd.unload_cells"u8, 2); c.Add(corner); c.Add(size); c.Run(); }
     /// <summary>Middle of the wall cell that stops the unit.</summary>

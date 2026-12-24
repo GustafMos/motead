@@ -46,13 +46,6 @@ struct Surface {
     occlusion: f32,
 }
 
-/// Distance from the camera plane in metres to the nearest solid thing at a place of the picture,
-/// for materials that are blended over it.
-fn scene_depth(screen_uv: vec2<f32>) -> f32 {
-    let size = vec2<i32>(textureDimensions(solid_tex));
-    let s = textureLoad(solid_tex, clamp(vec2<i32>(screen_uv * vec2<f32>(size)), vec2<i32>(0), size - 1), 0);
-    return select(s.w + s.z, 1e6, s.w <= 0.0);
-}
 /// Metres along the line of sight from this surface to the solid thing behind it.
 fn distance_behind(in: SurfaceIn) -> f32 {
     let straight = max(dot(in.view, -g.forward.xyz), 1e-3);

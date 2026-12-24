@@ -94,6 +94,7 @@ interpolates between ticks, so motion is smooth on any display.
 - `BoneAttachment3D` is a direct child of a `Model3D`; there is no Skeleton3D node.
 - Animations of one human character fit all others without a retargeting step; see
   [ANIMATION_PACKS.md](ANIMATION_PACKS.md).
+- Holes in meshes, flying debris, smoke and people thrown by a blast: [BREAKING.md](BREAKING.md).
 - `mote-kit` makes houses, ruins, animals and clothed people with a skeleton from a small text: [KIT.md](KIT.md).
 - Files of RSMPS, Blender and Aseprite in a project become pictures, sprite sheets, sound and models by
   themselves; see [OTHER_PROGRAMS.md](OTHER_PROGRAMS.md).

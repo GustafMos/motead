@@ -20,6 +20,7 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
 - **Drawing**: a `CrowdInstance3D` draws every unit whose `look` shares a bit with its own. Give a
   person several nodes (body, hair, weapon) and choose with bits. The shader gets `pose` and `seed`.
   With a `model` the units are rigged characters, see below.
+- **Blasts**: `Throw` sends a unit through the air until it lies still.
 - **Bodies**: `SetGhost` keeps a unit where it is and lets others walk over it.
 
 ## Rigged people
