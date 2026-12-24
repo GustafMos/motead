@@ -131,7 +131,7 @@ fn a_great_forest_is_where_it_says() {
 fn still_water_carries_when_frozen_and_rapids_never() {
     let l = land();
     let (mut ice, mut open) = (0, 0);
-    let chunk = |p: DVec2| ((p.x / 64.0).floor() as i32, (p.y / 64.0).floor() as i32);
+    let chunk = |p: DVec2| ((p.x / mote_land::ground::CHUNK as f64).floor() as i32, (p.y / mote_land::ground::CHUNK as f64).floor() as i32);
     let count = |c: (i32, i32)| {
         let s = l.walked(c);
         let frozen = l.frozen(&s);
@@ -144,9 +144,9 @@ fn still_water_carries_when_frozen_and_rapids_never() {
         }
         (of(&before, mote_crowd::WATER), of(&after, mote_crowd::WATER), of(&after, mote_land::ground::ICE))
     };
-    for f in l.relief.rims.iter().flatten().step_by(12).take(20) {
+    for f in l.relief.rims.iter().flatten().step_by(25) {
         let (before, after, carries) = count(chunk(f.at));
-        open += before;
+        open += l.walked(chunk(f.at)).river.iter().filter(|d| **d < 0.0).count();
         assert!(after == before && carries == 0, "rapids at {}", f.at);
     }
     for x in -60..60 {
@@ -155,6 +155,6 @@ fn still_water_carries_when_frozen_and_rapids_never() {
             if carries > before.max(1) / 2 && after == 0 { ice += carries; }
         }
     }
-    assert!(open > 1000, "{open} cells of rapids");
+    assert!(open > 1000, "{open} points in rapids");
     assert!(ice > 300, "{ice} cells of ice");
 }

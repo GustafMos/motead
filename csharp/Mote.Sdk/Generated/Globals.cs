@@ -175,6 +175,8 @@ public static partial class Land
     public static void Remove(int id) { using var c = new Call("land.remove"u8, 1); c.Add(id); c.Run(); }
     /// <summary>A way on foot as points about 100 m apart, along roads where that is not much longer. Empty when there is none.</summary>
     public static List<Vector3> Route(Vector3 from, Vector3 to) { using var c = new Call("land.route"u8, 2); c.Add(from); c.Add(to); return c.Run().ToList<Vector3>(); }
+    /// <summary>Rivers and lakes carry people from now on, or are water again: the ground there is as high as the water, of kind <c>3</c>. Rapids and the sea never freeze. Loaded ground follows chunk by chunk within some seconds, and whoever stands on ice that goes has to be moved by the game. <c>land.height</c> always tells the bed.</summary>
+    public static void SetIce(bool on) { using var c = new Call("land.set_ice"u8, 1); c.Add(on); c.Run(); }
     /// <summary>Leave a house out of the picture near the camera, because the game shows its rooms or a model instead.</summary>
     public static void ShowHouse(int id, bool visible = true) { using var c = new Call("land.show_house"u8, 2); c.Add(id); c.Add(visible); c.Run(); }
     /// <summary>Metres from edge to edge.</summary>
