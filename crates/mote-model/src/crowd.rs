@@ -84,6 +84,18 @@ impl Shown {
     }
 }
 
+/// How a hand holds something: where its joints are, seen from the joint of the hand.
+struct Grip {
+    look: i64,
+    /// Places in [`Baked::joints`], in rows.
+    hand: usize,
+    joints: Vec<(usize, Mat4)>,
+}
+
+fn joint(rows: &[[f32; 4]], at: usize) -> Mat4 {
+    Mat4::from_cols_array_2d(&[rows[at], rows[at + 1], rows[at + 2], [0.0, 0.0, 0.0, 1.0]]).transpose()
+}
+
 pub struct Cast {
     pub model: Arc<Model>,
     /// First joint of each skin in [`Baked::joints`].
@@ -91,6 +103,7 @@ pub struct Cast {
     pub steps: Vec<Step>,
     poses: BTreeMap<i64, Entry>,
     tracked: Vec<usize>,
+    grips: Vec<Grip>,
     baked: HashMap<Key, Rc<Baked>>,
     /// Where a model that is not a person walks to.
     front: Option<Vec3>,
@@ -106,7 +119,7 @@ impl Cast {
             first += s.joints.len() as u32;
             first - s.joints.len() as u32
         }).collect();
-        let mut c = Cast { model, skins, steps: vec![], poses: BTreeMap::new(), tracked: vec![], baked: HashMap::new(), front: None, turn: Mat4::from_scale(Vec3::splat(size)) };
+        let mut c = Cast { model, skins, steps: vec![], poses: BTreeMap::new(), tracked: vec![], grips: vec![], baked: HashMap::new(), front: None, turn: Mat4::from_scale(Vec3::splat(size)) };
         let mut problems = vec![];
         let empty = BTreeMap::new();
         let given = moves.as_map().unwrap_or(&empty);
@@ -211,6 +224,62 @@ impl Cast {
         }
         self.steps.push(Step { name: name.into(), clip, loops: loops || walks, stride, rate: more.get("rate").map_or(1.0, Value::as_f32) });
         Ok(self.steps.len() - 1)
+    }
+
+    /// `grips` as in `CrowdInstance3D`.
+    pub fn hold(&mut self, grips: &Value) -> Vec<String> {
+        let mut problems = vec![];
+        self.grips.clear();
+        for (bone, v) in grips.as_map().into_iter().flatten() {
+            for v in if let Value::List(l) = v { l.as_slice() } else { std::slice::from_ref(v) } {
+                if let Err(e) = v.as_map().ok_or("needs a move and a look".to_string()).and_then(|m| self.grip(bone, m)) {
+                    problems.push(format!("grips: {bone}: {e}. Example: {{\"RightHand\": {{\"move\": \"Sword_Idle\", \"look\": 4}}}}"));
+                }
+            }
+        }
+        problems
+    }
+
+    fn grip(&mut self, bone: &str, given: &BTreeMap<String, Value>) -> Result<(), String> {
+        let (Some(name), Some(look)) = (given.get("move"), given.get("look")) else { return Err("needs a move and a look".into()) };
+        let model = self.model.clone();
+        let hand = model.nodes.iter().position(|n| n.name == bone).ok_or("the model has no such bone")?;
+        let clip = model.animation(name.as_str()).ok_or_else(|| model.no_animation(name.as_str()))?;
+        let mut pose = model.rest_pose();
+        clip.apply(0.0, &mut pose);
+        let globals = model.globals(&pose);
+        let below = |mut n: usize| loop {
+            match model.nodes[n].parent {
+                Some(p) if p == hand => return true,
+                Some(p) => n = p,
+                None => return false,
+            }
+        };
+        for (s, skin) in model.skins.iter().enumerate() {
+            let Some(h) = skin.joints.iter().position(|j| *j == hand) else { continue };
+            let all = model.joint_matrices(s, &globals);
+            let back = all[h].inverse();
+            let first = self.skins[s] as usize;
+            let joints = skin.joints.iter().enumerate().filter(|(_, j)| below(**j)).map(|(i, _)| ((first + i) * 3, back * all[i])).collect();
+            self.grips.push(Grip { look: look.as_i64(), hand: (first + h) * 3, joints });
+        }
+        Ok(())
+    }
+
+    /// Whether units with this look hold something, as a number for equal ones.
+    pub fn holds(&self, look: i64) -> u64 {
+        self.grips.iter().enumerate().filter(|(_, g)| g.look & look != 0).fold(0, |all, (i, _)| all | 1 << (i % 64))
+    }
+
+    /// Closes the hands of a unit with this look.
+    pub fn close(&self, look: i64, joints: &mut [[f32; 4]]) {
+        for g in self.grips.iter().filter(|g| g.look & look != 0) {
+            let hand = joint(joints, g.hand);
+            for (at, own) in &g.joints {
+                let m = hand * *own;
+                joints[*at..at + 3].copy_from_slice(&[m.row(0).into(), m.row(1).into(), m.row(2).into()]);
+            }
+        }
     }
 
     /// Which nodes of the model [`Baked::nodes`] has.

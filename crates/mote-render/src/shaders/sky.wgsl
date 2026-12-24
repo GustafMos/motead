@@ -106,7 +106,7 @@ fn fs_main(v: Out) -> @location(0) vec4<f32> {
     if g.fog.w > 0.0 || g.fog_height.y > 0.0 {
         let base = 1.0 - exp(-(g.fog.w + g.fog_height.y * 0.2) * 500.0);
         var haze = g.fog.rgb;
-        if g.grid.w > 0.0 && g.grid.w < 1.5 { haze = mix(haze, air(d), g.grid.w); }
+        if g.haze.x > 0.0 && g.haze.x < 1.5 { haze = mix(haze, air(d), g.haze.x); }
         c = mix(c, haze, base * exp(-max(d.y, 0.0) * 7.0));
     }
     return vec4<f32>(c, 1.0);

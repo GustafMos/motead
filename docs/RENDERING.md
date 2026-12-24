@@ -145,7 +145,7 @@ On a model of a file, `"keep": true` leaves its colors and images as they are an
 
 Colors are linear here. `SurfaceIn`: `world_position`, `local_position`, `normal`, `view`, `uv`,
 `color`, `screen_uv`, `depth`, `time`. `Surface`: `albedo`, `alpha`, `metallic`, `roughness`, `normal`,
-`emission`, `occlusion`, `specular`. Helpers: `noise3`, `fbm3`, `hash3`. Displaced meshes are culled by their
+`emission`, `occlusion`, `specular`, `veil`. Helpers: `noise3`, `fbm3`, `hash3`. Displaced meshes are culled by their
 original bounds, and their normals stay.
 
 `displace` works in the mesh's own space. `place_in_world(position)` tells where a point stands in the world,
@@ -169,6 +169,21 @@ their shadow stays whole, unless `reveal_light` lets some of the sun through:
 fn surface(in: SurfaceIn, base: Surface) -> Surface {
     var s = base;
     s.alpha = min(s.alpha, 1.0 - revealed(in.world_position) * step(0.15, noise3(in.world_position * 9.0)));
+    return s;
+}
+```
+
+For a whole wall or roof that thins out like mist, set `s.veil`: 0 is solid, 1 is gone, and everything between is
+smooth, without dots. Only the nearest layer of what is veiled stays as a trace, so the inside of a house does not
+shine through its own roof. `hiding(at, reach)` fits it: 1 and more in the middle of an opening, falling softly to 0
+at `reach` (up to 4) times the radius, and openings near each other flow together. The veil works within four radii
+of a place in `Camera3D.reveal`; the shadow stays whole.
+
+```wgsl
+fn surface(in: SurfaceIn, base: Surface) -> Surface {
+    var s = base;
+    let cloud = noise3(in.world_position * 0.5) - 0.5;
+    s.veil = 0.92 * smoothstep(0.1, 0.6, hiding(in.world_position, 3.0) + 0.5 * cloud);
     return s;
 }
 ```
@@ -215,6 +230,7 @@ Nothing to do for these; they work with every `.glb` and `.gltf` as it is.
   A mesh made by a script or a `.mesh` file can bring its own: put what is always seen first and the fine parts
   last, such as the single tiles of a roof, and say `"far": [{"count": 3000, "off": 0.04}]`. From where 0.04
   metres are less than `model_error` pixels, only the first 3000 indices are drawn.
+  Shadow maps take the simpler version sooner, from 2.5 times that error.
 - **Pieces that repeat are cheap.** The same mesh in many nodes, or written several times into one file,
   is kept once and drawn together.
 - **Soft shade is worked out once** for models named in `mote.toml`: corners, eaves and the ground under

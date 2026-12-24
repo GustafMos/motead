@@ -50,6 +50,8 @@ pub struct Camera {
     pub area: Vec4,
     /// Places with a radius that should stay in sight. Those without a radius don't count.
     pub reveal: [Vec4; REVEALS],
+    /// How far each of them is open, 0 to 1.
+    pub open: [f32; REVEALS],
     /// How much sunlight comes through what opens for them.
     pub reveal_light: f32,
 }
@@ -79,7 +81,8 @@ impl Camera {
         let v = if orthogonal { fov / 2.0 } else { (fov.to_radians() / 2.0).tan() } * vp.size.y / design.y;
         let mut camera = Camera::new(x, origin, Vec2::new(v * vp.size.x / vp.size.y, v), orthogonal, near, far.max(near * 1.01), (vp.offset, vp.size * vp.scale));
         if let Some(id) = active_camera3(w) {
-            for (to, place) in camera.reveal.iter_mut().zip(w.node(id).v(Camera3D::reveal).as_list()) {
+            for ((to, open), place) in camera.reveal.iter_mut().zip(&mut camera.open).zip(w.node(id).v(Camera3D::reveal).as_list()) {
+                *open = place.as_list().get(4).map_or(1.0, |n| n.as_f32().clamp(0.0, 1.0));
                 // Four numbers are a vector or a list, however they were written.
                 *to = match place {
                     Value::Vec4(v) => *v,
@@ -95,7 +98,7 @@ impl Camera {
         let (_, r, pos) = x.to_scale_rotation_translation();
         let view = Mat4::from_rotation_translation(r, pos).inverse();
         let proj = if orthogonal { directx::orthographic(-half.x, half.x, -half.y, half.y, far, near) } else { directx::perspective(half.y.atan() * 2.0, half.x / half.y, far, near) };
-        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y), reveal: [Vec4::ZERO; REVEALS], reveal_light: 0.0 }
+        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y), reveal: [Vec4::ZERO; REVEALS], open: [1.0; REVEALS], reveal_light: 0.0 }
     }
 
     /// Place in the world.
@@ -346,6 +349,9 @@ pub struct MeshInst {
     pub ids: [u32; 4],
 }
 
+/// How much coarser than for the picture a mesh may be in shadow maps.
+pub const SHADE_ERROR: f32 = 2.5;
+
 pub struct Draw {
     pub inst: MeshInst,
     /// Neighbours drawn together instead of `inst`.
@@ -360,6 +366,8 @@ pub struct Draw {
     pub depth: f32,
     /// Which indices of the mesh.
     pub part: Range<u32>,
+    /// The same for shadow maps, whose edges are soft: simpler, so that single tiles of a roof are not drawn into each.
+    pub shade: Range<u32>,
 }
 
 /// Some of the ready instances of a `MultiMeshInstance3D`.
@@ -657,7 +665,7 @@ impl Walk<'_> {
                 mirrored: f.mirrored,
                 casts,
                 depth: (f.center - self.s.cam.pos).dot(self.s.cam.forward),
-                part: self.s.cam.level(&p.chunks[f.chunk], f.center, f.radius, f.scale, off),
+                part: self.s.cam.level(&p.chunks[f.chunk], f.center, f.radius, f.scale, off), shade: self.s.cam.level(&p.chunks[f.chunk], f.center, f.radius, f.scale, off * SHADE_ERROR),
             });
         }
     }
@@ -710,7 +718,7 @@ impl Walk<'_> {
             for c in p.chunks.iter() {
                 self.s.draws.push(Draw {
                     inst, many: (heap.count > 1).then(|| Flock { insts: insts.clone(), range: 0..heap.count }), mesh: p.mesh, material: p.material, center: heap.center, radius: heap.radius, skinned: false, mirrored: false, casts,
-                    depth: (heap.center - self.s.cam.pos).dot(self.s.cam.forward), part: self.s.cam.level(c, heap.center, heap.radius, heap.scale, off),
+                    depth: (heap.center - self.s.cam.pos).dot(self.s.cam.forward), part: self.s.cam.level(c, heap.center, heap.radius, heap.scale, off), shade: self.s.cam.level(c, heap.center, heap.radius, heap.scale, off * SHADE_ERROR),
                 });
             }
         }
@@ -741,7 +749,7 @@ impl Walk<'_> {
                 mirrored,
                 casts,
                 depth: (center - self.s.cam.pos).dot(self.s.cam.forward),
-                part: self.s.cam.level(c, center, c.radius * scale, scale, off),
+                part: self.s.cam.level(c, center, c.radius * scale, scale, off), shade: self.s.cam.level(c, center, c.radius * scale, scale, off * SHADE_ERROR),
             });
         }
     }
