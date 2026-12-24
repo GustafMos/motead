@@ -1336,6 +1336,25 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // Under a beard the skin has its color, so that no edge shows.
         c = c.lerp(hair * 0.74, 0.92 * step_at(-0.0095, -0.003, beard_thick(p, false)) * (1.0 - lips_on));
         c = c.lerp(if woman && grown && rot == 0.0 { lip_red } else { skin * vec3(0.80, 0.50, 0.46) }, lips_on * 0.78);
+        if k.age == Age::Old && q.z > 0.0 {
+            // What the years drew: from the nose past the mouth, bags under the eyes, crow's feet and the forehead.
+            let (x, fine_) = (q.x.abs(), if side_px >= 512 { 0.0085 } else { 0.017 });
+            let line = |a: Vec2, b: Vec2, bow: f32| {
+                let (v, d) = (vec2(x, q.y) - a, b - a);
+                let t = (v.dot(d) / d.length_squared()).clamp(0.0, 1.0);
+                let off = v.perp_dot(d) / d.length() - bow * 4.0 * t * (1.0 - t);
+                bump(if t > 0.0 && t < 1.0 { off } else { v.length().min((v - d).length()) }, 0.0, fine_) * step_at(0.0, 0.25, t) * step_at(1.0, 0.7, t)
+            };
+            let mut deep = 0.9 * line(vec2(0.075, -0.155), vec2(0.165, ly.y - 0.03), -0.012) + 0.6 * line(vec2(0.135, ly.y - 0.03), vec2(0.150, ly.y - 0.15), 0.004);
+            deep += 0.7 * line(vec2(ex - 0.085, -0.050), vec2(ex + 0.095, -0.045), 0.030) + 0.35 * line(vec2(ex - 0.070, -0.085), vec2(ex + 0.070, -0.090), 0.030);
+            for foot in [vec2(0.075, 0.045), vec2(0.085, 0.0), vec2(0.075, -0.045)] { deep += 0.55 * line(vec2(ex + 0.105, 0.005) + foot * 0.1, vec2(ex + 0.105, 0.005) + foot, 0.004); }
+            for (i, y) in [0.165f32, 0.205, 0.245].into_iter().enumerate() {
+                let wave = (tone.at(p.x * 0.7 + i as f32 * 9.0 + 3.0, 5.0) - 0.5) * 0.025;
+                deep += 0.55 * bump(q.y, y + wave - x * x * 0.7, fine_ * 0.9) * step_at(0.19, 0.10, x);
+            }
+            deep += 0.5 * bump(x, 0.022, fine_) * bump(q.y, 0.075, 0.035);
+            c *= 1.0 - 0.42 * deep.min(1.0) * if side_px >= 512 { 1.0 } else { 0.7 };
+        }
         // The line between the lips.
         c *= 1.0 - 0.62 * bump(q.y, seam_at(q.x), 0.0065) * step_at(seam_l - 0.012, seam_l + 0.02, q.x) * step_at(seam_r + 0.012, seam_r - 0.02, q.x) * step_at(0.0, 0.05, q.z);
         if let Some((full, slant, arch, high)) = brows {
@@ -1461,8 +1480,12 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         }
     }
     let (coarse, thin) = (Noise { cell: vec2(1.0 / 9.0, 0.9), seed: seed + 18, octaves: 3, wrap: 9 }, Noise { cell: vec2(1.0 / 37.0, 0.6), seed: seed + 19, octaves: 2, wrap: 37 });
-    let tuft = Noise { cell: vec2(1.0 / 32.0, 0.04), seed: seed + 32, octaves: 1, wrap: 32 };
-    let coil = Noise { cell: vec2(1.0 / 62.0, 0.021), seed: seed + 31, octaves: 1, wrap: 62 };
+    // Curls and strands as fine as the picture can show them.
+    let sharp = side_px >= 512;
+    let (n, m) = if sharp { (84, 190) } else { (32, 62) };
+    let tuft = Noise { cell: vec2(1.0 / n as f32, 1.28 / n as f32), seed: seed + 32, octaves: 1, wrap: n };
+    let coil = Noise { cell: vec2(1.0 / m as f32, 1.3 / m as f32), seed: seed + 31, octaves: 1, wrap: m };
+    let strand = Noise { cell: vec2(1.0 / 170.0, 0.5), seed: seed + 33, octaves: 1, wrap: 170 };
     for y in head_rows..high_px {
         for x in 0..side_px {
             let (a, v) = ((x as f32 + 0.5) / s_px, (y as f32 + 0.5) / high_px as f32);
@@ -1474,7 +1497,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                     let row = if style == Hair::Rows { let t = (a * 20.0).fract(); (0.45 + 0.75 * sin(t * PI)) * (0.85 + 0.25 * sin(w * 90.0 + (t - 0.5).abs() * 5.0)) } else { 1.0 };
                     (0.45 + 1.25 * speck) * row
                 } else {
-                    0.76 + 0.32 * coarse.at(a, w) + 0.16 * thin.at(a, w * 1.7 + 3.0)
+                    (0.76 + 0.32 * coarse.at(a, w) + 0.16 * thin.at(a, w * 1.7 + 3.0)) * if sharp { 0.55 + 1.0 * strand.at(a + 0.02 * sin(w * 5.0), w * 1.3) } else { 1.0 }
                 }
             });
         }
