@@ -55,6 +55,25 @@ fn every_place_can_be_reached_and_no_way_swims() {
 }
 
 #[test]
+fn one_can_walk_down_to_the_bank_of_a_border_river() {
+    let l = land();
+    let v = villages(l)[0];
+    let (mut there, mut all) = (0, 0);
+    for rim in &l.relief.rims {
+        for p in rim.iter().step_by(7).filter(|p| p.level > 1.0) {
+            let bank = p.at - DVec2::X * p.at.x.signum() * (p.half as f64 * 1.3 + 12.0);
+            if l.edge(bank) != "" || l.mines(bank) > 0.0 {
+                continue;
+            }
+            all += 1;
+            there += l.network.route(&l.relief, v, bank).is_some() as i32;
+            assert!(l.network.route(&l.relief, v, p.at).is_none(), "a way into the river at {}", p.at);
+        }
+    }
+    assert!(all > 10 && there * 10 >= all * 9, "{there} of {all} places");
+}
+
+#[test]
 fn nobody_gets_out_at_the_sides_or_over_the_wall() {
     let l = land();
     let v = villages(l)[0];

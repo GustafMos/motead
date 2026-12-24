@@ -796,7 +796,7 @@ impl Network {
     }
     /// The same, given up after looking at `most` points.
     pub fn route_within(&self, l: &Relief, from: DVec2, to: DVec2, most: usize) -> Option<Vec<DVec2>> {
-        let (a, b) = (l.index(from), l.index(to));
+        let (a, b) = (ashore(l, from).unwrap_or_else(|| l.index(from)), ashore(l, to)?);
         if a == b {
             return Some(vec![to]);
         }
@@ -837,6 +837,23 @@ impl Network {
         out.push(to);
         Some(out)
     }
+}
+
+/// The point of the grid a way to a place leads over. On the bank of a border river the nearest one lies in the water:
+/// then it is the nearest on land from which one gets there with dry feet. `None` in the border river itself.
+fn ashore(l: &Relief, p: DVec2) -> Option<usize> {
+    let i = l.index(p);
+    if l.border_at(i) != 1 {
+        return Some(i);
+    }
+    let wet = |p: DVec2| l.rivers_at(p).any(|(w, d, t)| d < w[0].half + (w[1].half - w[0].half) * t);
+    let dry = |o: usize| {
+        let steps = (l.at(o).distance(p) / 8.0).ceil();
+        (0..=steps as i32).all(|k| !wet(l.at(o).lerp(p, k as f64 / steps.max(1.0))))
+    };
+    let mut near: Vec<usize> = (-3..=3).flat_map(|z| (-3..=3).filter_map(move |x| l.beside(i, (x, z)))).filter(|o| l.border_at(*o) == 0 && l.water[*o].is_nan() && l.height[*o] > 0.3).collect();
+    near.sort_by(|a, b| l.at(*a).distance(p).total_cmp(&l.at(*b).distance(p)));
+    near.into_iter().find(|o| dry(*o))
 }
 
 /// How good a place is to live at, or `None` if nobody could build there.
