@@ -91,6 +91,15 @@ impl Detail {
         Detail { scale: 0.65, msaa: 4, shadow_resolution: 512, ssao: false },
         Detail { scale: 0.5, msaa: 1, shadow_resolution: 512, ssao: false },
     ];
+    /// Pixels up to which a scale above 1 may fill the picture, those of a 4K screen. On such a screen edges are fine.
+    const FINEST: f32 = 3840.0 * 2160.0;
+
+    /// The scale of the 3D picture where a game asks for `scale_3d` and the window has so many pixels. More pixels
+    /// than the window has are the first thing to go on a slow computer.
+    fn of(&self, scale_3d: f32, pixels: f32) -> f32 {
+        let most = if *self == Self::LEVELS[0] { (Self::FINEST / pixels.max(1.0)).sqrt().clamp(1.0, 2.0) } else { 1.0 };
+        scale_3d.clamp(0.1, most) * self.scale
+    }
 }
 
 /// A node on screen. Positions are in design pixels, as input events use them.
@@ -402,10 +411,10 @@ impl Renderer {
             if !self.detail.ssao {
                 s.env.ssao = 0.0;
             }
-            let k = w.settings.render.scale_3d.clamp(0.1, 2.0) * self.detail.scale;
+            let k = self.detail.of(w.settings.render.scale_3d, area[2] as f32 * area[3] as f32);
             let fit = |v: u32| ((v as f32 * k).round() as u32).clamp(1, gpu.max_texture);
             let r = pass3d.draw(gpu, &mut e, &sh.textures, meshes, s, (fit(area[2]), fit(area[3])), gpu.msaa(w.settings.render.msaa.min(self.detail.msaa)), w.settings.render.shadow_resolution.min(self.detail.shadow_resolution), |e, src, cam, k| post.ssao(gpu, e, src, cam, k));
-            post.finish(gpu, &mut e, &sh.textures, pass3d.color(), &s.env, false, screen, area);
+            post.finish(gpu, &mut e, &sh.textures, pass3d.color(), &s.env, false, time as f32, screen, area);
             self.stats.draw_calls += r.draws;
             self.stats.instances += r.instances;
             self.stats.triangles += r.triangles;
@@ -419,7 +428,7 @@ impl Renderer {
             // The world of a 2D game gets the same finish; interfaces in front of it do not.
             let from = std::mem::replace(screen, spare.take().unwrap_or_else(|| gpu.target("screen", size, SCREEN, 1)));
             drop(color_pass(&mut e, "clear", &screen.view, Some(wgpu::Color::BLACK)));
-            post.finish(gpu, &mut e, &sh.textures, &from, &env, true, screen, [0, 0, size.0, size.1]);
+            post.finish(gpu, &mut e, &sh.textures, &from, &env, true, time as f32, screen, [0, 0, size.0, size.1]);
             *spare = Some(from);
         }
         let mut blur = |e: &mut wgpu::CommandEncoder, t: &Target, sigma: f32, exact: bool| post.blur(gpu, e, t, sigma, exact);
@@ -591,4 +600,19 @@ fn configure(gpu: &Gpu, surface: &wgpu::Surface, width: u32, height: u32, vsync:
     config.present_mode = present_mode(vsync);
     surface.configure(&gpu.device, &config);
     Ok(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Detail;
+
+    #[test]
+    fn more_pixels_than_the_window_has_are_only_for_fast_computers() {
+        let (full, uhd) = (1920.0 * 1080.0, 3840.0 * 2160.0);
+        assert_eq!(Detail::LEVELS[0].of(1.5, full), 1.5);
+        assert_eq!(Detail::LEVELS[0].of(1.5, uhd), 1.0);
+        assert_eq!(Detail::LEVELS[1].of(1.5, full), 1.0);
+        assert_eq!(Detail::LEVELS[4].of(1.5, full), 0.5);
+        assert_eq!(Detail::LEVELS[2].of(0.5, full), 0.4);
+    }
 }
