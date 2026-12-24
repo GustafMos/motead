@@ -23,10 +23,11 @@ impl AssetSource for Empty {
     }
 }
 
+/// The stand-in, which cargo builds along with this test. How deep the test itself lies differs between versions of cargo.
 fn library() -> PathBuf {
-    let dir = std::env::current_exe().unwrap().parent().unwrap().join("../examples");
-    let name = format!("{}pretend_steam{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
-    dir.join(name)
+    let name = format!("examples/{}pretend_steam{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+    let me = std::env::current_exe().unwrap();
+    me.ancestors().map(|d| d.join(&name)).find(|p| p.is_file()).unwrap_or_else(|| panic!("no {name} above {}", me.display()))
 }
 
 /// Run a player: the ignored test `name` of this file, alone in a new process.
