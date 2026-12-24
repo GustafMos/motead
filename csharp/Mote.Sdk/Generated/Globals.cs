@@ -169,7 +169,7 @@ public static partial class Land
     public static void LoadNow(Vector3 point, double radius = 200) { using var c = new Call("land.load_now"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
     /// <summary>How thick mines lie there, 0 to 1. Never on roads.</summary>
     public static float Mines(Vector3 point) { using var c = new Call("land.mines"u8, 1); c.Add(point); return c.Float(); }
-    /// <summary>No grass, flowers or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again.</summary>
+    /// <summary>No grass, flowers or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point.</summary>
     public static void Mow(Vector3 point, double radius) { using var c = new Call("land.mow"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
     /// <summary>Make the landscape of a recipe file, see LAND.md. Takes about a second; people and changes of an earlier one are dropped.</summary>
     public static void Open(string recipe, int seed = 1) { using var c = new Call("land.open"u8, 2); c.Add(recipe); c.Add(seed); c.Run(); }
@@ -189,6 +189,8 @@ public static partial class Land
     public static List<Variant> Sketch(Vector3 corner, double metres, int cells) { using var c = new Call("land.sketch"u8, 3); c.Add(corner); c.Add(metres); c.Add(cells); return c.Run().ToList<Variant>(); }
     /// <summary>Open blocks of towns whose middle is that near, as maps: kind ("market" or "park"), position, size.</summary>
     public static List<Variant> Squares(Vector3 point, double radius) { using var c = new Call("land.squares"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
+    /// <summary>Streets of towns that come that near, as maps: from, to, width, pavement (metres of it on both sides up to the houses, 0 where the town plans none). A lane that bends is several short ones.</summary>
+    public static List<Variant> Streets(Vector3 point, double radius) { using var c = new Call("land.streets"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
     /// <summary>Trees as maps: id, kind, position, size. Felled ones are left out.</summary>
     public static List<Variant> Trees(Vector3 point, double radius) { using var c = new Call("land.trees"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
     /// <summary>The units of the crowd around whom the world runs in full detail, so far in metres. The ground there is loaded piece by piece; call again when the list changes.</summary>
