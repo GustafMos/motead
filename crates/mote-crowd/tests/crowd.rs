@@ -307,6 +307,7 @@ fn a_blast_throws_units_and_walls_stop_them() {
     assert!(at(&mut w, &free).x < 2.0);
 }
 
+#[test]
 fn looks_have_64_bits_and_sizes_can_change() {
     let main = "[Node3D] Root\n  [CrowdInstance3D] Low\n    look = 256\n  [CrowdInstance3D] High\n    look = 1099511627776\n  [CrowdInstance3D] Last\n    look = -9223372036854775808\n";
     let mut w = World::new(Settings::default(), Rc::new(MemoryAssets::new(&[("main.scene", main)])));
