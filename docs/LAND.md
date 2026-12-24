@@ -28,6 +28,34 @@ towns and plants are then made on it as always, and the bands say what grows whe
 picture, and `out.json` with its metres. The picture has the small bumps in it already and the land adds its own again, so
 a land that goes out and comes back is a little rougher; the towns can land in other places.
 
+## Borders and obstacles
+
+Without these keys a land simply ends, and one can walk straight across it. With them a way is rarely straight, yet
+every place can be reached on foot.
+
+```json
+"edge": {"inset": 1300, "river_half": 62, "bridges": 5, "wall": 1100, "climbs": 4, "refuge": "hut"},
+"barriers": [{"kind": "wall", "between": ["hills", "plain"], "breaches": 4500},
+             {"kind": "mines", "between": ["plain", "coast"], "width": 190}],
+"bridges_down": 0.85,
+"forests": [{"names": ["Deep Wood"], "count": 2, "radius": [1400, 2300], "bands": ["hills"]}]
+```
+
+- `edge` puts a river too fast to swim along the -x and the +x side, with roads to broken bridges, and a wall of rock
+  along the -z side. `climbs` trails go up the wall and end there, past a place of the kind `refuge`. The +z side is
+  left to the last band, usually the sea.
+- `barriers` run between two bands: a wall with gates where roads pass and a breach now and then, or a belt of mines
+  with boards at its edge. Roads through mines are clear.
+- `bridges_down` breaks this share of the bridges, but none without which some place could not be reached. Small rivers
+  get fords far from the bridges.
+- `forests` are dense and have names. A place with `"yards": true` stands on trodden ground instead of on a meadow.
+
+The engine says where all this is and the game says what it does to people: `Land.Edges`, `Land.Bridges`,
+`Land.Mines(point)`, `Land.Forests`, and `edge`, `forest`, `woods` and `water` in `Land.Info(point)`. `Land.Route` keeps
+to bridges, fords, gates and breaches and goes around mines and great forests where that is not much longer; its points
+are 100 m apart, so a game that shows the way finds the bridge between two of them with `Land.Bridges`.
+How much longer the ways of a recipe are: `cargo run --release -p mote-land --example ways -- <recipe.json> <seed>`.
+
 ## What is saved
 
 The recipe's path, the seed, which chunks are loaded, changed cells, felled trees and people. The land
@@ -35,13 +63,27 @@ follows from the first two, so changing the recipe changes the land under a save
 middle of the world; -z is the first band of the recipe. Going 15 km out stays exact enough, see
 "Large worlds" in ENGINE.md; the crowd counts in 64 bits.
 
+## Building on it
+
+`Land.Build(works)` says what stands on the land that the seed did not make: roads and tracks between two points, level
+floors for houses, ground that is cleared or paved. Roads look and are walked on like those of the recipe and lie in the slope with
+banks; ends that meet at a point are as high as the ground there, so long ways are given in pieces of about 10 m. The
+list replaces the one before, so taking something away is leaving it out. It is part of saves.
+
+```csharp
+Land.Build([
+    new Dictionary<string, Variant> { ["kind"] = "road", ["from"] = a, ["to"] = b, ["width"] = 6 },
+    new Dictionary<string, Variant> { ["kind"] = "floor", ["position"] = house, ["size"] = new Vector3(12, 0, 10), ["turn"] = 90 },
+]);
+```
+
 ## Ground around people
 
 Chunks of 128 m are loaded within `reach` of the watched units and given up 128 m farther out, one per
 tick at most. The camera decides nothing, so a replay is the same whoever looks. The crowd walks on the
 heights and kinds of ground that are drawn (`Crowd.Height`); cells changed with `Crowd.SetCell` stay
 changed when their chunk is gone. Houses are solid boxes: a game that opens one asks `Land.Houses`,
-hides it with `Land.ShowHouse(id, false)`, draws its own and replaces the cells. Rocks wider than 1.6 m
+hides it with `Land.ShowHouse(id, false)`, draws its own and replaces the cells; `Land.Mow(point, radius)` keeps grass out of what it adds. Rocks wider than 1.6 m
 are walked around like trees; all other plants and stones are only drawn.
 
 ## People
@@ -69,8 +111,9 @@ Everyone has one record for ever; nobody is made or removed by coming near. A pe
 
 `LandMesh3D` nodes draw `ground`, `water`, `houses` (with bridges and rails), `trees` (with bushes),
 `plants` and `rocks`, each with its own material. Plants are drawn up to 290 m away and shrink one by one
-before that; give that node `cast_shadow = false`. Squares get larger with the distance; one is made per picture and the coarser one stays until
-then. `detail` sets how far fine ones reach: 2 on a computer, 1 for phones. The shader gets measures:
+before that; give that node `cast_shadow = false`. Squares get larger with the distance. Threads make them, nearest first, and the coarser one
+stays until then; only within 110 m times `detail` a picture waits for them, so that a jump never shows a bare place.
+In a browser there are no threads and the picture makes them itself. `detail` sets how far fine ones reach: 2 on a computer, 1 for phones. The shader gets measures:
 
 | Part | `uv` | `color` | `custom.x` |
 |---|---|---|---|
@@ -78,10 +121,15 @@ then. `detail` sets how far fine ones reach: 2 on a computer, 1 for phones. The 
 | ground with more than 4 m between points | share of road; minus the share of water | the same | |
 | water | depth; metres from the bank | | metres between points |
 | houses | metres along the wall from its middle, metres above the floor | color; kind: 0 wall, 0.2 wall with the door, 0.4 roof, 0.6 flat, 0.8 stone, 1 metal and wood | |
-| trees | across and along a bunch of leaves | color; kind: 0 stem, 0.25 needles, 0.5 leaves, far away 0.75 pointed, 1 round | |
+| trees | across and along a bunch of leaves | color; kind: 0 stem, 0.1 branches inside the leaves, 0.25 needles, 0.35 twigs (a card along its branch, for trees without leaves: leave it out while there are any), 0.5 leaves, far away 0.75 pointed, 1 round | |
 
 Where the middle of a road runs through a square of ground, `uv.x` is metres from that middle plus a hundred
 for each tenth of a metre of half its width: `to_road` in `ground.wgsl` reads both. Otherwise narrow tracks zigzag.
+
+A kind of house in the recipe can name meshes of the project for close by: `"near": ["meshes/inn.mesh"]`, with the
+front along -z and the middle of the floor at the origin. A `LandMesh3D` with the part `near_houses`, placed before
+the one with `houses`, draws them within 130 m times `detail`, colored through the instance; farther away stands
+the simple shape. `"hip": 3.5` gives that one a roof with four slopes, 3.5 m high.
 
 `Land.Sketch(corner, metres, cells)` gives rows of letters for a map: roads, water, woods, fields, paving.
 
@@ -104,13 +152,12 @@ ferns in woods, gravel and boulders where it is stony. The same plants, rocks an
 Four cores without a graphics card, 30 km, 30,000 people, somebody who moves 7 m/s through a city and out:
 0.07 ms in the middle tick, 99 % under 3 ms, the slowest 4 ms, at most 2,900 units at once
 (`--example people`). Snapshot 420 to 810 KB in under 1 ms; going back takes about 60 ms. Making the land
-takes 0.7 s, the first picture 3 s, a later one 3 ms, with single ones up to 30 ms while new country comes
-into view. The speed of a graphics card and of a phone has not been measured: with `detail` 2 a picture
+takes 0.7 s, or 4.6 s for 60 km with borders. The first picture takes 0.5 s, one after a jump of 5 km 0.3 s, and
+choosing the squares 2 ms while the camera moves (`--example jumps`); what is far away is complete after 2 s. The speed of a graphics card and of a phone has not been measured: with `detail` 2 a picture
 has 1 to 3.5 million triangles.
 
 ## Not there yet
 
-- Models for houses and trees near the camera. They are made from the recipe's sizes and colors.
 - Rooms, trains, boats, weather. Rails end in tunnels at the first and last station.
 - With `msaa`, Mesa's software renderer leaves single dots between triangles on slopes; without it the same
   ground is closed. Not yet looked at on a graphics card.

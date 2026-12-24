@@ -1806,6 +1806,7 @@ dependencies = [
  "chrono",
  "getrandom 0.3.4",
  "mote-audio",
+ "mote-collapse",
  "mote-core",
  "mote-import",
  "mote-link",
@@ -1841,6 +1842,15 @@ dependencies = [
  "mote-render",
  "mote-runtime",
  "mote-script",
+ "serde_json",
+]
+
+[[package]]
+name = "mote-collapse"
+version = "0.1.0"
+dependencies = [
+ "mote-core",
+ "serde",
  "serde_json",
 ]
 
@@ -2015,6 +2025,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "mote-audio",
+ "mote-collapse",
  "mote-core",
  "mote-crowd",
  "mote-land",

@@ -2,6 +2,7 @@
 
 use crate::heights::HeightMap;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -11,6 +12,9 @@ pub struct Recipe {
     pub size: f32,
     /// Kinds of country from the -z edge to the +z edge.
     pub bands: Vec<Band>,
+    /// How far the borders between them bend to and fro, against the size of the land.
+    #[serde(default = "Recipe::wander")]
+    pub wander: f32,
     /// The land's shape from a picture. The bands then only say what grows and stands where.
     #[serde(default)]
     pub heights: Option<Heights>,
@@ -19,14 +23,84 @@ pub struct Recipe {
     pub river_from: f32,
     #[serde(default)]
     pub places: Vec<Place>,
+    /// Great dense forests, whose trees stand twice as close as in other woods.
+    #[serde(default)]
+    pub forests: Vec<Forest>,
+    /// Lines from one side of the land to the other that can only be passed at some places.
+    #[serde(default)]
+    pub barriers: Vec<Barrier>,
+    /// Share of the bridges that are broken. Every place can still be reached.
+    #[serde(default)]
+    pub bridges_down: f32,
     #[serde(default)]
     pub railway: Option<Railway>,
+    /// What nobody gets past at the sides of the land.
+    #[serde(default)]
+    pub edge: Option<Edge>,
     /// What houses exist; places pick from them by name.
     #[serde(default)]
     pub houses: Vec<House>,
     /// Kinds of trees; bands pick from them by name.
     #[serde(default)]
     pub trees: Vec<Tree>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Forest {
+    pub names: Vec<String>,
+    pub count: usize,
+    /// Smallest and largest.
+    pub radius: (f32, f32),
+    /// Bands it may lie in; empty means all.
+    #[serde(default)]
+    pub bands: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Barrier {
+    pub kind: BarrierKind,
+    /// The two neighbouring bands it lies between.
+    pub between: (String, String),
+    /// Metres across, for mines.
+    #[serde(default = "Barrier::width")]
+    pub width: f32,
+    /// Metres between two breaches in a wall, about; roads always lead through.
+    #[serde(default = "Barrier::breaches")]
+    pub breaches: f32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BarrierKind {
+    /// Of concrete, higher than a person. Closed except for gates and breaches.
+    Wall,
+    /// Ground that kills. Only its edge can be seen, and roads are clear.
+    Mines,
+}
+
+/// Rivers too fast to swim at the -x and +x sides, and a wall of rock at the -z side. The +z side is
+/// left to the last band, which is usually the sea.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Edge {
+    /// Metres from the end of the land to the middle of the rivers, about, and half of their width.
+    #[serde(default = "Edge::inset")]
+    pub inset: f32,
+    #[serde(default = "Edge::half")]
+    pub river_half: f32,
+    /// Broken bridges over each river, with a road to each.
+    #[serde(default)]
+    pub bridges: usize,
+    /// How high the wall rises above the country before it.
+    #[serde(default = "Edge::wall")]
+    pub wall: f32,
+    /// Trails that go up the wall and end there.
+    #[serde(default)]
+    pub climbs: usize,
+    /// Kind of place halfway up each trail; it should have no `count` of its own.
+    #[serde(default)]
+    pub refuge: Option<String>,
 }
 
 /// A height map from another program. It covers the whole land; below 0 is the sea.
@@ -72,6 +146,9 @@ pub struct Band {
     /// Bare stone between the plants, 0 to 1.
     #[serde(default)]
     pub stony: f32,
+    /// How people build here: for a kind of house another one, such as `{"cottage": "mud_house"}`.
+    #[serde(default)]
+    pub houses: BTreeMap<String, String>,
     /// Names for places here. A name is used once; then numbers are added.
     #[serde(default)]
     pub names: Vec<String>,
@@ -118,6 +195,9 @@ pub struct Place {
     /// Share of a street's length that is built up.
     #[serde(default = "Place::dense")]
     pub dense: f32,
+    /// Grass and trees behind the houses instead of paving or crops up to the walls.
+    #[serde(default)]
+    pub yards: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default, Deserialize)]
@@ -157,11 +237,21 @@ pub struct Railway {
 #[serde(deny_unknown_fields)]
 pub struct House {
     pub name: String,
+    /// Another house that this is a variety of: scripts get that name as its kind, and this one as its style.
+    #[serde(default)]
+    pub like: Option<String>,
     /// Along the street and away from it.
     pub width: f32,
     pub depth: f32,
     /// To the eaves; only for the simple shape that is drawn far away.
     pub height: f32,
+    /// Mesh files of the project that together are the house near the camera, its front along -z and the middle of
+    /// its floor at the origin. The part `near_houses` draws them; walls get their color through the instance.
+    #[serde(default)]
+    pub near: Vec<String>,
+    /// The simple roof slopes to all four sides and is so high.
+    #[serde(default)]
+    pub hip: Option<f32>,
     /// Flat for ruins and factories.
     #[serde(default)]
     pub flat: bool,
@@ -199,6 +289,9 @@ fn tiles() -> String {
     "#8a4a34".into()
 }
 impl Recipe {
+    fn wander() -> f32 {
+        0.055
+    }
     fn river_from() -> f32 {
         9.0
     }
@@ -242,6 +335,31 @@ impl Recipe {
                 known("house", h, self.houses.iter().map(|h| &*h.name).collect())?;
             }
         }
+        for h in self.bands.iter().flat_map(|b| b.houses.iter().flat_map(|(a, b)| [a, b])).chain(self.houses.iter().filter_map(|h| h.like.as_ref())) {
+            known("house", h, self.houses.iter().map(|h| &*h.name).collect())?;
+        }
+        if let Some(e) = &self.edge {
+            if self.heights.is_some() {
+                return Err("edge: only without `heights`, a picture has its own edges".into());
+            }
+            if e.inset < e.river_half * 4.0 || e.inset * 6.0 > self.size || !(10.0..=120.0).contains(&e.river_half) || !(0.0..=3000.0).contains(&e.wall) {
+                return Err("edge: `river_half` must be 10 to 120, `inset` at least four times that and at most a sixth of the size, `wall` up to 3000".into());
+            }
+        }
+        for s in self.edge.iter().filter_map(|e| e.refuge.as_ref()) {
+            known("place", s, self.places.iter().map(|p| &*p.kind).collect())?;
+        }
+        for b in &self.barriers {
+            for n in [&b.between.0, &b.between.1] {
+                known("band", n, self.bands.iter().map(|b| &*b.name).collect())?;
+            }
+        }
+        if !(0.0..=1.0).contains(&self.bridges_down) {
+            return Err("bridges_down: a share, 0 to 1".into());
+        }
+        for b in self.forests.iter().flat_map(|f| &f.bands) {
+            known("band", b, self.bands.iter().map(|b| &*b.name).collect())?;
+        }
         for s in self.railway.iter().flat_map(|r| &r.stations) {
             known("place", s, self.places.iter().map(|p| &*p.kind).collect())?;
         }
@@ -256,8 +374,31 @@ impl Recipe {
     pub fn house(&self, name: &str) -> usize {
         self.houses.iter().position(|h| h.name == name).expect("checked")
     }
+    /// What is built in a band where a place asks for some kind of house.
+    pub fn house_in(&self, band: usize, kind: usize) -> usize {
+        self.bands[band].houses.get(&self.houses[kind].name).map_or(kind, |h| self.house(h))
+    }
     pub fn tree(&self, name: &str) -> usize {
         self.trees.iter().position(|t| t.name == name).expect("checked")
+    }
+}
+impl Barrier {
+    fn width() -> f32 {
+        180.0
+    }
+    fn breaches() -> f32 {
+        4000.0
+    }
+}
+impl Edge {
+    fn inset() -> f32 {
+        1100.0
+    }
+    fn half() -> f32 {
+        60.0
+    }
+    fn wall() -> f32 {
+        1000.0
     }
 }
 impl Band {

@@ -7,7 +7,7 @@
 //! | Part | `uv` | `color` | `custom.x` |
 //! |---|---|---|---|
 //! | ground | metres to the edge of the road, kind of road (0 track, 1 road, 2 rails) or below 0 wet; far away how much of the point is road and water | stony up to 0.5 and paved up to 1, woods, crop, edge of the field at 0.5 | metres between points |
-//! | water | depth, metres from the bank | | metres between points |
+//! | water | depth, metres from the bank | direction it runs along x and z, 0.5 for none; how fast | metres between points |
 //! | houses | metres along and above the floor | color, kind of surface | |
 //! | trees, with bushes | across and along the leaf or stem | color, kind of surface | |
 //! | plants, rocks | see `plants.rs` | | `custom.y`: metres from which they are left out |
@@ -19,27 +19,31 @@ use mote_core::draw::{Made, Placed};
 use mote_core::glam::{DVec2, Vec2, Vec3, Vec4};
 use mote_model::{Mesh, Vertex};
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 /// Squares along a side of a tile.
 const CELLS: usize = 32;
 /// Metres along the smallest and the largest tile.
 const LEAF: i32 = 64;
-const ROOT: i32 = 32768;
+const ROOT: i32 = 65536;
 /// Largest tile with single trees, with trees at all, and with houses.
 const TREES_NEAR: i32 = 128;
 const TREES: i32 = 512;
 const HOUSES: i32 = 2048;
 /// Largest tile in which single houses can be left out.
 const HIDING: i32 = 256;
+/// Metres from the camera within which houses are drawn with the recipe's own meshes, at detail 1.
+const MODELS: f32 = 130.0;
 /// Largest tile with boulders.
 const ROCKS: i32 = 256;
 /// Metres from the camera to the last grass.
 const GRASS: f32 = 290.0;
 /// Above this distance between points, roads and rivers are given as shares.
 const FINE: f64 = 4.0;
-/// Tiles made in one picture, unless the camera has jumped.
-const MOST: usize = 1;
+/// Within so many metres of the camera, at detail 1, no picture shows the land less finely than it should. It waits instead, which happens after a jump.
+const NEAR: f32 = 110.0;
+/// Pieces made in one picture where there are no other threads to make them.
+const MOST: usize = 4;
 /// Shapes of each kind of tree.
 const SHAPES: usize = 3;
 
@@ -54,6 +58,10 @@ pub mod kind {
     pub const METAL: f32 = 1.0;
 
     pub const STEM: f32 = 0.0;
+    /// Limbs and branches inside the leaves.
+    pub const BRANCH: f32 = 0.1;
+    /// A card with the thin twigs at the end of a branch, for trees that have lost their leaves. It lies along the branch.
+    pub const TWIGS: f32 = 0.35;
     pub const NEEDLES: f32 = 0.25;
     pub const LEAVES: f32 = 0.5;
     pub const FAR_POINTED: f32 = 0.75;
@@ -64,6 +72,8 @@ struct Tile {
     ground: Arc<Mesh>,
     water: Option<Arc<Mesh>>,
     houses: Option<Arc<Mesh>>,
+    /// The same for close by, without the houses that have meshes of their own.
+    works: Option<Arc<Mesh>>,
     plants: Option<Arc<Mesh>>,
     rocks: Option<Arc<Mesh>>,
     /// Lowest and highest ground.
@@ -73,10 +83,14 @@ struct Tile {
 impl Tile {
     /// Metres from the camera.
     fn away(&self, k: Key, eye: Vec3) -> f32 {
-        let half = k.0 as f32 / 2.0;
-        let middle = Vec3::new((k.1 as f32 + 0.5) * k.0 as f32, (self.low + self.high) / 2.0, (k.2 as f32 + 0.5) * k.0 as f32);
-        ((eye - middle).abs() - Vec3::new(half, (self.high - self.low) / 2.0, half)).max(Vec3::ZERO).length()
+        away(k, (self.low, self.high), eye)
     }
+}
+/// Metres from the camera to a tile with ground between two heights.
+fn away(k: Key, (low, high): (f32, f32), eye: Vec3) -> f32 {
+    let half = k.0 as f32 / 2.0;
+    let middle = Vec3::new((k.1 as f32 + 0.5) * k.0 as f32, (low + high) / 2.0, (k.2 as f32 + 0.5) * k.0 as f32);
+    ((eye - middle).abs() - Vec3::new(half, (high - low) / 2.0, half)).max(Vec3::ZERO).length()
 }
 struct Woods {
     /// Many trees in one mesh, for those far away.
@@ -86,41 +100,200 @@ struct Woods {
 
 type Key = (i32, i32, i32);
 
+/// A tile to make, and whether it is the trees on it.
+type Job = (Key, bool);
+enum Piece {
+    Tile(Tile),
+    Woods(Woods),
+}
+/// What the pieces depend on besides the land.
+#[derive(Default)]
+struct Now {
+    stamp: u64,
+    hidden: BTreeSet<u32>,
+    mown: Vec<(DVec2, f64)>,
+    felled: BTreeSet<i64>,
+}
+impl Now {
+    fn make(&self, land: &Land, (k, trees): Job) -> Piece {
+        if trees { Piece::Woods(woods(land, &self.felled, k)) } else { Piece::Tile(tile(land, k, &self.hidden, &self.mown)) }
+    }
+}
+#[derive(Default)]
+struct Jobs {
+    /// The most urgent is the last.
+    open: Vec<Job>,
+    busy: Vec<Job>,
+    done: Vec<(Job, u64, Piece)>,
+    now: Arc<Now>,
+    stop: bool,
+}
+/// Threads that make tiles while the game goes on.
+struct Makers {
+    land: Arc<Land>,
+    jobs: Mutex<Jobs>,
+    /// There is something to make, or it is time to stop.
+    work: Condvar,
+    /// Something was made.
+    ready: Condvar,
+}
+impl Makers {
+    fn new(land: &Arc<Land>) -> Arc<Makers> {
+        let me = Arc::new(Makers { land: land.clone(), jobs: Mutex::default(), work: Condvar::new(), ready: Condvar::new() });
+        // Browsers have none.
+        let threads = if cfg!(target_family = "wasm") { 0 } else { std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1)).clamp(1, 6) };
+        for i in 0..threads {
+            let me = me.clone();
+            // Without the thread the picture makes the tiles itself, only later.
+            let _ = std::thread::Builder::new().name(format!("land {i}")).spawn(move || me.run());
+        }
+        me
+    }
+    fn lock(&self) -> MutexGuard<'_, Jobs> {
+        self.jobs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    fn run(&self) {
+        let mut jobs = self.lock();
+        while !jobs.stop {
+            let Some(job) = jobs.open.pop() else {
+                jobs = self.work.wait(jobs).unwrap_or_else(PoisonError::into_inner);
+                continue;
+            };
+            jobs.busy.push(job);
+            let now = jobs.now.clone();
+            drop(jobs);
+            let piece = now.make(&self.land, job);
+            jobs = self.lock();
+            jobs.busy.retain(|b| *b != job);
+            jobs.done.push((job, now.stamp, piece));
+            self.ready.notify_all();
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct View {
     /// Houses left out of the meshes, as they are now.
     hidden: BTreeSet<u32>,
+    /// Places without plants: middle and radius.
+    mown: Vec<(DVec2, f64)>,
     tiles: HashMap<Key, (u64, Tile)>,
     woods: HashMap<Key, (u64, Woods)>,
     /// Full and simple shapes of trees, by kind.
     shapes: Vec<[Arc<Mesh>; 2]>,
+    /// Meshes of houses close by, by kind; none for kinds without.
+    models: Option<Vec<Vec<Arc<Mesh>>>>,
     /// Which tiles were chosen for the last eye.
     chosen: Vec<Key>,
     chosen_for: Option<(Vec3, f32)>,
     /// Some tiles still wait to be made.
     waiting: bool,
+    /// The part that is drawn first in each picture.
+    first: String,
     frame: u64,
+    makers: Option<Arc<Makers>>,
+    /// Counts what makes pieces outdated that are being made.
+    stamp: u64,
+}
+impl Drop for View {
+    fn drop(&mut self) {
+        if let Some(m) = &self.makers {
+            m.lock().stop = true;
+            m.work.notify_all();
+        }
+    }
 }
 
 impl View {
+    /// Are some tiles of the last picture still missing?
+    pub fn is_waiting(&self) -> bool {
+        self.waiting
+    }
     pub fn forget_trees(&mut self, id: Option<i64>) {
+        self.stamp += 1;
         match id {
-            None => self.woods.clear(),
+            None => {
+                self.chosen_for = None;
+                self.woods.clear();
+            }
             Some(id) => {
-                let c = [(id >> 18) as i32 - 512, (id >> 8 & 0x3ff) as i32 - 512].map(|c| c * CHUNK);
+                let c = [(id >> 18 & 0x3ff) as i32 - 512, (id >> 8 & 0x3ff) as i32 - 512].map(|c| c * CHUNK);
+                self.chosen_for = None;
                 self.woods.retain(|(size, x, z), _| c[0] + CHUNK <= x * size || c[1] + CHUNK <= z * size || c[0] >= (x + 1) * size || c[1] >= (z + 1) * size);
             }
         }
     }
 
-    pub fn draw(&mut self, land: &Land, felled: &BTreeSet<i64>, hidden: &BTreeSet<u32>, part: &str, detail: f32, eye: Vec3, out: &mut Vec<Made>) {
+    pub fn mow(&mut self, at: DVec2, radius: f64) {
+        if self.mown.contains(&(at, radius)) {
+            return;
+        }
+        self.mown.push((at, radius));
+        self.stamp += 1;
+        let size = LEAF as f64;
+        self.tiles.retain(|k, _| k.0 != LEAF || { let corner = DVec2::new(k.1 as f64, k.2 as f64) * size; at.clamp(corner, corner + size).distance(at) > radius });
+        self.chosen_for = None;
+    }
+
+    /// The land is another one within these boxes. What is drawn there now is made again at once, so that
+    /// nothing coarse is seen in between.
+    pub fn renew(&mut self, land: &Land, felled: &BTreeSet<i64>, areas: &[(DVec2, DVec2)]) {
+        // What threads are making now is of the land before.
+        self.stamp += 1;
+        let touched = |k: &Key, margin: f64| {
+            let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
+            areas.iter().any(|(lo, hi)| lo.cmple(corner + k.0 as f64 + margin).all() && hi.cmpge(corner - margin).all())
+        };
+        let shown = |k: &Key, frame: u64| k.0 <= TREES && frame + 1 >= self.frame;
+        for (k, (frame, t)) in &mut self.tiles {
+            // Normals and plants look a little over the edge.
+            if touched(k, 4.0) && shown(k, *frame) {
+                *t = tile(land, *k, &self.hidden, &self.mown);
+            }
+        }
+        for (k, (frame, t)) in &mut self.woods {
+            if touched(k, 4.0) && shown(k, *frame) {
+                *t = woods(land, felled, *k);
+            }
+        }
+        // Squares that are not in the picture can wait until they are.
+        self.tiles.retain(|k, t| k.0 > TREES || t.0 + 1 >= self.frame || !touched(k, 4.0));
+        self.woods.retain(|k, t| t.0 + 1 >= self.frame || !touched(k, 4.0));
+    }
+
+    /// Read the meshes of houses close by. Without this call all houses are simple.
+    pub fn load_models(&mut self, land: &Land, read: impl Fn(&str) -> Option<Mesh>) {
+        if self.models.is_none() {
+            self.models = Some(land.recipe.houses.iter().map(|h| h.near.iter().map_while(|f| read(f).map(Arc::new)).collect()).collect());
+        }
+    }
+
+    pub fn draw(&mut self, land: &Arc<Land>, felled: &BTreeSet<i64>, hidden: &BTreeSet<u32>, part: &str, detail: f32, eye: Vec3, out: &mut Vec<Made>) {
         self.hide(land, hidden);
-        self.choose(land, felled, detail, eye);
+        self.choose(land, felled, part, detail, eye);
         let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, 0.0, 0.0], id: 0, pose_age: f32::INFINITY } };
+        let close = |k: &Key, t: &Tile| k.0 == LEAF && t.away(*k, eye) < MODELS * detail;
+        if part == "near_houses" {
+            let Some(models) = &self.models else { return };
+            for k in self.chosen.iter().filter(|k| close(k, &self.tiles[k].1)) {
+                let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
+                for i in land.near_houses.within(corner, corner + k.0 as f64) {
+                    let h = &land.houses[i as usize];
+                    if hidden.contains(&i) || h.at.cmplt(corner).any() || h.at.cmpge(corner + k.0 as f64).any() {
+                        continue;
+                    }
+                    let (color, tone) = walls(&land.recipe.houses[h.kind], &mut looks(h));
+                    let color = (mote_core::value::parse_color(color).unwrap_or(Vec4::ONE) * tone.sqrt()).with_w(1.0);
+                    let at = Placed { position: Vec3::new(h.at.x as f32, h.y, h.at.y as f32), yaw: h.quarter as f32 * std::f32::consts::FRAC_PI_2, scale: 1.0, color, custom: [0.0; 4], id: i as i64, pose_age: f32::INFINITY };
+                    out.extend(models[h.kind].iter().map(|m| Made { mesh: m.clone(), at }));
+                }
+            }
+            return;
+        }
         if part != "trees" {
             for k in &self.chosen {
                 let t = &self.tiles[k].1;
-                let mesh = match part { "water" => t.water.as_ref(), "houses" => t.houses.as_ref(), "plants" => t.plants.as_ref(), "rocks" => t.rocks.as_ref(), _ => Some(&t.ground) };
+                let mesh = match part { "water" => t.water.as_ref(), "houses" if self.models.is_some() && close(k, t) => t.works.as_ref(), "houses" => t.houses.as_ref(), "plants" => t.plants.as_ref(), "rocks" => t.rocks.as_ref(), _ => Some(&t.ground) };
                 let Some(mut m) = mesh.map(|m| made(m, *k)) else { continue };
                 if part == "plants" {
                     // Tiles with plants reach at least so far.
@@ -137,7 +310,7 @@ impl View {
             self.shapes = land.recipe.trees.iter().enumerate().flat_map(|(i, t)| (0..SHAPES).map(move |s| [true, false].map(|full| Arc::new(tree(t, (i * 31 + s) as u64, full))))).collect();
         }
         for k in self.chosen.iter().filter(|k| k.0 <= TREES) {
-            let w = self.woods.entry(*k).or_insert_with(|| (self.frame, woods(land, felled, *k)));
+            let Some(w) = self.woods.get(k) else { continue };
             out.extend(w.1.all.iter().map(|m| made(m, *k)));
             let full = k.0 == LEAF;
             out.extend(w.1.single.iter().map(|(s, at)| Made { mesh: self.shapes[*s][!full as usize].clone(), at: *at }));
@@ -151,81 +324,141 @@ impl View {
         }
         let changed: Vec<DVec2> = self.hidden.symmetric_difference(hidden).filter_map(|i| land.houses.get(*i as usize)).map(|h| h.at).collect();
         self.hidden = hidden.clone();
+        self.stamp += 1;
         for (k, (_, t)) in self.tiles.iter_mut().filter(|(k, _)| k.0 <= HIDING) {
             let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
             if changed.iter().any(|p| p.cmpge(corner).all() && p.cmplt(corner + k.0 as f64).all()) {
-                t.houses = houses(land, *k, corner, &self.hidden);
+                t.houses = houses(land, *k, corner, &self.hidden, false);
+                t.works = (k.0 == LEAF).then(|| houses(land, *k, corner, &self.hidden, true)).flatten();
             }
         }
     }
 
-    /// Decide which tiles cover the land, once for each place of the camera.
-    fn choose(&mut self, land: &Land, felled: &BTreeSet<i64>, detail: f32, eye: Vec3) {
-        if self.chosen_for == Some((eye, detail)) && !self.waiting {
+    /// Decide which tiles cover the land, once for each picture.
+    fn choose(&mut self, land: &Arc<Land>, felled: &BTreeSet<i64>, part: &str, detail: f32, eye: Vec3) {
+        // The parts of one picture share what was made for it.
+        if self.chosen_for == Some((eye, detail)) && !(self.waiting && self.first == part) {
             return;
         }
-        // Everything at once at the start and after a jump, when nobody expects a smooth picture.
-        let jump = self.chosen_for.is_none_or(|(p, _)| p.distance(eye) > 400.0);
-        // The parts of one picture share what was made for it.
-        if self.chosen_for != Some((eye, detail)) || self.waiting {
-            self.frame += 1;
+        if self.chosen_for != Some((eye, detail)) {
+            self.first = part.into();
         }
         self.chosen_for = Some((eye, detail));
-        let mut left = if jump { usize::MAX } else { MOST };
+        self.frame += 1;
+        if self.makers.as_ref().is_none_or(|m| !Arc::ptr_eq(&m.land, land)) {
+            self.makers = Some(Makers::new(land));
+        }
+        let makers = self.makers.clone().expect("made above");
+        let mut jobs = makers.lock();
+        if jobs.now.stamp != self.stamp || self.frame == 1 {
+            jobs.now = Arc::new(Now { stamp: self.stamp, hidden: self.hidden.clone(), mown: self.mown.clone(), felled: felled.clone() });
+        }
+        let now = jobs.now.clone();
+        self.take(&mut jobs);
+        let roots = [(-1, -1), (0, -1), (-1, 0), (0, 0)].map(|(x, z)| (ROOT / 2, x, z));
+        for k in roots {
+            if !self.has((k, false)) {
+                self.keep((k, false), now.make(land, (k, false)));
+            }
+        }
+        // What is needed at once, and what may come later.
+        let mut lists = [vec![], vec![]];
+        for k in roots {
+            self.plan(k, (0.0, 0.0), eye, detail, &mut lists);
+        }
+        let [mut at_once, mut later] = lists.map(|mut l| {
+            l.sort_by(|a, b| b.0.total_cmp(&a.0));
+            l.into_iter().map(|j| j.1).collect::<Vec<Job>>()
+        });
+        jobs.open = later.iter().chain(&at_once).filter(|j| !jobs.busy.contains(j)).copied().collect();
+        if !jobs.open.is_empty() {
+            makers.work.notify_all();
+        }
+        while !at_once.is_empty() {
+            // This thread helps.
+            let mine = jobs.open.last().copied().filter(|j| at_once.contains(j));
+            if let Some(job) = mine {
+                jobs.open.pop();
+                drop(jobs);
+                self.keep(job, now.make(land, job));
+                jobs = makers.lock();
+            } else if at_once.iter().any(|j| jobs.busy.contains(j)) && jobs.done.is_empty() {
+                jobs = makers.ready.wait(jobs).unwrap_or_else(PoisonError::into_inner);
+            }
+            self.take(&mut jobs);
+            at_once.retain(|j| !self.has(*j));
+            // One that was begun before something changed is made again.
+            for j in &at_once {
+                if !jobs.busy.contains(j) && !jobs.open.contains(j) {
+                    jobs.open.push(*j);
+                }
+            }
+        }
+        if Arc::strong_count(&makers) <= 2 {
+            // No threads.
+            for _ in 0..MOST {
+                let Some(job) = jobs.open.pop() else { break };
+                self.keep(job, now.make(land, job));
+            }
+        }
+        drop(jobs);
+        later.retain(|j| !self.has(*j));
+        self.waiting = !later.is_empty();
         self.chosen.clear();
-        self.waiting = false;
-        self.need(land, felled, (ROOT, 0, 0), &mut usize::MAX.clone());
-        for (x, z) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
-            let k = (ROOT / 2, x, z);
-            self.need(land, felled, k, &mut usize::MAX.clone());
-            self.visit(land, felled, k, eye, detail, &mut left);
+        for k in roots {
+            self.visit(k, eye, detail);
         }
         if self.tiles.len() > 900 {
             let old = self.frame.saturating_sub(200);
-            self.tiles.retain(|_, t| t.0 >= old);
+            self.tiles.retain(|k, t| t.0 >= old || k.0 == ROOT / 2);
             self.woods.retain(|_, t| t.0 >= old);
         }
     }
-
-    /// Is a tile there, or can it be made now?
-    fn need(&mut self, land: &Land, felled: &BTreeSet<i64>, k: Key, left: &mut usize) -> bool {
-        for part in 0..2 {
-            let there = match part {
-                0 => self.tiles.get_mut(&k).map(|t| t.0 = self.frame).is_some(),
-                _ => k.0 > TREES || self.woods.get_mut(&k).map(|t| t.0 = self.frame).is_some(),
-            };
-            if there {
-                continue;
-            }
-            if *left == 0 {
-                self.waiting = true;
-                return false;
-            }
-            *left -= 1;
-            if part == 0 {
-                self.tiles.insert(k, (self.frame, tile(land, k, &self.hidden)));
-            } else {
-                self.woods.insert(k, (self.frame, woods(land, felled, k)));
+    fn take(&mut self, jobs: &mut Jobs) {
+        for (job, stamp, piece) in jobs.done.drain(..) {
+            if stamp == self.stamp {
+                self.keep(job, piece);
             }
         }
-        true
+    }
+    fn keep(&mut self, (k, _): Job, piece: Piece) {
+        match piece {
+            Piece::Tile(t) => drop(self.tiles.insert(k, (self.frame, t))),
+            Piece::Woods(w) => drop(self.woods.insert(k, (self.frame, w))),
+        }
+    }
+    fn has(&self, (k, trees): Job) -> bool {
+        if trees { self.woods.contains_key(&k) } else { self.tiles.contains_key(&k) }
     }
 
-    fn visit(&mut self, land: &Land, felled: &BTreeSet<i64>, k: Key, eye: Vec3, detail: f32, left: &mut usize) {
-        let t = &self.tiles[&k].1;
-        if k.0 > LEAF && t.away(k, eye) < k.0 as f32 * 1.5 * detail {
-            let mut below = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, z)| (k.0 / 2, k.1 * 2 + x, k.2 * 2 + z));
-            // The nearest first, so that what is seen best is ready first.
-            let far = |k: &Key| (Vec2::new(k.1 as f32 + 0.5, k.2 as f32 + 0.5) * k.0 as f32).distance(Vec2::new(eye.x, eye.z));
-            below.sort_by(|a, b| far(a).total_cmp(&far(b)));
-            let mut all = true;
-            for b in below {
-                all &= self.need(land, felled, b, left);
-            }
-            if all {
-                for b in below {
-                    self.visit(land, felled, b, eye, detail, left);
+    /// List what is missing below a tile. Its own ground lies between the heights of the one above, until it is made.
+    fn plan(&mut self, k: Key, heights: (f32, f32), eye: Vec3, detail: f32, lists: &mut [Vec<(f32, Job)>; 2]) {
+        let heights = self.tiles.get(&k).map_or(heights, |t| (t.1.low, t.1.high));
+        let far = away(k, heights, eye);
+        if k.0 == LEAF || far >= k.0 as f32 * 1.5 * detail {
+            return;
+        }
+        for (x, z) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let b = (k.0 / 2, k.1 * 2 + x, k.2 * 2 + z);
+            for trees in [false, true] {
+                let there = match trees {
+                    false => self.tiles.get_mut(&b).map(|t| t.0 = self.frame).is_some(),
+                    true => b.0 > TREES || self.woods.get_mut(&b).map(|t| t.0 = self.frame).is_some(),
+                };
+                if !there {
+                    lists[(far > NEAR * detail) as usize].push((away(b, heights, eye), (b, trees)));
                 }
+            }
+            self.plan(b, heights, eye, detail, lists);
+        }
+    }
+
+    /// The finest tiles that are there.
+    fn visit(&mut self, k: Key, eye: Vec3, detail: f32) {
+        if k.0 > LEAF && self.tiles[&k].1.away(k, eye) < k.0 as f32 * 1.5 * detail {
+            let below = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, z)| (k.0 / 2, k.1 * 2 + x, k.2 * 2 + z));
+            if below.iter().all(|b| self.has((*b, false)) && (b.0 > TREES || self.has((*b, true)))) {
+                below.into_iter().for_each(|b| self.visit(b, eye, detail));
                 return;
             }
         }
@@ -240,7 +473,7 @@ pub(crate) fn vertex(position: Vec3, normal: Vec3, uv: Vec2, color: [u8; 4]) -> 
     Vertex { position: position.into(), normal: normal.into(), tangent: [1.0, 0.0, 0.0, 1.0], uv: uv.into(), color, shade: [255; 4] }
 }
 
-fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>) -> Tile {
+fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> Tile {
     let step = k.0 as f64 / CELLS as f64;
     let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
     // One more point on each side for the normals.
@@ -294,7 +527,22 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>) -> Tile {
             // again, so there the shader gets metres from the middle, and the width in hundreds.
             let near = points.iter().map(|p| s.road[*p]).fold(f32::MAX, f32::min);
             let across = points.iter().any(|p| s.road_side[*p] > 0.0) && points.iter().any(|p| s.road_side[*p] <= 0.0);
-            if fine && near < step as f32 * 0.5 && across && points.iter().all(|p| s.road_of[*p] == s.road_of[points[0]]) {
+            let one = points.iter().all(|p| s.road_of[*p] == s.road_of[points[0]]);
+            if fine && near < step as f32 * 0.5 && !one {
+                // Where roads meet, a square belongs to the one that is nearest.
+                let best = points.into_iter().min_by(|a, b| s.road[*a].total_cmp(&s.road[*b])).unwrap_or(points[0]);
+                let off = points.map(|p| land.off_road(s.road_of[best], corner + DVec2::new((p % s.n) as f64 - 1.0, (p / s.n) as f64 - 1.0) * step));
+                if let [Some(o0), Some(o1), Some(o2), Some(o3)] = off {
+                    let off = [o0, o1, o2, o3];
+                    let across = off.iter().any(|o| o.0 > 0.0) && off.iter().any(|o| o.0 <= 0.0);
+                    for (q, o) in q.iter_mut().zip(off) {
+                        let mut copy = v[*q as usize];
+                        copy.uv = [if across { (o.1 * 10.0).round() * 100.0 + o.0.clamp(-40.0, 40.0) } else { o.0.abs() - o.1 }, s.road_kind[best]];
+                        *q = v.len() as u32;
+                        v.push(copy);
+                    }
+                }
+            } else if fine && near < step as f32 * 0.5 && across && one && s.road_of[points[0]] < 1 << 31 {
                 for (q, p) in q.iter_mut().zip(points) {
                     let mut copy = v[*q as usize];
                     copy.uv[0] = (s.road_half[p] * 10.0).round() * 100.0 + s.road_side[p].clamp(-40.0, 40.0);
@@ -323,9 +571,9 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>) -> Tile {
         }
     }
     let size = k.0 as f64;
-    let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size).done()).flatten();
+    let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown).done()).flatten();
     let rocks = (k.0 <= ROCKS).then(|| stones(land, &s, corner, size, k.0 == LEAF).done()).flatten();
-    Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(&s, step), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, hidden)).flatten(), low, high }
+    Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(&s, step), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, hidden, false)).flatten(), works: (k.0 == LEAF).then(|| houses(land, k, corner, hidden, true)).flatten(), low, high }
 }
 
 fn water(s: &Surface, step: f64) -> Option<Arc<Mesh>> {
@@ -350,7 +598,9 @@ fn water(s: &Surface, step: f64) -> Option<Arc<Mesh>> {
                     let i = at(x, z);
                     let y = level(i).unwrap_or(any);
                     let bank = if y > 0.4 { -s.river[i] } else { (y - s.height[i]) * 3.0 };
-                    v.push(vertex(Vec3::new(x as f32 * step as f32, y, z as f32 * step as f32), Vec3::Y, Vec2::new((y - s.height[i]).clamp(-20.0, 60.0), bank), [255; 4]));
+                    // Which way it runs, from 0 over 0.5 to 1, and how fast.
+                    let (f, fast) = (s.flow[i].normalize_or_zero() * 0.5 + 0.5, if y > 0.4 { s.flow[i].length() } else { 0.0 });
+                    v.push(vertex(Vec3::new(x as f32 * step as f32, y, z as f32 * step as f32), Vec3::Y, Vec2::new((y - s.height[i]).clamp(-20.0, 60.0), bank), [byte(f.x), byte(f.y), byte(fast), 255]));
                 }
                 *k
             });
@@ -398,8 +648,183 @@ impl Build {
         let up = |v: Vec3| m + v + Vec3::Y * high;
         self.quad([up(c[3]), up(c[2]), up(c[1]), up(c[0])], [Vec2::new(-1.0, -1.0), Vec2::new(1.0, -1.0), Vec2::ONE, Vec2::new(-1.0, 1.0)], top, [1.0; 4]);
     }
+    /// A length of wall between two points on the ground, each with the height of its foot; `up` metres high there.
+    fn slab(&mut self, [(p, yp), (q, yq)]: [(Vec3, f32); 2], side: Vec3, below: f32, up: f32, color: [u8; 4], top: [u8; 4]) {
+        let y = |v: Vec3, y: f32| v + Vec3::Y * y;
+        let far = p.distance(q);
+        let foot = |foot: f32| if below == 0.0 { foot } else { below };
+        for (a, b, s) in [((p, yp), (q, yq), side), ((q, yq), (p, yp), -side)] {
+            let uv = [Vec2::new(0.0, foot(a.1)), Vec2::new(far, foot(b.1)), Vec2::new(far, b.1 + up), Vec2::new(0.0, a.1 + up)];
+            self.quad([y(a.0 + s, foot(a.1)), y(b.0 + s, foot(b.1)), y(b.0 + s, b.1 + up), y(a.0 + s, a.1 + up)], uv, color, [0.6, 0.6, 1.0, 1.0]);
+        }
+        self.quad([y(p + side, yp + up), y(q + side, yq + up), y(q - side, yq + up), y(p - side, yp + up)], [Vec2::ZERO, Vec2::new(far, 0.0), Vec2::new(far, 1.0), Vec2::new(0.0, 1.0)], top, [1.0; 4]);
+    }
     fn done(self) -> Option<Arc<Mesh>> {
         (!self.idx.is_empty()).then(|| Arc::new(Mesh::new(self.v, self.idx)))
+    }
+}
+
+/// Walls across the land with towers beside their gates, and what warns of mines.
+fn walls_and_signs(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
+    const PIECE: f64 = 8.0;
+    let size = k.0 as f64;
+    // Concrete, poured in a hurry.
+    let stone = |t: f32| paint("#a7a396", t, kind::FLAT);
+    let wood = |t: f32| paint("#6d5a45", t, kind::METAL);
+    let at = |p: DVec2, y: f32| Vec3::new((p.x - corner.x) as f32, y, (p.y - corner.y) as f32);
+    // An iron path: pins in the rock with a cable between them, up to where it was torn off.
+    for c in land.network.climbs.iter().filter(|_| k.0 <= 512) {
+        let way = &land.network.roads[c.road].points;
+        let iron = paint("#4a4540", 0.8, kind::METAL);
+        let side = |i: usize| { let d = (way[(i + 1).min(way.len() - 1)].at - way[i - 1].at).normalize_or(DVec2::X).perp(); let d = if land.relief.base(way[i].at + d * 8.0) > land.relief.base(way[i].at - d * 8.0) { d } else { -d }; at(way[i].at + d * 1.9, way[i].y + 1.1) };
+        for i in (c.iron + 3..way.len() - 1).filter(|i| way[*i].at.cmpge(corner).all() && way[*i].at.cmplt(corner + size).all()) {
+            let (p, q) = (side(i), side(i + 1));
+            b.block(p.with_y(0.0), Vec3::X * 0.05, Vec3::Z * 0.05, p.y - 1.6, p.y + 0.1, iron, iron);
+            if i + 2 < way.len() {
+                for (y, wide) in [(0.0, Vec3::Y * 0.05), (0.0, (q - p).cross(Vec3::Y).normalize_or(Vec3::X) * 0.05)] {
+                    let y = Vec3::Y * y;
+                    for w in [wide, -wide] {
+                        b.quad([p - w + y, q - w + y, q + w + y, p + w + y], [Vec2::ZERO; 4], iron, [1.0; 4]);
+                    }
+                }
+            }
+        }
+    }
+    for w in &land.relief.lines {
+        let mines = w.kind == crate::recipe::BarrierKind::Mines;
+        if mines && k.0 > 256 {
+            continue;
+        }
+        let near = |z: f64| z > corner.y - w.half - 20.0 && z < corner.y + size + w.half + 20.0;
+        for i in 0..(size / PIECE) as i64 {
+            let x = corner.x + (i as f64) * PIECE;
+            let (p, q) = (DVec2::new(x, w.z(x)), DVec2::new(x + PIECE, w.z(x + PIECE)));
+            if !near(p.y) || land.edge((p + q) / 2.0) != "" {
+                continue;
+            }
+            let inside = |p: DVec2| p.y >= corner.y && p.y < corner.y + size;
+            let own = crate::noise::hash(land.seed ^ 0x7c0, (x / PIECE) as i64, w.half as i64);
+            if mines {
+                // Across the belt, which rarely runs straight along x.
+                let out = |x: f64| { let d = DVec2::new(PIECE, w.z(x + PIECE) - w.z(x)).normalize(); DVec2::new(-d.y, d.x) };
+                for side in [-1.0, 1.0] {
+                    let (over, over2) = (out(x) * side, out(x + PIECE) * side);
+                    let m = p + over * w.half;
+                    // A road goes through here.
+                    if !inside(m) || land.mines(m - over * 30.0) <= 0.0 {
+                        continue;
+                    }
+                    let y = land.height(m);
+                    b.block(at(m, 0.0), Vec3::X * 0.06, Vec3::Z * 0.06, y - 0.4, y + 1.35, wood(0.7), wood(0.9));
+                    if own.is_multiple_of(3) {
+                        // A board that points to the danger.
+                        let (red, pale) = (paint("#a8382c", 1.0, kind::METAL), paint("#d8cfb8", 1.0, kind::METAL));
+                        let (face, lift) = (at(m, 0.0) - Vec3::Z * 0.09 * -side as f32, (own >> 8 & 3) as f32 * 0.04);
+                        b.block(face, Vec3::X * 0.46, Vec3::Z * 0.03, y + 0.72 + lift, y + 1.42 + lift, red, red);
+                        b.block(face - Vec3::Z * 0.02 * -side as f32, Vec3::X * 0.3, Vec3::Z * 0.02, y + 0.98 + lift, y + 1.16 + lift, pale, pale);
+                    }
+                    // Two wires to the next post, torn here and there.
+                    let m2 = q + over2 * w.half;
+                    if own >> 4 & 7 != 0 && land.mines(m2 - over2 * 30.0) > 0.0 && land.mines((m + m2) / 2.0 - over * 30.0) > 0.0 {
+                        let wire = paint("#4b4038", 1.0, kind::METAL);
+                        for j in 0..4 {
+                            let (e, f) = (m.lerp(m2, j as f64 / 4.0), m.lerp(m2, (j + 1) as f64 / 4.0));
+                            let (c, along) = ((e + f) / 2.0, (f - e) / 2.0);
+                            let y = land.height(c);
+                            for h in [0.55, 1.05] {
+                                b.block(at(c, 0.0), Vec3::new(along.x as f32, 0.0, along.y as f32), Vec3::Z * 0.018, y + h, y + h + 0.035, wire, wire);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            let m = (p + q) / 2.0;
+            if !inside(m) {
+                continue;
+            }
+            let gap = land.network.gaps.iter().find(|g| g.0.distance(m) < g.1 as f64 + PIECE * 0.75);
+            let (dir, y) = (q - p, land.height(p).min(land.height(q)));
+            if dir.length() > PIECE * 6.0 || y < 0.8 || land.relief.rivers_at(m).any(|(w, d, _)| d < w[0].half + 1.0) {
+                continue;
+            }
+            let (along, across) = (Vec3::new(dir.x as f32, 0.0, dir.y as f32) / 2.0, Vec3::new(-dir.y as f32, 0.0, dir.x as f32).normalize() * 0.35);
+            if let Some(g) = gap {
+                // Whole up to the very edge of the way through.
+                for j in 0..8 {
+                    let e = p.lerp(q, (j as f64 + 0.5) / 8.0);
+                    let off = e.distance(g.0) - g.1 as f64;
+                    if off < 0.0 {
+                        continue;
+                    }
+                    // Torn down in steps beside a breach.
+                    let whole = if g.2 { 1.0 } else { (0.25 + off as f32 / 4.0 + (own >> j & 3) as f32 * 0.07).min(1.0) };
+                    let y = land.height(e);
+                    b.block(at(e, 0.0), along / 8.0, across, y - 1.5, y + 3.5 * whole, stone(0.85), stone(1.0));
+                }
+            }
+            match gap {
+                None => {
+                    // Its top follows the ground, so that each piece meets the next.
+                    let ends = [p, q].map(|e| (at(e, 0.0), land.height(e)));
+                    let tone = 0.86 + (own % 32) as f32 / 260.0;
+                    b.slab(ends, across, y - 1.5, 3.5, stone(tone), stone(1.0));
+                    b.slab(ends.map(|e| (e.0, e.1 + 3.5)), across * 1.6, 0.0, 0.2, stone(0.72), stone(0.95));
+                    // Seams between the casts, and wire along the top.
+                    b.block(at(p, 0.0), along.normalize() * 0.14, across * 1.25, y - 1.5, ends[0].1 + 3.45, stone(0.68), stone(0.7));
+                    if k.0 <= 256 {
+                        for j in 0..2 {
+                            let e = p.lerp(q, 0.25 + j as f64 * 0.5);
+                            let y = (ends[0].1 + (ends[1].1 - ends[0].1) * (0.25 + j as f32 * 0.5)) + 3.7;
+                            b.block(at(e, 0.0), Vec3::X * 0.04, Vec3::Z * 0.04, y, y + 0.55, paint("#4a4540", 0.8, kind::METAL), paint("#4a4540", 0.8, kind::METAL));
+                        }
+                        for up in [3.95, 4.2] {
+                            b.slab(ends.map(|e| (e.0, e.1 + up)), across.normalize() * 0.018, 0.0, 0.03, paint("#5b5650", 0.8, kind::METAL), paint("#5b5650", 0.8, kind::METAL));
+                        }
+                    }
+                }
+                Some(g) if g.2 => {
+                    // Posts of the gate, and a watchman's box.
+                    for e in [p, q].into_iter().filter_map(|e| { let far = e.distance(g.0); (far > g.1 as f64 && far <= g.1 as f64 + PIECE).then(|| g.0 + (e - g.0) * ((g.1 as f64 + 0.3) / far)) }) {
+                        let y = land.height(e);
+                        b.block(at(e, 0.0), Vec3::X * 0.7, Vec3::Z * 0.7, y - 1.0, y + 4.6, stone(0.75), stone(1.0));
+                        b.block(at(e, 0.0), Vec3::X * 0.85, Vec3::Z * 0.85, y + 4.6, y + 4.85, stone(0.9), stone(1.0));
+                    }
+                    // The barrier: its pole is up for ever, and beside it stands the guards' box.
+                    if g.0.x >= p.x && g.0.x < q.x {
+                        let (d, out) = (along.normalize(), across.normalize());
+                        let post = at(g.0, 0.0) + d * (g.1 - 0.9) + out * 1.6;
+                        let y = land.height(g.0 + dir.normalize_or(DVec2::X) * (g.1 as f64 - 0.9));
+                        b.block(post, d * 0.16, out * 0.16, y - 0.5, y + 1.3, wood(0.8), wood(0.9));
+                        for j in 0..10 {
+                            let t = j as f32 * 0.55;
+                            let paint = paint(if j % 2 == 0 { "#b03a2c" } else { "#d8d2c2" }, 0.9, kind::METAL);
+                            b.block(post - d * t * 0.34, d * 0.09, out * 0.07, y + 1.0 + t * 0.94, y + 1.55 + t * 0.94, paint, paint);
+                        }
+                        let hut = post + d * 3.4 + out * 1.6;
+                        b.block(hut, d * 1.1, out * 1.1, y - 1.0, y + 2.5, wood(0.95), wood(0.6));
+                        b.block(hut, d * 1.4, out * 1.4, y + 2.5, y + 2.7, wood(0.6), wood(0.7));
+                        b.block(hut - d * 1.12, out * 0.5, d * 0.03, y + 1.1, y + 1.9, paint("#1c1f20", 1.0, kind::METAL), wood(0.6));
+                    }
+                }
+                Some(g) => {
+                    for j in 0..5u64 {
+                        let h = own >> (j * 11);
+                        let r = g.0 + DVec2::new((h & 31) as f64 / 31.0 - 0.5, (h >> 5 & 31) as f64 / 31.0 - 0.5) * DVec2::new(g.1 as f64 * 2.4, 6.0);
+                        let y = land.height(r);
+                        let s = 0.25 + (h >> 7 & 7) as f32 * 0.07;
+                        b.block(at(r, 0.0), Vec3::new(s * 1.3, 0.0, s * 0.5), Vec3::new(-s * 0.4, 0.0, s), y - 0.3, y + s * 0.8, stone(0.8), stone(0.95));
+                    }
+                }
+            }
+            // A watchtower now and then.
+            if own % 61 == 0 && gap.is_none() {
+                let t = m + DVec2::new(-dir.y, dir.x).normalize_or(DVec2::Y) * 3.4;
+                let y = land.height(t);
+                b.block(at(t, 0.0), Vec3::X * 1.3, Vec3::Z * 1.3, y - 1.0, y + 7.0, stone(0.8), stone(0.8));
+                b.block(at(t, 0.0), Vec3::X * 1.8, Vec3::Z * 1.8, y + 7.0, y + 9.2, stone(0.95), wood(0.7));
+            }
+        }
     }
 }
 
@@ -408,7 +833,8 @@ pub(crate) fn paint(color: &str, tone: f32, kind: f32) -> [u8; 4] {
     [byte(c.x), byte(c.y), byte(c.z), byte(kind)]
 }
 
-fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>) -> Option<Arc<Mesh>> {
+/// Houses, bridges and rails of a tile. With `models`, of a house that has meshes of its own only what reaches into the ground.
+fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>, models: bool) -> Option<Arc<Mesh>> {
     let size = k.0 as f64;
     let mut b = Build::default();
     let inside = |p: DVec2| p.x >= corner.x && p.y >= corner.y && p.x < corner.x + size && p.y < corner.y + size;
@@ -416,7 +842,13 @@ fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>) -> Option<
     for i in land.near_houses.within(corner, corner + size) {
         let h = &land.houses[i as usize];
         if inside(h.at) && !(k.0 <= HIDING && hidden.contains(&i)) {
-            house(&mut b, &land.recipe.houses[h.kind], h, local(h.at, h.y));
+            let kind_ = &land.recipe.houses[h.kind];
+            if models && !kind_.near.is_empty() {
+                let grey = paint("#8a8378", 0.8, kind::STONE);
+                b.block(local(h.at, h.y), Vec3::X * (h.half.x as f32 - 0.02), Vec3::Z * (h.half.y as f32 - 0.02), -2.5, 0.02, grey, grey);
+            } else {
+                house(&mut b, kind_, h, local(h.at, h.y));
+            }
         }
     }
     let stone = |t: f32| paint("#a39c8c", t, kind::STONE);
@@ -447,6 +879,31 @@ fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>) -> Option<
         let (p, q) = (w.points[j as usize], w.points[j as usize + 1]);
         if (p.free || q.free) && inside((p.at + q.at) / 2.0) {
             deck(&mut b, p.at, q.at, (p.y, q.y), w.kind.half() + 0.4, false);
+        }
+    }
+    walls_and_signs(land, &mut b, k, corner);
+    for w in &land.network.broken {
+        let along = Vec3::new(w.along.x as f32, 0.0, w.along.y as f32);
+        let side = Vec3::new(-along.z, 0.0, along.x);
+        for p in w.piers.iter().filter(|p| inside(p.0)) {
+            // Broken off unevenly.
+            let (h, m) = (crate::noise::hash(land.seed ^ 0x7d0, p.0.x as i64, p.0.y as i64), local(p.0, 0.0));
+            for i in 0..3u64 {
+                let up = p.1 + (h >> (i * 6) & 63) as f32 / 28.0 - 1.0;
+                b.block(m + side * (i as f32 - 1.0) * 2.1, side * 1.06, along * (0.8 + (h >> (i * 5) & 7) as f32 * 0.04), p.1 - 12.0, up, stone(0.8), stone(0.65));
+            }
+        }
+        // Pieces of the deck lie where it broke off.
+        for i in 0..9u64 {
+            let h = crate::noise::hash(land.seed ^ 0x7e0 ^ i, w.end.x as i64, w.end.y as i64);
+            let f = |s: u32| (h >> s & 255) as f32 / 255.0;
+            let q = w.end + w.along * (f(0) as f64 * 9.0 - 5.0) + w.along.perp() * (f(8) as f64 * 10.0 - 5.0);
+            if !inside(q) {
+                continue;
+            }
+            let Some(level) = land.relief.rivers_at(q).filter(|r| r.1 < r.0[0].half + 4.0).map(|r| r.0[0].level).reduce(f32::max) else { continue };
+            let turn = Vec3::new(f(16) - 0.5, 0.0, f(24) - 0.5).normalize_or(Vec3::X);
+            b.block(local(q, 0.0), turn * (0.5 + f(32) * 1.3), Vec3::new(-turn.z, 0.0, turn.x) * (0.3 + f(40) * 0.8), level - 3.0, level + f(48) * 0.9 - 0.15, stone(0.7), stone(0.85));
         }
     }
     for i in land.near_rails.within(corner, corner + size) {
@@ -521,6 +978,23 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
         b.quad([p - up * 2.5, q - up * 2.5, q + up * tall, p + up * tall], [Vec2::new(-half, -2.5), Vec2::new(half, -2.5), Vec2::new(half, tall), Vec2::new(-half, tall)], if i == front_side { front } else { wall }, [0.35, 0.35, 1.0, 1.0]);
     }
     let roof = paint(&kind_.roof, rng.range(0.75, 1.15), kind::ROOF);
+    if let Some(rise) = kind_.hip {
+        let over = 0.5;
+        let e = c.map(|p| p + (p - at).signum() * Vec3::new(over, 0.0, over) + up * tall);
+        let (ex, ez) = (hx + over, hz + over);
+        let (long, short) = if hx >= hz { (Vec3::X * (ex - ez), ez) } else { (Vec3::Z * (ez - ex), ex) };
+        let ridge = [at + up * (tall + rise) - long, at + up * (tall + rise) + long];
+        let slope = (rise * rise + short * short).sqrt();
+        for i in 0..4 {
+            let (p, q) = (e[(i + 1) % 4], e[i]);
+            let near = |p: Vec3| if p.distance(ridge[0]) < p.distance(ridge[1]) { ridge[0] } else { ridge[1] };
+            let (r, t) = (near(q), near(p));
+            let len = p.distance(q);
+            let uv = [Vec2::ZERO, Vec2::new(len, 0.0), Vec2::new(len / 2.0, slope), Vec2::new(len / 2.0, slope)];
+            if r.distance(t) < 0.01 { b.tri([p, q, r], [uv[0], uv[1], uv[2]], roof) } else { b.quad([p, q, r, t], uv, roof, [0.9, 0.9, 1.0, 1.0]) }
+        }
+        return;
+    }
     if kind_.flat {
         let top = paint(&kind_.roof, 1.0, kind::FLAT);
         // A low wall around the roof.
@@ -573,6 +1047,83 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
     }
 }
 
+/// A round piece of wood from `p` to `q`, three sides.
+fn limb(b: &mut Build, p: Vec3, q: Vec3, thick: f32, thin: f32, bark: [u8; 4]) {
+    let color = [bark[0], bark[1], bark[2], byte(kind::BRANCH)];
+    let along = (q - p).normalize_or(Vec3::Y);
+    let u = along.cross(if along.y.abs() > 0.9 { Vec3::X } else { Vec3::Y }).normalize_or(Vec3::X);
+    let v = along.cross(u);
+    let long = p.distance(q);
+    for i in 0..3 {
+        let ray = |i: usize| { let (s, c) = libm::sincosf(i as f32 / 3.0 * std::f32::consts::TAU); u * c + v * s };
+        let (m, n) = (ray(i + 1), ray(i));
+        b.quad_with([m, n, n, m], [p + m * thick, p + n * thick, q + n * thin, q + m * thin], [Vec2::ZERO, Vec2::X, Vec2::new(1.0, long), Vec2::new(0.0, long)], color, [0.55, 0.55, 0.8, 0.8]);
+    }
+}
+
+/// A card of twigs that grows from `p` to `q`, turned to the sky as far as its direction allows. uv.y runs along it.
+pub(crate) fn twigs(b: &mut Build, p: Vec3, q: Vec3, wide: f32, bark: [u8; 4], own: f32) {
+    let color = [bark[0], bark[1], bark[2], byte(kind::TWIGS)];
+    let along = (q - p).normalize_or(Vec3::Y);
+    let (s, c) = libm::sincosf(own * 2.4);
+    let side = along.cross(Vec3::Y + Vec3::new(c, 0.0, s) * 0.7).normalize_or(Vec3::X);
+    let face = side.cross(along);
+    let face = if face.y < 0.0 { -face } else { face };
+    // A step in the number of the card is a whole step in uv.x, by which every card is drawn differently.
+    let first = libm::floorf(own * 7.0) * 2.0;
+    let w = side * wide * 0.5;
+    b.quad_with([face; 4], [p - w, p + w, q + w, q - w], [Vec2::new(first, 0.0), Vec2::new(first + 1.0, 0.0), Vec2::new(first + 1.0, 1.0), Vec2::new(first, 1.0)], color, [0.7, 0.7, 1.0, 1.0]);
+}
+
+/// What holds the leaves of a round tree: limbs from the stem into every clump of leaves, branches on those, and twigs.
+fn limbs(b: &mut Build, t: &crate::recipe::Tree, seed: u64, clumps: &[(Vec3, f32)], bark: [u8; 4], full: bool) {
+    let mut rng = Rng::new(seed, 11, 4);
+    let tall = t.height;
+    let thick = (tall * 0.018).max(0.12);
+    let hangs = if t.name == "willow" { 0.75 } else { 0.0 };
+    let mut number = 0.0;
+    for (i, (middle, r)) in clumps.iter().enumerate() {
+        // Where the limb leaves the stem, and its bend on the way: out first, then up.
+        let far = Vec2::new(middle.x, middle.z).length();
+        let start = Vec3::Y * if t.pointed { (middle.y - r * 1.5).max(tall * 0.05) } else { (middle.y - far * 0.9 - r * 0.45).clamp(tall * 0.16, tall * 0.62) };
+        let bend = start.lerp(*middle, 0.5) + Vec3::new(middle.x, 0.0, middle.z) * 0.12 + Vec3::new(rng.range(-0.1, 0.1), rng.range(-0.05, 0.05), rng.range(-0.1, 0.1)) * *r;
+        let on = |f: f32| if f < 0.5 { start.lerp(bend, f * 2.0) } else { bend.lerp(*middle, f * 2.0 - 1.0) };
+        let w = thick * if far > 0.1 { 0.62 } else { 0.45 };
+        if !t.pointed {
+            limb(b, start, bend, w, w * 0.72, bark);
+            limb(b, bend, *middle, w * 0.72, w * 0.3, bark);
+        }
+        let many = if full { 9 } else { 4 };
+        for k in 0..many {
+            let y = 1.0 - 1.45 * (k as f32 + 0.5) / many as f32;
+            let (s, c) = libm::sincosf(k as f32 * 2.399_963 + i as f32 + rng.range(-0.3, 0.3));
+            let around = (1.0 - y * y).sqrt();
+            let out = Vec3::new(c * around, y, s * around);
+            let end = *middle + out * *r * rng.range(0.6, 0.8) * if t.pointed { Vec3::new(1.0, 1.7, 1.0) } else { Vec3::ONE };
+            let foot = if t.pointed { Vec3::Y * (end.y - r * rng.range(0.9, 1.5)).max(tall * 0.05) } else { on(rng.range(0.45, 0.95)) };
+            // Up at first, over the straight line.
+            let knee = foot.lerp(end, 0.5) + Vec3::Y * r * if hangs > 0.0 { 0.25 } else { -0.06 };
+            let w = w * rng.range(0.2, 0.32);
+            limb(b, foot, knee, w, w * 0.7, bark);
+            limb(b, knee, end, w * 0.7, w * 0.35, bark);
+            let way = ((end - knee).normalize_or(Vec3::Y) + out * 0.35 + Vec3::Y * (0.22 - hangs * 2.2)).normalize_or(Vec3::Y);
+            let long = r * rng.range(0.6, 0.85) * if hangs > 0.0 { 1.5 } else { 1.0 };
+            number += 1.0;
+            twigs(b, end - way * long * 0.22, end + way * long * 0.8, long * 0.95, bark, number);
+            let side = way.cross(Vec3::Y).normalize_or(Vec3::X);
+            for (from, turn) in [(0.35, 1.0), (0.7, -1.0)] {
+                let at = knee.lerp(end, from);
+                let way = (way + side * turn * rng.range(0.6, 1.1) + Vec3::Y * rng.range(-0.1, 0.35)).normalize_or(Vec3::Y);
+                let long = long * rng.range(0.65, 0.9);
+                number += 1.0;
+                if full || turn > 0.0 {
+                    twigs(b, at, at + way * long, long * 0.9, bark, number);
+                }
+            }
+        }
+    }
+}
+
 /// A leaf-covered shape: `full` for close by.
 pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool) -> Mesh {
     let mut rng = Rng::new(seed, 11, 3);
@@ -609,6 +1160,13 @@ pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool) -> Mesh {
                 let (root, tip) = (Vec3::Y * (y + 0.3), out * r + Vec3::Y * (y - droop));
                 let normal = (out * 0.75 + Vec3::Y).normalize();
                 let color = ink(rng.range(0.75, 1.2), kind::NEEDLES);
+                if full || a % 2 == 0 {
+                    // The arm itself, and what hangs on it.
+                    let foot = Vec3::Y * (y + 0.1);
+                    let end = out * r * 0.85 + Vec3::Y * (y - droop * 0.8);
+                    limb(&mut b, foot, end, 0.035 * (1.0 - f * 0.6), 0.008, bark);
+                    twigs(&mut b, foot.lerp(end, 0.25), end + (end - foot) * 0.12, reach * 0.5, bark, a as f32);
+                }
                 b.quad_with([normal, normal, (Vec3::Y + out * 0.3).normalize(), (Vec3::Y + out * 0.3).normalize()], [tip - side, tip + side, root + side * 0.35, root - side * 0.35], [Vec2::new(0.0, 1.0), Vec2::new(1.0, 1.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 0.0)], color, [1.0, 1.0, 0.35, 0.35]);
             }
         }
@@ -625,6 +1183,7 @@ pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool) -> Mesh {
                 (middle + Vec3::new(c * r * half, rng.range(-0.35, 0.5) * crown.y + if i == 0 { crown.y * 0.45 } else { 0.0 }, s * r * half), half * rng.range(0.5, 0.68))
             }).collect()
         };
+        limbs(&mut b, t, seed, &clumps, bark, full);
         let many = if full { if t.pointed { 26 } else { 30 } } else { 11 };
         for (m, r) in clumps {
             for i in 0..many {

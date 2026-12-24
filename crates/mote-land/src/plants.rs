@@ -39,6 +39,7 @@ const ROCK: i32 = 6;
 impl Land {
     /// Boulders of a chunk. `s` is its surface at any fineness.
     pub fn rocks(&self, c: (i32, i32), s: &Surface) -> Vec<RockAt> {
+        let built = self.built();
         let many = CHUNK / ROCK;
         let corner = DVec2::new(c.0 as f64, c.1 as f64) * CHUNK as f64;
         let mut out = vec![];
@@ -57,11 +58,14 @@ impl Land {
             let shore = smoothstep(6.0, 1.5, y.abs()) * stony;
             let bank = smoothstep(9.0, 0.0, river.abs()) * 0.35;
             let want = (0.02 + heap * (stony * 0.75 + smoothstep(0.25, 0.7, steep) * 0.5 + smoothstep(1100.0, 1700.0, y) * 0.3)).max(shore * 0.5 * (0.3 + heap)).max(bank);
-            if chance > want || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 3.5) {
+            if chance > want || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 3.5) || built.is_near(at, 3.5) {
                 continue;
             }
             // Many small ones, few as large as a cart.
             let large = lerp(0.38, 1.4 + stony * 1.3 + steep.min(1.0) * 1.8, size * size * size) * if river < 6.0 && y > 3.0 { 0.7 } else { 1.0 };
+            if large > 0.7 && self.network.shelves.iter().any(|c| c.0.distance(at) < c.1 as f64 + 4.0) {
+                continue;
+            }
             let half = Vec3::new(large * rng.range(0.8, 1.35), large * rng.range(0.55, 1.0), large * rng.range(0.75, 1.1));
             out.push(RockAt { at, y: y - half.y * 0.25, half, turn: rng.range(0.0, 6.28), seed: rng.next() });
         }
@@ -109,11 +113,13 @@ impl Field<'_> {
 const BLOSSOMS: [[&str; 3]; 5] = [["#f4f1e6", "#f2d64b", "#f4f1e6"], ["#f0cf3a", "#f0cf3a", "#e8edf4"], ["#8a63b8", "#c987c4", "#f4f1e6"], ["#d8402c", "#d8402c", "#5b7fd0"], ["#5f86d8", "#f4f1e6", "#e9a0c0"]];
 
 /// The low plants of a square with this corner.
-pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64) -> Build {
+pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &[(DVec2, f64)]) -> Build {
     let seed = land.seed;
     let mut f = Field { b: Build::default(), s, corner };
     let houses: Vec<_> = land.near_houses.within(corner, corner + size).into_iter().map(|i| land.houses[i as usize]).collect();
-    let built = |p: DVec2| houses.iter().any(|h| h.distance(p) < 0.7);
+    let mown: Vec<_> = mown.iter().filter(|m| m.0.clamp(corner, corner + size).distance(m.0) < m.1).collect();
+    let works = land.built();
+    let built = |p: DVec2| mown.iter().any(|m| m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.7) || works.has_floor(p, 0.7);
     let warm = { let m = mix(&land.recipe, seed, corner + size / 2.0); let b = &land.recipe.bands[if m.2 < 0.5 { m.0 } else { m.1 }]; (b.stony > 0.6, b.relief < 60.0) };
     const CELL: f64 = 1.15;
     let many = (size / CELL) as i64;
@@ -163,7 +169,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64) -> Buil
         // High where nobody mows, low beside roads and houses.
         let tall = lerp(0.55, 1.1, smoothstep(0.35, 0.8, patch)) * lerp(0.7, 1.0, smoothstep(0.5, 4.0, road)) * lerp(1.0, 0.6, smoothstep(700.0, 1500.0, y));
         let tone = rng.range(0.42, 0.62);
-        f.pair(at, turn, rng.range(1.1, 1.9), tall * rng.range(0.7, 1.2), rng.range(0.75, 1.25), colored(Vec3::new(tone * rng.range(0.95, 1.12), tone, tone * 0.92), sort::GRASS), own);
+        f.pair(at, turn, rng.range(1.1, 1.9), tall * rng.range(0.7, 1.2), rng.range(0.4, 0.85), colored(Vec3::new(tone * rng.range(0.95, 1.12), tone, tone * 0.92), sort::GRASS), own);
         let bloom = noise(seed ^ 323, at.x / 37.0, at.y / 37.0);
         if bloom > -0.05 && rng.f() < smoothstep(-0.05, 0.4, bloom) * 0.8 {
             let sorts = &BLOSSOMS[(noise(seed ^ 324, at.x / 160.0, at.y / 160.0) * 2.4 + 2.5).clamp(0.0, 4.99) as usize];
@@ -201,17 +207,26 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64) -> Buil
                     continue;
                 }
                 let own = rng.next() as u32;
+                // Nobody sows with a ruler: anywhere along the row, a little beside it, and weeds stand where they like.
+                let (aside, ahead) = match crop { 1 => (0.1, 1.2), 5 if sunny => (0.2, 0.6), 5 => (0.08, 1.2), 4 => (0.16, 1.4), 3 => (0.14, 0.55), _ => (1.1, 1.1) };
+                let at = at + across * rng.range(-aside, aside) as f64 + along * rng.range(-ahead, ahead) as f64;
                 let turn = libm::atan2f(along.y as f32, along.x as f32) + rng.range(-0.08, 0.08);
                 let tone = rng.range(0.86, 1.14);
                 match crop {
-                    1 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.8, 1.0), rng.range(0.45, 0.7), ink("#d9b65a", tone, sort::GRAIN), own),
+                    1 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.85, 1.05), rng.range(0.12, 0.3), ink("#c4a766", tone, sort::GRAIN), own),
                     5 if sunny => f.pair(at, turn, long as f32, rng.range(1.2, 1.6), rng.range(0.35, 0.6), ink("#f2bd22", tone, sort::SUNFLOWER), own),
-                    5 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.6, 0.8), rng.range(0.55, 0.85), ink("#8fa04a", tone, sort::GRAIN), own),
-                    4 => f.pair(at, turn, long as f32, rng.range(0.16, 0.26), 0.8, ink("#c9ac62", tone, sort::GRAIN), own),
+                    5 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.6, 0.8), rng.range(0.2, 0.4), ink("#8a9550", tone, sort::GRAIN), own),
+                    4 => f.pair(at, turn, long as f32 * rng.range(0.45, 1.05), rng.range(0.14, 0.27), 0.4, ink("#b89f68", tone, sort::GRAIN), own),
                     3 => {
-                        let green = ink("#5c8433", tone, sort::LEAFY);
-                        f.card(at, turn + 0.7, 1.15, 0.36, 1.3, green, own);
-                        f.card(at, turn + 0.7 + std::f32::consts::PI, 1.15, 0.36, 1.3, green, own + 1);
+                        // Roots of every size, not quite in line; some never came up.
+                        if rng.f() < 0.2 {
+                            continue;
+                        }
+                        let green = ink("#5a7238", tone * rng.range(0.8, 1.15), sort::LEAFY);
+                        let at = at + DVec2::new(rng.range(-0.22, 0.22) as f64, rng.range(-0.22, 0.22) as f64);
+                        let (turn, size) = (rng.range(0.0, 6.28), rng.range(0.6, 1.2));
+                        f.card(at, turn, 1.15 * size, 0.36 * size, 1.1, green, own);
+                        f.card(at, turn + rng.range(2.4, 3.8), 1.15 * size, 0.36 * size, 1.1, green, own + 1);
                     }
                     _ => match rng.below(5) {
                         0 => f.card(at, turn + rng.range(0.0, 3.0), 1.2, rng.range(0.4, 0.7), 0.1, ink(["#d8402c", "#5b7fd0"][rng.below(2)], 1.0, sort::FLOWER), own),
@@ -229,11 +244,11 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64) -> Buil
 /// They are made of the same leaves as trees. `full` for close by.
 pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: bool, b: &mut Build) {
     const CELL: f64 = 3.2;
-    let seed = land.seed;
+    let (seed, built) = (land.seed, land.built());
     let many = (size / CELL) as i64;
     let first = (corner / CELL).floor();
     let warm = { let m = mix(&land.recipe, seed, corner + size / 2.0); land.recipe.bands[if m.2 < 0.5 { m.0 } else { m.1 }].stony > 0.6 };
-    let colors: &[&str] = if warm { &["#5f6b3a", "#74793f", "#4b5c32", "#7f8a5c"] } else { &["#4b6a2c", "#5d7a33", "#3f5a2c", "#6b7a36"] };
+    let colors: &[&str] = if warm { &["#4d5830", "#5c6335", "#40502c", "#626d47"] } else { &["#42592a", "#4f6530", "#384e2a", "#566430"] };
     for k in 0..many * many {
         let (x, z) = (first.x as i64 + k % many, first.y as i64 + k / many);
         let mut rng = Rng::new(seed ^ 341, x, z);
@@ -249,7 +264,7 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
         let row = if s.value(&s.crop, at) > 0.0 || hedge > -2.0 && hedge < 0.0 { smoothstep(-0.25, 0.1, noise(seed ^ 343, at.x / 90.0, at.y / 90.0)) * 0.95 } else { 0.0 };
         let edge = smoothstep(0.04, 0.12, woods) * smoothstep(0.55, 0.25, woods) * 0.6;
         let want = row.max(edge).max(smoothstep(9.0, 2.0, river) * thicket * 0.55).max(if warm { 0.1 + thicket * 0.5 } else { 0.012 + thicket * 0.12 }).max(if woods > 0.3 { 0.09 } else { 0.0 }) * smoothstep(1950.0, 1500.0, y);
-        if dice > want || land.near_houses.at(at).iter().any(|h| land.houses[*h as usize].distance(at) < 1.8) {
+        if dice > want || land.near_houses.at(at).iter().any(|h| land.houses[*h as usize].distance(at) < 1.8) || built.is_near(at, 1.8) {
             continue;
         }
         let r = rng.range(0.6, 1.35) * if row > 0.3 { 1.25 } else { 1.0 };
@@ -266,7 +281,7 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
 /// One bush of radius `r`: cards of leaves over half a ball.
 #[allow(clippy::too_many_arguments)]
 fn bush(b: &mut Build, base: Vec3, r: f32, high: f32, color: &str, bloom: Option<&str>, full: bool, rng: &mut Rng) {
-    let leaves = if full { 15 } else { 5 };
+    let leaves = if full { 26 } else { 5 };
     for i in 0..leaves {
         let up = (i as f32 + 0.5) / leaves as f32;
         let (sin, cos) = libm::sincosf(i as f32 * 2.399_963 + rng.range(-0.4, 0.4));
@@ -274,12 +289,21 @@ fn bush(b: &mut Build, base: Vec3, r: f32, high: f32, color: &str, bloom: Option
         let out = Vec3::new(cos * around, up, sin * around);
         let p = base + Vec3::new(out.x * r * 0.8, 0.25 + out.y * high * 0.72, out.z * r * 0.8);
         let look = (out + Vec3::new(rng.range(-1.0, 1.0), rng.range(-0.3, 1.0), rng.range(-1.0, 1.0)) * 0.8).normalize_or(Vec3::Y);
-        let wide = r * if full { 0.56 } else { 0.95 } * rng.range(0.85, 1.2);
+        let wide = r * if full { 0.46 } else { 0.95 } * rng.range(0.85, 1.2);
         let u = look.cross(if look.y.abs() > 0.9 { Vec3::X } else { Vec3::Y }).normalize_or(Vec3::X) * wide;
         let v = look.cross(u).normalize_or(Vec3::Y) * wide;
         let normal = Vec3::new(out.x * 0.7, out.y + 0.55, out.z * 0.7).normalize();
-        let c = if let (Some(blossom), true) = (bloom, up > 0.3 && i % 2 == 0) { paint(blossom, rng.range(0.85, 1.0), kind::LEAVES) } else { paint(color, rng.range(0.7, 1.3), kind::LEAVES) };
+        let c = if let (Some(blossom), true) = (bloom, up > 0.3 && i % 2 == 0) { paint(blossom, rng.range(0.85, 1.0), kind::LEAVES) } else { paint(color, rng.range(0.7, 1.2), kind::LEAVES) };
         b.quad_with([normal; 4], [p - u - v, p + u - v, p + u + v, p - u + v], [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y], c, [lerp(0.45, 1.0, up); 4]);
+    }
+    // Its rods, from the ground outwards, for when it has no leaves.
+    let rods = if full { 11 } else { 3 };
+    for i in 0..rods {
+        let (sin, cos) = libm::sincosf(i as f32 * 2.399_963 + rng.range(-0.4, 0.4));
+        let lean = 0.25 + 0.7 * ((i as f32 + 0.5) / rods as f32).sqrt();
+        let foot = base + Vec3::new(cos, 0.0, sin) * r * 0.12;
+        let tip = base + Vec3::new(cos * r * lean, 0.1 + high * (1.12 - lean * 0.45) * rng.range(0.8, 1.05), sin * r * lean);
+        crate::draw::twigs(b, foot, tip, r * if full { 0.75 } else { 1.3 }, paint("#5a4a3a", 1.0, kind::TWIGS), i as f32);
     }
 }
 
@@ -292,7 +316,7 @@ pub(crate) fn stones(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
     for i in 0..many * many {
         let c = (first.x as i32 + i % many, first.y as i32 + i / many);
         for r in land.rocks(c, s).into_iter().filter(|r| inside(r.at) && (full || r.half.x > 0.55)) {
-            stone(&mut b, &r, corner, full && r.half.x > 0.5);
+            stone(&mut b, &r, corner, if !full || r.half.x < 0.5 { 0 } else if r.half.x < 0.9 { 1 } else { 2 });
         }
     }
     if full {
@@ -311,14 +335,14 @@ pub(crate) fn stones(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
                 continue;
             }
             let half = rng.range(0.1, 0.34);
-            stone(&mut b, &RockAt { at, y, half: Vec3::new(half * 1.2, half * 0.75, half), turn: rng.range(0.0, 6.28), seed: rng.next() }, corner, false);
+            stone(&mut b, &RockAt { at, y, half: Vec3::new(half * 1.2, half * 0.75, half), turn: rng.range(0.0, 6.28), seed: rng.next() }, corner, 0);
         }
     }
     b
 }
 
-/// A ball cut by a few planes, with sharp edges.
-fn stone(b: &mut Build, r: &RockAt, corner: DVec2, fine: bool) {
+/// A ball cut by a few planes, its edges worn. Every step of `fine` has four times the faces.
+fn stone(b: &mut Build, r: &RockAt, corner: DVec2, fine: u32) {
     const G: f32 = 1.618_034;
     const POINTS: [[f32; 3]; 12] = [[-1.0, G, 0.0], [1.0, G, 0.0], [-1.0, -G, 0.0], [1.0, -G, 0.0], [0.0, -1.0, G], [0.0, 1.0, G], [0.0, -1.0, -G], [0.0, 1.0, -G], [G, 0.0, -1.0], [G, 0.0, 1.0], [-G, 0.0, -1.0], [-G, 0.0, 1.0]];
     const FACES: [[usize; 3]; 20] = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
@@ -331,7 +355,9 @@ fn stone(b: &mut Build, r: &RockAt, corner: DVec2, fine: bool) {
         for (n, d) in cuts {
             p -= n * (p.dot(n) - d).max(0.0);
         }
-        let p = p * r.half;
+        // Hollows and lumps, the same for all faces that meet here.
+        let at = p * 2.3 + (r.seed % 61) as f32;
+        let p = p * (1.0 + 0.07 * (libm::sinf(at.x * 1.7 + at.y) + libm::sinf(at.y * 2.3 - at.z) + libm::sinf(at.z * 1.9 + at.x * 0.7)) / 3.0) * r.half;
         base + Vec3::new(p.x * cos - p.z * sin, p.y + r.half.y * 0.45, p.x * sin + p.z * cos)
     };
     let tone = byte(rng.range(0.42, 0.6));
@@ -345,8 +371,9 @@ fn stone(b: &mut Build, r: &RockAt, corner: DVec2, fine: bool) {
             return;
         }
         let first = b.v.len() as u32;
-        for v in q {
-            let mut v = vertex(v, normal, Vec2::new((r.seed % 97) as f32, (v.y - base.y) / r.half.y), color);
+        for (v, round) in q.into_iter().zip(p) {
+            let round = Vec3::new(round.x * cos - round.z * sin, round.y, round.x * sin + round.z * cos).normalize_or(normal);
+            let mut v = vertex(v, (normal * 0.62 + round * 0.38).normalize_or(normal), Vec2::new((r.seed % 97) as f32, (v.y - base.y) / r.half.y), color);
             v.shade[0] = byte(0.45 + 0.6 * v.uv[1]);
             b.v.push(v);
         }
@@ -354,12 +381,17 @@ fn stone(b: &mut Build, r: &RockAt, corner: DVec2, fine: bool) {
     };
     for f in FACES {
         let p = f.map(|i| Vec3::from(POINTS[i]));
-        if fine {
-            let (x, y, z) = ((p[0] + p[1]) / 2.0, (p[1] + p[2]) / 2.0, (p[2] + p[0]) / 2.0);
-            [[p[0], x, z], [x, p[1], y], [z, y, p[2]], [x, y, z]].into_iter().for_each(&mut face);
-        } else {
-            face(p);
+        let mut faces = vec![p];
+        for _ in 0..fine {
+            faces = faces
+                .into_iter()
+                .flat_map(|p| {
+                    let (x, y, z) = ((p[0] + p[1]) / 2.0, (p[1] + p[2]) / 2.0, (p[2] + p[0]) / 2.0);
+                    [[p[0], x, z], [x, p[1], y], [z, y, p[2]], [x, y, z]].map(|t| t.map(|v| v.normalize() * p[0].length()))
+                })
+                .collect();
         }
+        faces.into_iter().for_each(&mut face);
     }
 }
 
@@ -373,7 +405,7 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
         out.push((name.to_string(), f.b));
     };
     let o = DVec2::ZERO;
-    let tuft = |f: &mut Field, at: DVec2, high: f32, own: u32| f.pair(at, own as f32 * 1.7, 1.4, high, 1.0, colored(Vec3::splat(0.5), sort::GRASS), own * 2);
+    let tuft = |f: &mut Field, at: DVec2, high: f32, own: u32| f.pair(at, own as f32 * 1.7, 1.4, high, 0.6, colored(Vec3::splat(0.5), sort::GRASS), own * 2);
     low("grass_low", &|f| (0..3).for_each(|i| tuft(f, DVec2::from_angle(i as f64 * 2.1) * 0.35, 0.4, i)));
     low("grass_high", &|f| (0..3).for_each(|i| tuft(f, DVec2::from_angle(i as f64 * 2.1) * 0.35, 0.85, i + 5)));
     for (name, color) in [("flowers_white", "#f4f1e6"), ("flowers_yellow", "#f0cf3a"), ("flowers_purple", "#8a63b8"), ("flowers_red", "#d8402c"), ("flowers_blue", "#5b7fd0")] {
@@ -388,7 +420,7 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
         low(name, &|f| (0..4).for_each(|i| f.card(o, i as f32 * half / 2.0, size * 2.0, size * 0.7, 1.1, ink(color, 1.0, kind), i)));
     }
     low("reeds", &|f| (0..3).for_each(|i| f.pair(DVec2::from_angle(i as f64 * 2.1) * 0.3, i as f32 * 1.1, 1.4, 1.6, 0.25, ink("#7d8a45", 1.0, sort::REED), i * 2)));
-    low("wheat", &|f| (0..3).for_each(|i| f.pair(DVec2::new(0.0, i as f64 * 0.95 - 0.95), 0.0, 2.9, 0.95, 0.55, ink("#d9b65a", 1.0, sort::GRAIN), i * 2)));
+    low("wheat", &|f| (0..5).for_each(|i| f.pair(DVec2::new(0.0, i as f64 * 0.55 - 1.1), i as f32 * 0.35 - 0.7, 2.4, 0.95, 0.2, ink("#c4a766", 1.0, sort::GRAIN), i * 2)));
     low("sunflowers", &|f| f.pair(o, 0.0, 1.7, 1.5, 0.45, ink("#f2bd22", 1.0, sort::SUNFLOWER), 3));
     for (i, (name, color, bloom)) in [("bush0", "#4b6a2c", None), ("bush1", "#6b7a36", None), ("bush_white", "#4b6a2c", Some("#f1ecdc")), ("bush_rose", "#5d7a33", Some("#e8a9bd"))].into_iter().enumerate() {
         let mut b = Build::default();
@@ -397,7 +429,7 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
     }
     for (i, half) in [Vec3::new(1.2, 0.8, 1.0), Vec3::new(0.9, 0.9, 0.8), Vec3::new(0.5, 0.35, 0.45), Vec3::new(0.25, 0.18, 0.22)].into_iter().enumerate() {
         let mut b = Build::default();
-        stone(&mut b, &RockAt { at: DVec2::ZERO, y: -half.y * 0.25, half, turn: 0.0, seed: 40 + i as u64 }, DVec2::ZERO, half.x > 0.45);
+        stone(&mut b, &RockAt { at: DVec2::ZERO, y: -half.y * 0.25, half, turn: 0.0, seed: 40 + i as u64 }, DVec2::ZERO, if half.x > 0.45 { 2 } else { 1 });
         out.push((format!("rock{i}"), b));
     }
     let mut out: Vec<_> = out.into_iter().map(|(n, b)| (n, mote_model::Mesh::new(b.v, b.idx))).collect();

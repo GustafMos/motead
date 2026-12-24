@@ -12,8 +12,87 @@ const LOOK: f64 = 0.25;
 pub struct Tools {
     #[cfg(not(target_arch = "wasm32"))]
     server: Option<mote_agent::server::Server>,
+    #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+    keeper: Option<Keeper>,
     #[cfg(not(target_arch = "wasm32"))]
     since_look: f64,
+}
+
+/// Copies every project file that changes, so that work done in a developer's release outlives the release: an update
+/// replaces its folder. A thread of its own, because it reads and writes files all the time.
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+pub struct Keeper {
+    thread: Option<std::thread::JoinHandle<()>>,
+    stop: std::sync::mpsc::Sender<()>,
+}
+
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+impl Keeper {
+    fn start(project: &std::path::Path, to: std::path::PathBuf) -> Keeper {
+        let files = mote_runtime::assets::DirAssets(project.into());
+        let (stop, stopped) = std::sync::mpsc::channel();
+        let mut seen = files.scan();
+        let thread = std::thread::spawn(move || loop {
+            let last = !matches!(stopped.recv_timeout(std::time::Duration::from_secs(2)), Err(std::sync::mpsc::RecvTimeoutError::Timeout));
+            let now = files.scan();
+            let mut missed = vec![];
+            for (f, _) in now.iter().filter(|(f, stamp)| seen.get(*f) != Some(stamp) && !f.starts_with("packs/")) {
+                let copy = to.join(f);
+                let done = std::fs::create_dir_all(copy.parent().unwrap_or(&to)).and_then(|()| std::fs::copy(files.0.join(f), &copy));
+                if let Err(e) = done {
+                    eprintln!("{}: {e}", copy.display());
+                    missed.push(f.clone());
+                }
+            }
+            // Those are tried again.
+            seen = now;
+            missed.iter().for_each(|f| { seen.remove(f); });
+            if last {
+                return;
+            }
+        });
+        Keeper { thread: Some(thread), stop }
+    }
+}
+
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+impl Drop for Keeper {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// Where a developer's release keeps notes and changed files: `MOTE_KEEP`, or a folder beside the saved games.
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+fn keep(settings: &mote_core::Settings) -> std::path::PathBuf {
+    std::env::var_os("MOTE_KEEP").filter(|v| !v.is_empty()).map_or_else(|| crate::release::data_dir(&settings.id).join("kept"), Into::into)
+}
+
+/// The chat of a developer's release. It is there without the `claude` program too, and then says what is missing.
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+pub fn delivered(project: &std::path::Path) -> Option<mote_agent::playtest::PlaytestOptions> {
+    let settings = mote_core::Settings::parse(&std::fs::read_to_string(project.join("mote.toml")).ok()?).ok()?;
+    mote_agent::playtest::keep_in(keep(&settings).join("playtests"));
+    let edited = mote_agent::scene_edit::carry_on(project, keep(&settings).join("scenes"));
+    if !edited.is_empty() {
+        println!("edited before this release: {}", edited.join(", "));
+    }
+    Some(mote_agent::playtest::PlaytestOptions { quiet: true, ..Default::default() })
+}
+
+/// The program was started to be the C# compiler.
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+pub fn compile(args: &[String]) -> std::process::ExitCode {
+    match mote_script::project::compile(args) {
+        Ok(code) => std::process::ExitCode::from(code.clamp(0, 255) as u8),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }
 
 /// Lend the session to its playtest.
@@ -58,6 +137,8 @@ impl Tools {
     pub fn finish(&mut self, s: &mut Session) {
         playtest(s, |p, s| p.finish(s));
         (s.playtest, s.chat) = (None, None);
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        drop(self.keeper.take());
     }
 }
 
@@ -67,6 +148,12 @@ impl Play {
     pub fn start_tools(&mut self, root: &std::path::Path, options: Option<mote_agent::playtest::PlaytestOptions>) -> Result<(), String> {
         self.session.live = true;
         self.tools.server = Some(mote_agent::server::Server::start(root)?);
+        #[cfg(feature = "window")]
+        if mote_script::project::Delivered::here().is_some_and(|d| d.project == root) {
+            let settings = &self.session.game.world.settings;
+            // By version, because a changed file is a change of the one it came from.
+            self.tools.keeper = Some(Keeper::start(root, keep(settings).join("changed").join(&settings.version)));
+        }
         if let Some(o) = options.as_ref().filter(|o| o.quiet) {
             self.session.chat = Some(o.clone());
         } else if let Some(o) = options {

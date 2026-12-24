@@ -48,7 +48,11 @@ pub struct Camera {
     pub half: Vec2,
     /// Picture in the target: x, y, width, height.
     pub area: Vec4,
+    /// Places with a radius that should stay in sight. Those without a radius don't count.
+    pub reveal: [Vec4; REVEALS],
 }
+
+pub const REVEALS: usize = 16;
 
 impl Camera {
     pub fn find(w: &World, sh: &Shared, vp: &Viewport, over: Option<FreeCamera3D>) -> Option<Camera> {
@@ -71,14 +75,24 @@ impl Camera {
         let design = Vec2::new(w.settings.window.width as f32, w.settings.window.height as f32);
         // The field of view belongs to the design height; a taller window shows more.
         let v = if orthogonal { fov / 2.0 } else { (fov.to_radians() / 2.0).tan() } * vp.size.y / design.y;
-        Some(Camera::new(x, origin, Vec2::new(v * vp.size.x / vp.size.y, v), orthogonal, near, far.max(near * 1.01), (vp.offset, vp.size * vp.scale)))
+        let mut camera = Camera::new(x, origin, Vec2::new(v * vp.size.x / vp.size.y, v), orthogonal, near, far.max(near * 1.01), (vp.offset, vp.size * vp.scale));
+        if let Some(id) = active_camera3(w) {
+            for (to, place) in camera.reveal.iter_mut().zip(w.node(id).v(Camera3D::reveal).as_list()) {
+                // Four numbers are a vector or a list, however they were written.
+                *to = match place {
+                    Value::Vec4(v) => *v,
+                    v => Vec4::from_array(std::array::from_fn(|i| v.as_list().get(i).map_or(0.0, |n| n.as_f32()))),
+                } - origin.extend(0.0);
+            }
+        }
+        Some(camera)
     }
 
     fn new(x: Mat4, origin: Vec3, half: Vec2, orthogonal: bool, near: f32, far: f32, (at, size): (Vec2, Vec2)) -> Camera {
         let (_, r, pos) = x.to_scale_rotation_translation();
         let view = Mat4::from_rotation_translation(r, pos).inverse();
         let proj = if orthogonal { directx::orthographic(-half.x, half.x, -half.y, half.y, far, near) } else { directx::perspective(half.y.atan() * 2.0, half.x / half.y, far, near) };
-        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y) }
+        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y), reveal: [Vec4::ZERO; REVEALS] }
     }
 
     /// Place in the world.
@@ -96,6 +110,19 @@ impl Camera {
         let c = self.view_proj * p.extend(1.0);
         let ndc = c.xy() / c.w;
         Some((self.area.xy() + (ndc * Vec2::new(0.5, -0.5) + 0.5) * self.area.zw(), depth))
+    }
+
+    /// Start and direction of what a target pixel looks along.
+    pub fn ray(&self, p: Vec2) -> (Vec3, Vec3) {
+        let ndc = ((p - self.area.xy()) / self.area.zw() - 0.5) * Vec2::new(2.0, -2.0);
+        let aside = self.right * (ndc.x * self.half.x) + self.up * (ndc.y * self.half.y);
+        if self.orthogonal { (self.eye() + aside, self.forward) } else { (self.eye(), (self.forward + aside).normalize()) }
+    }
+
+    /// Point in the world at a target pixel and a value of the depth buffer.
+    pub fn place(&self, p: Vec2, depth: f32) -> Vec3 {
+        let ndc = ((p - self.area.xy()) / self.area.zw() - 0.5) * Vec2::new(2.0, -2.0);
+        self.origin + self.view_proj.inverse().project_point3(ndc.extend(depth))
     }
 
     /// Indices of the simplest version of a chunk that is off by no more than this many target pixels. The direction does not
@@ -165,6 +192,9 @@ pub struct Env {
     pub ssao: f32,
     pub contrast: f32,
     pub saturation: f32,
+    /// Metres per second along x and z.
+    pub wind: Vec2,
+    pub clouds: f32,
 }
 
 impl Env {
@@ -211,6 +241,8 @@ impl Env {
             ssao: num("ssao_intensity").clamp(0.0, 1.0),
             contrast: num("contrast").max(0.0),
             saturation: num("saturation").max(0.0),
+            wind: { let (sin, cos) = num("wind_direction").to_radians().sin_cos(); Vec2::new(sin, -cos) * num("wind_speed").max(0.0) },
+            clouds: num("cloud_shadows").clamp(0.0, 1.0),
         };
         if v.is_none() {
             e.sky = 0;
@@ -321,6 +353,19 @@ pub struct Batch {
     flocks: Vec<BatchFlock>,
 }
 
+/// Pieces of a `Debris3D`. Once all lie still they are kept as they are.
+pub struct Heap {
+    rev: u64,
+    x: Mat4,
+    epoch: usize,
+    /// For each part of the mesh.
+    insts: Vec<Rc<[MeshInst]>>,
+    center: Vec3,
+    radius: f32,
+    scale: f32,
+    count: usize,
+}
+
 struct BatchFlock {
     flock: Flock,
     part: usize,
@@ -416,6 +461,9 @@ pub mod sprite_flag {
     pub const DOT: u32 = 1;
     pub const LIT: u32 = 2;
     pub const ADD: u32 = 4;
+    /// Lit as a part of a cloud; fades where it meets something solid.
+    pub const CLOUD: u32 = 8;
+    pub const SOFT: u32 = 16;
 }
 
 pub struct SpriteDraw {
@@ -519,6 +567,8 @@ impl Walk<'_> {
         }
         if n.is(CrowdInstance3D::ID) {
             self.crowd(id, x, time);
+        } else if n.is(Debris3D::ID) {
+            self.debris(id, x, time);
         } else if n.is(MeshInstance3D::ID) {
             let parts = self.meshes.of_node(self.w, self.sh, id);
             if n.is(MultiMeshInstance3D::ID) {
@@ -585,6 +635,60 @@ impl Walk<'_> {
                 depth: (f.center - self.s.cam.pos).dot(self.s.cam.forward),
                 part: self.s.cam.level(&p.chunks[f.chunk], f.center, f.radius, f.scale, off),
             });
+        }
+    }
+
+    fn debris(&mut self, id: NodeId, x: Mat4, time: f64) {
+        use Debris3D as D;
+        let n = self.w.node(id);
+        let (age, life) = (time - n.f64(D::start_time), n.f64(D::lifetime));
+        if age < 0.0 || life > 0.0 && age >= life {
+            return;
+        }
+        let parts = self.meshes.of_node(self.w, self.sh, id);
+        let kept = self.meshes.settled.get(&id).filter(|k| k.rev == n.rev && k.x == x && k.epoch == Rc::as_ptr(&parts) as usize && life <= 0.0).cloned();
+        let heap = kept.unwrap_or_else(|| {
+            let (lo, hi) = parts.iter().flat_map(|p| p.chunks.iter()).fold((Vec3::MAX, Vec3::MIN), |(l, h), c| (l.min(c.low), h.max(c.high)));
+            let e = particles::Throw {
+                amount: n.i64(D::amount).clamp(1, 5000) as u32, seed: if n.i64(D::seed) == 0 { id.0 } else { n.i64(D::seed) as u64 } ^ (n.i64(D::restart_count) as u64) << 40,
+                extents: n.vec3(D::emission_extents), direction: n.vec3(D::direction), spread: n.f32(D::spread).to_radians(), outward: n.f32(D::outward), velocity: n.vec2(D::initial_velocity),
+                delay: n.f32(D::delay), gravity: n.f32(D::gravity).max(0.1), spin: n.vec2(D::angular_velocity), scale: n.vec2(D::piece_scale), unevenness: n.f32(D::unevenness), bounce: n.f32(D::bounce),
+                floor: n.vec3(D::floor_normal), height: n.f32(D::start_height), thick: if lo.x <= hi.x { (hi - lo).min_element() / 2.0 } else { 0.0 },
+            };
+            let colors: Vec<Vec4> = n.v(D::colors).as_list().iter().map(|c| to_linear(mote_model::color_or_white(Some(c)))).collect();
+            let mut still = true;
+            let shrunk = if life > 0.0 { ((life - age) as f32).clamp(0.0, 1.0) } else { 1.0 };
+            let all: Vec<(Mat4, Vec4)> = (0..e.amount).filter_map(|i| {
+                let Some((m, luck, rests)) = particles::piece(&e, i, age as f32) else { still = false; return None };
+                still &= rests;
+                let color = if colors.is_empty() { Vec4::ONE } else { colors[((luck * colors.len() as f32) as usize).min(colors.len() - 1)] };
+                Some((x * m * Mat4::from_scale(Vec3::splat(shrunk)), color))
+            }).collect();
+            let radius = parts.iter().flat_map(|p| p.chunks.iter()).map(|c| c.center.length() + c.radius).fold(0.0, f32::max);
+            let (low, high) = all.iter().map(|(m, _)| m.w_axis.truncate()).fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p), h.max(p)));
+            let scale = all.iter().map(|(m, _)| largest_axis(m)).fold(0.0, f32::max);
+            let insts = parts.iter().map(|p| all.iter().map(|(m, tint)| MeshInst { m: rows(*m), albedo: (p.albedo * *tint).into(), emission: p.emission.extend(p.metallic).into(), more: [p.roughness, 0.0, 0.0, 0.0], ids: [0; 4] }).collect()).collect();
+            let heap = Rc::new(Heap { rev: n.rev, x, epoch: Rc::as_ptr(&parts) as usize, insts, center: if all.is_empty() { Vec3::ZERO } else { (low + high) / 2.0 }, radius: low.distance(high) / 2.0 + radius * scale, scale, count: all.len() });
+            if still {
+                self.meshes.settled.insert(id, heap.clone());
+            } else {
+                self.meshes.settled.remove(&id);
+            }
+            heap
+        });
+        if heap.count == 0 {
+            return;
+        }
+        let (casts, off, pick) = (n.bool(GeometryInstance3D::cast_shadow), self.allowed_error(id), self.sh.pick_id(id));
+        for (p, insts) in parts.iter().zip(&heap.insts) {
+            let mut inst = insts[0];
+            inst.ids[0] = pick;
+            for c in p.chunks.iter() {
+                self.s.draws.push(Draw {
+                    inst, many: (heap.count > 1).then(|| Flock { insts: insts.clone(), range: 0..heap.count }), mesh: p.mesh, material: p.material, center: heap.center, radius: heap.radius, skinned: false, mirrored: false, casts,
+                    depth: (heap.center - self.s.cam.pos).dot(self.s.cam.forward), part: self.s.cam.level(c, heap.center, heap.radius, heap.scale, off),
+                });
+            }
         }
     }
 
@@ -752,23 +856,39 @@ impl Walk<'_> {
             use Particles3D as P;
             let textured = !n.str(P::texture).is_empty();
             let tex = if textured { self.sh.texture(self.w, id, &n.str(P::texture).into(), false) } else { crate::textures::WHITE };
+            let seed = if n.i64(P::seed) == 0 { id.0 } else { n.i64(P::seed) as u64 };
             let e = Emitter {
-                emitting: n.bool(P::emitting), amount: n.i64(P::amount), lifetime: n.f64(P::lifetime), lifetime_randomness: 0.0, one_shot: n.bool(P::one_shot), explosiveness: n.f64(P::explosiveness),
+                emitting: n.bool(P::emitting), amount: n.i64(P::amount), lifetime: n.f64(P::lifetime), lifetime_randomness: n.f32(P::lifetime_randomness), one_shot: n.bool(P::one_shot), explosiveness: n.f64(P::explosiveness),
                 shape: n.str(P::emission_shape), extents: n.vec3(P::emission_extents), direction: n.vec3(P::direction), flat: false, spread: n.f32(P::spread).to_radians(), velocity: n.vec2(P::initial_velocity),
-                gravity: n.vec3(P::gravity), damping: n.f32(P::damping), spin: Vec2::ZERO, size: n.vec2(P::particle_size), scale_end: n.f32(P::scale_end), start: n.f64(P::start_time), seed: id.0 ^ (n.i64(P::restart_count) as u64) << 40,
+                gravity: n.vec3(P::gravity), damping: n.f32(P::damping), spin: n.vec2(P::angular_velocity), size: n.vec2(P::particle_size), scale_end: n.f32(P::scale_end), scale_curve: n.f32(P::scale_curve),
+                outward: n.f32(P::outward), random_turn: n.bool(P::random_turn), floor: n.bool(P::collide_floor).then(|| (n.vec3(P::floor_normal), n.f32(P::bounce))),
+                start: n.f64(P::start_time), seed: seed ^ (n.i64(P::restart_count) as u64) << 40,
             };
             let colors = particles::colors(n.v(P::colors));
             let additive = add || n.bool(P::additive);
-            let flags = if additive { sprite_flag::ADD } else { 0 } | if textured { 0 } else { sprite_flag::DOT };
+            let soft = n.f32(P::softness);
+            let flags = if additive { sprite_flag::ADD } else if n.bool(P::shaded) { sprite_flag::CLOUD } else { 0 } | if textured { 0 } else { sprite_flag::DOT } | if soft > 0.0 { sprite_flag::SOFT } else { 0 };
+            let (cols, rows, animated, stretch) = (n.i64(P::hframes).max(1), n.i64(P::vframes).max(1), n.bool(P::animated), n.f32(P::stretch));
             let cam = self.s.cam;
             let empty = Default::default();
             let mut insts: Vec<(f32, SpriteInst)> = vec![];
             let (mut lo, mut hi) = (at, at);
             particles::emit(&e, time, Some(self.sh.interp.emitters.get(&id).unwrap_or(&empty)), x, cam.origin, |p| {
                 let s = p.size * p.scale;
-                (lo, hi) = (lo.min(p.position - s), hi.max(p.position + s));
+                let (sin, cos) = p.turn.sin_cos();
+                let (mut right, mut up) = ((cam.right * cos + cam.up * sin) * s, (cam.up * cos - cam.right * sin) * s);
+                if stretch > 0.0 {
+                    // As it looks from the camera: towards it there is nothing to stretch.
+                    let seen = p.velocity - cam.forward * p.velocity.dot(cam.forward);
+                    let along = seen.normalize_or(cam.up);
+                    (right, up) = (along.cross(-cam.forward) * s, along * (s + seen.length() * stretch));
+                }
+                let reach = Vec3::splat(right.length().max(up.length()));
+                (lo, hi) = (lo.min(p.position - reach), hi.max(p.position + reach));
                 let color = particles::color_at(&colors, p.age) * tint;
-                insts.push(((p.position - cam.pos).dot(cam.forward), SpriteInst { center: p.position.extend(0.0).into(), right: (cam.right * s).extend(0.0).into(), up: (cam.up * s).extend(0.0).into(), uv: [0.0, 0.0, 1.0, 1.0], color: color.into(), info: [flags, pick, 0, 0] }));
+                let frame = ((if animated { p.age } else { p.luck } * (cols * rows) as f32) as i64).min(cols * rows - 1);
+                let (u, v, w, h) = ((frame % cols) as f32 / cols as f32, (frame / cols) as f32 / rows as f32, 1.0 / cols as f32, 1.0 / rows as f32);
+                insts.push(((p.position - cam.pos).dot(cam.forward), SpriteInst { center: p.position.extend(0.0).into(), right: right.extend(0.0).into(), up: up.extend(0.0).into(), uv: [u, v, u + w, v + h], color: color.into(), info: [flags, pick, soft.to_bits(), 0] }));
             });
             if insts.is_empty() {
                 return;

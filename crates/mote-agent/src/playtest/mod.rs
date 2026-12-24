@@ -12,7 +12,7 @@ pub mod claude;
 mod commands;
 mod link;
 mod notes;
-mod overlay;
+pub(crate) mod overlay;
 mod store;
 mod talk;
 mod time;
@@ -71,6 +71,19 @@ impl PlaytestOptions {
         let used = settings.input.values().flatten().any(|b| b == "key:F1");
         (!used && claude::find().is_some()).then(|| PlaytestOptions { quiet: true, ..Default::default() })
     }
+}
+
+static KEPT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Playtests of this process are written into this folder instead of `playtests` in the project.
+pub fn keep_in(folder: std::path::PathBuf) {
+    let _ = KEPT.set(folder);
+}
+
+/// Where the playtests of a project are.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn folder(root: &std::path::Path) -> std::path::PathBuf {
+    KEPT.get().cloned().unwrap_or_else(|| root.join("playtests"))
 }
 
 /// Begin the playtest that waits in `Session::chat`, if there is one.
@@ -218,17 +231,17 @@ impl Playtest {
             let base = if o.name.is_empty() { chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string() } else { o.name.clone() };
             let mut name = base.clone();
             for n in 2.. {
-                if !root.join("playtests").join(&name).exists() {
+                if !folder(&root).join(&name).exists() {
                     break;
                 }
                 name = format!("{base}_{n}");
             }
-            (Store::new(root.join("playtests").join(&name))?, name)
+            (Store::new(folder(&root).join(&name))?, name)
         };
         #[cfg(target_arch = "wasm32")]
         let (store, name) = (Store::default(), o.name.clone());
         let mut p = Playtest {
-            ui: Overlay::new(s.game.text.clone())?,
+            ui: Overlay::new(s.game.text.clone(), overlay::TALK)?,
             store,
             notes: Notes::new(&settings.name, &name),
             watch: Watch::default(),
@@ -515,7 +528,7 @@ impl Playtest {
         if !self.ui.same_text(text) {
             // The game has started anew and brought a new text engine.
             let focus = self.ui.focused();
-            if let Ok(ui) = Overlay::new(text.clone()) {
+            if let Ok(ui) = Overlay::new(text.clone(), overlay::TALK) {
                 self.ui = ui;
                 self.ui.fit(r);
                 self.ui.update(0.0, true);

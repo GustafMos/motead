@@ -608,7 +608,7 @@ impl Walk<'_> {
             emitting: n.bool(P::emitting), amount: n.i64(P::amount), lifetime: n.f64(P::lifetime), lifetime_randomness: n.f32(P::lifetime_randomness), one_shot: n.bool(P::one_shot),
             explosiveness: n.f64(P::explosiveness), shape: n.str(P::emission_shape), extents: v(P::emission_extents).extend(0.0), direction: v(P::direction).extend(0.0), flat: true,
             spread: n.f32(P::spread).to_radians(), velocity: v(P::initial_velocity), gravity: v(P::gravity).extend(0.0), damping: n.f32(P::damping), spin: v(P::angular_velocity),
-            size: v(P::particle_size), scale_end: n.f32(P::scale_end), start: n.f64(P::start_time), seed: id.0 ^ (n.i64(P::restart_count) as u64) << 40,
+            size: v(P::particle_size), scale_end: n.f32(P::scale_end), scale_curve: 1.0, outward: 0.0, random_turn: false, floor: None, start: n.f64(P::start_time), seed: id.0 ^ (n.i64(P::restart_count) as u64) << 40,
         };
         let colors = particles::colors(n.v(P::colors));
         let world = n.bool(P::world_space);

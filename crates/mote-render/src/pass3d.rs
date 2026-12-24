@@ -3,7 +3,7 @@
 
 use crate::gpu::{color_attachment, color_pass, entry, DataTexture, Gpu, Stream, Target, DEPTH, SCREEN};
 use crate::meshes::{MaterialId, MeshId, Meshes};
-use crate::scene3d::{Camera, Draw, Env, Frustum, MeshInst, Scene3d, SpriteInst};
+use crate::scene3d::{REVEALS, Camera, Draw, Env, Frustum, MeshInst, Scene3d, SpriteInst};
 use crate::shader::{engine_module, ShaderId};
 use crate::textures::Textures;
 use mote_core::glam::camera::rh::{proj::directx, view::look_to_mat4};
@@ -37,9 +37,11 @@ struct Globals {
     counts: [u32; 4],
     grid: [f32; 4],
     origin: [f32; 4],
+    wind: [f32; 4],
     suns: [[[f32; 4]; 2]; 4],
     cascades: [[[f32; 4]; 4]; CASCADES],
     cascade_info: [[f32; 4]; CASCADES],
+    reveal: [[f32; 4]; REVEALS],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -152,6 +154,7 @@ pub struct Pass3d {
     // Calls of the last frame; the pick pass draws them again.
     ids: Vec<Call>,
     id_sprites: Vec<SpriteCall>,
+    id_depth: Option<Target>,
     frame_bind: Option<wgpu::BindGroup>,
 }
 /// The baked sky.
@@ -174,7 +177,7 @@ impl Pass3d {
         let d = &gpu.device;
         let layouts = [
             gpu.layout(&[entry::uniform(0, true), entry::data(1), entry::data(2)]),
-            gpu.layout(&[entry::data(0), entry::data(1), entry::depth(2), entry::sampler(3, true), entry::texture(4), entry::texture(5), entry::sampler(6, false), entry::texture(7)]),
+            gpu.layout(&[entry::data(0), entry::data(1), entry::everywhere(entry::depth(2)), entry::everywhere(entry::sampler(3, true)), entry::texture(4), entry::everywhere(entry::texture(5)), entry::everywhere(entry::sampler(6, false)), entry::texture(7)]),
         ];
         let pl = |l: &[Option<&wgpu::BindGroupLayout>]| d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: l, ..Default::default() });
         let both = |second: &wgpu::BindGroupLayout| [pl(&[Some(&layouts[0]), Some(second), Some(&layouts[1])]), pl(&[Some(&layouts[0]), Some(second)])];
@@ -210,6 +213,7 @@ impl Pass3d {
             targets: None,
             ids: vec![],
             id_sprites: vec![],
+            id_depth: None,
             frame_bind: None,
         }
     }
@@ -279,7 +283,7 @@ impl Pass3d {
             gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("sprite3d"),
                 layout: Some(layout),
-                vertex: wgpu::VertexState { module, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[Some(wgpu::VertexBufferLayout { array_stride: size_of::<SpriteInst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &a })] },
+                vertex: wgpu::VertexState { module, entry_point: Some(if pass == Pass::Main { "vs_main" } else { "vs_plain" }), compilation_options: Default::default(), buffers: &[Some(wgpu::VertexBufferLayout { array_stride: size_of::<SpriteInst>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &a })] },
                 primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
                 depth_stencil: Some(depth_state(pass, pass != Pass::Main, depth_test)),
                 multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
@@ -312,7 +316,8 @@ impl Pass3d {
     pub fn draw(&mut self, gpu: &Gpu, e: &mut wgpu::CommandEncoder, tex: &Textures, meshes: &Meshes, s: &mut Scene3d, size: (u32, u32), samples: u32, shadow_resolution: u32, mut ssao: impl FnMut(&mut wgpu::CommandEncoder, &Target, &Camera, f32) -> wgpu::TextureView) -> Stats3d {
         let f = Frustum::new(s.cam.view_proj);
         let see_through = |d: &Draw| matches!(meshes.material(d.material).transparency, Transparency::Blend | Transparency::Add);
-        let reads_depth = gpu.hdr == wgpu::TextureFormat::Rgba16Float && s.draws.iter().any(|d| meshes.shaders.reads_depth(meshes.material(d.material).shader) && see_through(d) && f.sees(d.center, d.radius));
+        let reads_depth = gpu.hdr == wgpu::TextureFormat::Rgba16Float && s.draws.iter().any(|d| meshes.shaders.reads_depth(meshes.material(d.material).shader) && see_through(d) && f.sees(d.center, d.radius))
+            || gpu.hdr == wgpu::TextureFormat::Rgba16Float && s.sprites.iter().any(|d| d.insts[0].info[0] & crate::scene3d::sprite_flag::SOFT != 0 && f.sees(d.center, d.radius));
         let wants_prepass = s.env.ssao > 0.0 || reads_depth;
         self.resize(gpu, size, samples, wants_prepass);
         self.sky.bake(gpu, e, &s.env, s.suns.first().map(|x| (x.dir, x.color.max_element())), &self.env_sampler);
@@ -388,6 +393,8 @@ impl Pass3d {
             bytes.resize(bytes.len().next_multiple_of(stride() as usize), 0);
         };
         put(&globals);
+        // What opens for the camera still casts its whole shadow.
+        globals.reveal = [[0.0; 4]; REVEALS];
         for v in &views {
             globals.view_proj = v.0.to_cols_array_2d();
             put(&globals);
@@ -485,13 +492,18 @@ impl Pass3d {
         for i in 0..self.id_sprites.len() {
             self.id_sprites[i].pipeline = self.sprite_pipeline(gpu, Pass::Id, self.id_sprites[i].depth_test, 1);
         }
-        let Some(frame) = &self.frame_bind else { return };
-        let depth = gpu.target("id depth", target.size, DEPTH, 1);
+        self.id_depth = Some(gpu.target("id depth", target.size, DEPTH, 1));
+        let (Some(frame), Some(depth)) = (&self.frame_bind, &self.id_depth) else { return };
         let mut p = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("ids"), color_attachments: &[color_attachment(&target.view, None)], depth_stencil_attachment: Some(depth_attachment(&depth.view, 0.0)), ..Default::default() });
         p.set_viewport(area[0] as f32, area[1] as f32, area[2] as f32, area[3] as f32, 0.0, 1.0);
         p.set_bind_group(0, frame, &[0]);
         self.run(&mut p, meshes, self.ids.iter());
         self.run_sprites(&mut p, self.id_sprites.iter());
+    }
+
+    /// Depths that belong to the last `draw_ids`.
+    pub fn id_depth(&self) -> Option<&Target> {
+        self.id_depth.as_ref()
     }
 
     fn run<'a>(&self, p: &mut wgpu::RenderPass, meshes: &Meshes, calls: impl Iterator<Item = &'a Call>) {
@@ -681,9 +693,11 @@ impl Pass3d {
             counts: [s.suns.len() as u32, GRID[0], GRID[1], GRID[2]],
             grid: [range.0, range.1, soft as u32 as f32, 0.0],
             origin: rgb(c.origin, 0.0),
+            wind: [e.wind.x, e.wind.y, e.clouds, 0.0],
             suns,
             cascades: plan.cascades.map(|m| m.to_cols_array_2d()),
             cascade_info: plan.info,
+            reveal: c.reveal.map(Into::into),
         }
     }
 }

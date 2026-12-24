@@ -13,7 +13,8 @@ mote export [project] <target> [options]    build a release
                   without a recording every action of mote.toml is pressed once
   --record <f>    with --verify: keep the recording and its fingerprints in this file
   --aot           web: compile scripts to wasm code; faster scripts, larger download
-  --dev           web: keep window.mote for agents
+  --dev           for developers, not for players: web keeps window.mote for agents, the others are
+                  like `mote play` on a computer without the engine (docs/PLAYTEST.md)
   --talk          web: on claude.ai the page's owner can talk to Claude while playing (docs/PLAYTEST.md)
   --force         go on although the project has errors
   --player <p>    use this mote-game program, or for the web this folder

@@ -233,7 +233,17 @@ impl Timeline {
     }
 
     pub fn record(&mut self, tick: u64, e: Edit) {
-        self.edits.entry(tick).or_default().push(e);
+        let list = self.edits.entry(tick).or_default();
+        // Something dragged by hand while the game stands still takes many values at one tick; only the last counts.
+        if let (Some(Edit::Set { node, prop, value }), Edit::Set { node: n, prop: p, value: v }) = (list.last_mut(), &e) {
+            if node == n && prop == p {
+                value.clone_from(v);
+                self.hashes.remove(&tick);
+                self.kept = None;
+                return;
+            }
+        }
+        list.push(e);
         self.hashes.remove(&tick);
         self.kept = None;
     }

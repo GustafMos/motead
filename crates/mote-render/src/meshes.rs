@@ -55,6 +55,9 @@ pub struct NodePart {
 pub struct Piece {
     pub center: Vec3,
     pub radius: f32,
+    /// Bounds of the whole mesh.
+    pub low: Vec3,
+    pub high: Vec3,
     pub full: Range<u32>,
     /// Simpler versions and how far each is off.
     pub levels: Vec<(f32, Range<u32>)>,
@@ -77,6 +80,7 @@ pub struct Meshes {
     nodes: HashMap<NodeId, Cached<Rc<Vec<NodePart>>>>,
     models: HashMap<(NodeId, usize), Cached<Option<(Arc<Model>, ModelParts)>>>,
     pub batches: HashMap<NodeId, Rc<crate::scene3d::Batch>>,
+    pub settled: HashMap<NodeId, Rc<crate::scene3d::Heap>>,
     frame: u64,
     /// Bumped to look at every node again.
     epoch: u64,
@@ -113,7 +117,7 @@ impl Meshes {
         let mut entries = vec![entry::uniform(0, false), entry::uniform(1, false)];
         entries.extend((2..7).map(entry::texture));
         entries.push(entry::sampler(7, false));
-        Meshes { shaders, material_layout: gpu.layout(&entries), gpu: HashMap::new(), materials: vec![], by_key: HashMap::new(), nodes: HashMap::new(), models: HashMap::new(), batches: HashMap::new(), frame: 0, epoch: 0, wire: false }
+        Meshes { shaders, material_layout: gpu.layout(&entries), gpu: HashMap::new(), materials: vec![], by_key: HashMap::new(), nodes: HashMap::new(), models: HashMap::new(), batches: HashMap::new(), settled: HashMap::new(), frame: 0, epoch: 0, wire: false }
     }
 
     pub fn mesh(&self, id: MeshId) -> &GpuMesh {
@@ -131,6 +135,7 @@ impl Meshes {
             self.nodes.retain(|id, _| w.alive(*id));
             self.models.retain(|(id, _), _| w.alive(*id));
             self.batches.retain(|id, _| w.alive(*id));
+            self.settled.retain(|id, _| w.alive(*id));
             self.gpu.retain(|_, m| m.used >= old);
         }
         // Scripts that set new materials all the time would fill this for ever.
@@ -175,10 +180,10 @@ impl Meshes {
             let mut chunks: Vec<Piece> = m.chunks.iter().map(|c| {
                 let (center, radius) = if c.indices.is_empty() { ((m.min + m.max) / 2.0, m.min.distance(m.max) / 2.0) } else { ball(&c.indices) };
                 let full = if c.indices.is_empty() { whole.clone() } else { place(&c.indices) };
-                Piece { center, radius, full, levels: c.levels.iter().map(|l| (l.error, place(&l.indices))).collect() }
+                Piece { center, radius, low: m.min, high: m.max, full, levels: c.levels.iter().map(|l| (l.error, place(&l.indices))).collect() }
             }).collect();
             if chunks.is_empty() {
-                chunks.push(Piece { center: (m.min + m.max) / 2.0, radius: m.min.distance(m.max) / 2.0, full: whole, levels: vec![] });
+                chunks.push(Piece { center: (m.min + m.max) / 2.0, radius: m.min.distance(m.max) / 2.0, low: m.min, high: m.max, full: whole, levels: vec![] });
             }
             GpuMesh {
                 vertices: gpu.static_buffer("vertices", bytemuck::cast_slice(&m.vertices), vertex | wgpu::BufferUsages::COPY_DST),
@@ -244,7 +249,7 @@ impl Meshes {
     pub fn of_node(&mut self, w: &World, sh: &mut Shared, id: NodeId) -> Rc<Vec<NodePart>> {
         use MeshInstance3D as M;
         let n = w.node(id);
-        let key = [GeometryInstance3D::material, M::mesh, M::size, M::segments, M::mesh_file, M::custom].map(|p| n.v(p));
+        let key = [GeometryInstance3D::material, M::mesh, M::size, M::segments, M::mesh_file, M::custom, M::cuts].map(|p| n.v(p));
         let epoch = self.epoch + sh.textures.epoch;
         let cached = self.nodes.get(&id).filter(|c| c.epoch == epoch && c.key.iter().zip(key).all(|(a, b)| same(std::slice::from_ref(a), std::slice::from_ref(b)))).map(|c| c.value.clone());
         if let Some(v) = cached {
@@ -259,7 +264,7 @@ impl Meshes {
         let own = Self::own_material(w, sh, id);
         let value = Rc::new(parts.iter().filter(|p| !p.mesh.indices.is_empty()).map(|p| {
             self.upload(&sh.gpu, &p.mesh);
-            self.part(w, sh, id, &p.mesh, own.as_ref().unwrap_or(&p.material))
+            self.part(w, sh, id, &p.mesh, &own.as_ref().map_or_else(|| (*p.material).clone(), |o| o.on(&p.material)))
         }).collect::<Vec<_>>());
         // Loading images may have changed the epoch.
         self.nodes.insert(id, Cached { key: key.map(Value::clone).into(), epoch: self.epoch + sh.textures.epoch, value: value.clone() });
@@ -294,7 +299,7 @@ impl Meshes {
                 let own = Self::own_material(w, sh, id);
                 let parts = m.meshes.iter().map(|mesh| mesh.parts.iter().map(|p| {
                     self.upload(&sh.gpu, &p.mesh);
-                    self.part(w, sh, id, &p.mesh, own.as_ref().unwrap_or(&p.material))
+                    self.part(w, sh, id, &p.mesh, &own.as_ref().map_or_else(|| (*p.material).clone(), |o| o.on(&p.material)))
                 }).collect()).collect();
                 Some((m, Rc::new(parts)))
             }

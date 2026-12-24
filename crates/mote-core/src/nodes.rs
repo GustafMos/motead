@@ -642,6 +642,7 @@ MeshInstance3D: GeometryInstance3D {
         "Detail of round primitives." segments: Int = 48, Range(3.0, 256.0);
         "Mesh as `models/a.glb` or `models/a.glb#MeshName`." mesh_file: Asset = "", File(MODEL);
         "Vertices of a `custom` mesh: {positions, normals, uvs, colors, indices}." custom: Map = map(), Resource("mesh");
+        "Holes torn into the mesh, in its own space: `[{\"at\": [0, 1, -3], \"normal\": [0, 0, -1], \"size\": [2.5, 2], \"depth\": 0.4, \"seed\": 1}]`. See BREAKING.md." cuts: List = list();
     }
 }
 
@@ -671,7 +672,7 @@ CrowdInstance3D: MeshInstance3D {
 "Draws one part of the landscape that `land.open` made, out to the horizon: fine near the camera, coarser far away. Its shader gets measures of the place instead of colors, see LAND.md."
 LandMesh3D: GeometryInstance3D {
     props {
-        "`ground`, `water`, `houses` (with bridges and rails), `trees` (with bushes), `plants` (grass, flowers, crops) or `rocks`." part: Str = "ground", Enum(&["ground", "water", "houses", "trees", "plants", "rocks"]);
+        "`ground`, `water`, `houses` (with bridges and rails), `near_houses` (the recipe's own meshes for those close by), `trees` (with bushes), `plants` (grass, flowers, crops) or `rocks`." part: Str = "ground", Enum(&["ground", "water", "houses", "near_houses", "trees", "plants", "rocks"]);
         "How fine things are far away; 2 looks twice as far with the same detail." detail: Float = 1.0, Range(0.2, 8.0);
     }
 }
@@ -736,25 +737,66 @@ Particles3D: GeometryInstance3D {
         "Emit now." emitting: Bool = true;
         "Particles alive at full rate." amount: Int = 32, Range(1.0, 100000.0);
         "Seconds a particle lives." lifetime: Float = 1.0, Range(0.01, 600.0);
+        "Random part of the lifetime, 0..1." lifetime_randomness: Float = 0.0, Range(0.0, 1.0);
         "Emit once, then stop." one_shot: Bool = false;
         "0 emits evenly, 1 emits everything at once." explosiveness: Float = 0.0, Range(0.0, 1.0);
         "Image; empty draws soft dots." texture: Asset = "", File(IMG);
-        "Emission area." emission_shape: Str = "point", Enum(&["point", "sphere", "box"]);
+        "Emission area." emission_shape: Str = "point", Enum(&["point", "sphere", "box", "ring"]);
         "Half size of the area." emission_extents: Vec3 = Vec3::ONE;
         "Main direction." direction: Vec3 = v3(0.0, 1.0, 0.0);
         "Spread around the direction in degrees." spread: Float = 45.0, Range(0.0, 180.0);
         "Slowest and fastest start speed." initial_velocity: Vec2 = v2(1.0, 2.0);
         "Acceleration." gravity: Vec3 = v3(0.0, -9.8, 0.0);
         "Slow down per second." damping: Float = 0.0;
+        "1 lets everything fly away from the middle of the area instead of along `direction`, values between mix both." outward: Float = 0.0, Range(0.0, 1.0);
+        "Slowest and fastest spin of the picture in degrees per second." angular_velocity: Vec2 = Vec2::ZERO;
+        "Start with the picture turned by chance." random_turn: Bool = false;
+        "Draws a particle this many seconds of its flight long, for sparks and splashes." stretch: Float = 0.0, Range(0.0, 10.0);
         "Smallest and largest size in metres." particle_size: Vec2 = v2(0.1, 0.2);
         "Size factor at the end of life." scale_end: Float = 1.0;
+        "How the size gets there: 1 evenly, 0.3 nearly at once and then slowly, as smoke does." scale_curve: Float = 1.0, Range(0.05, 10.0);
         "Colors over life, evenly spaced." colors: List = vec![Value::from("#ffffff"), Value::from("#ffffff00")];
         "Add light instead of covering." additive: Bool = false;
+        "Take light and shadow from the scene, as a cloud does. For smoke and dust." shaded: Bool = false;
+        "Metres over which it fades where it meets something solid, instead of ending in a line. 0 is off." softness: Float = 0.0, Range(0.0, 100.0);
+        "Columns of a sheet of pictures." hframes: Int = 1, Range(1.0, 64.0);
+        "Rows of a sheet of pictures." vframes: Int = 1, Range(1.0, 64.0);
+        "Go through the sheet during the life of a particle. Without it each one keeps a picture chosen by chance." animated: Bool = false;
+        "Bounce off a floor at the height of the node. `damping` has no effect then." collide_floor: Bool = false;
+        "Way up out of that floor, for slopes." floor_normal: Vec3 = v3(0.0, 1.0, 0.0);
+        "Speed that a bounce leaves." bounce: Float = 0.3, Range(0.0, 1.0);
+        "Same number, same particles. 0 takes one from the node." seed: Int = 0;
         "Counts up at each restart." restart_count: Int = 0, State;
         "Game time of the last restart in seconds." start_time: Float = 0.0, State;
     }
     signals { "A one shot emission ended." finished(""); }
     methods { "Emit from the start." restart "()"; }
+}
+
+"Throws pieces that fly, tumble, bounce on a floor at the height of the node, and stay where they come to rest: bricks, planks, splinters, shell cases. Draws the mesh of the node for each. Where every piece is follows from the properties and the time alone, so thousands cost no game time, and saving, rewind and replay need nothing. Pieces touch nothing but the floor."
+Debris3D: MeshInstance3D {
+    props {
+        "Number of pieces." amount: Int = 24, Range(1.0, 5000.0);
+        "Same number, same flight. 0 takes one from the node." seed: Int = 0;
+        "Where they start: anywhere within this half size." emission_extents: Vec3 = v3(0.3, 0.3, 0.3);
+        "Main direction." direction: Vec3 = v3(0.0, 1.0, 0.0);
+        "Spread around the direction in degrees." spread: Float = 45.0, Range(0.0, 180.0);
+        "1 lets everything fly away from the middle of the area instead of along `direction`, values between mix both." outward: Float = 0.0, Range(0.0, 1.0);
+        "Slowest and fastest start speed." initial_velocity: Vec2 = v2(3.0, 9.0);
+        "Seconds within which they set off." delay: Float = 0.0, Range(0.0, 60.0);
+        "Downward acceleration." gravity: Float = 9.8, Range(0.1, 1000.0);
+        "Slowest and fastest tumbling in degrees per second." angular_velocity: Vec2 = v2(90.0, 720.0);
+        "Smallest and largest factor on the size of the mesh." piece_scale: Vec2 = v2(0.5, 1.2);
+        "How much width, height and depth of a piece differ from the mesh, by chance." unevenness: Float = 0.3, Range(0.0, 0.9);
+        "Speed that a bounce leaves." bounce: Float = 0.3, Range(0.0, 0.9);
+        "Way up out of the floor, for slopes." floor_normal: Vec3 = v3(0.0, 1.0, 0.0);
+        "How far above the node they start." start_height: Float = 0.0;
+        "Colors that the pieces take by chance." colors: List = list();
+        "Seconds until they have shrunk away; 0 lets them lie there for good." lifetime: Float = 0.0, Range(0.0, 1e6);
+        "Counts up at each restart." restart_count: Int = 0, State;
+        "Game time of the last restart in seconds." start_time: Float = 0.0, State;
+    }
+    methods { "Throw them again." restart "()"; }
 }
 
 "Decides what is visible in 3D. Looks along -z."
@@ -766,6 +808,7 @@ Camera3D: Node3D {
         "Height of the view in metres for `orthogonal`." size: Float = 10.0, Range(0.001, 1e6);
         "Nearest visible distance." near: Float = 0.05, Range(0.001, 1000.0);
         "Farthest visible distance." far: Float = 1000.0, Range(0.1, 1e7);
+        "Places that should stay in sight as [[x, y, z, radius], ...], the first 16. Shaders open up in front of them with `revealed`." reveal: List = list();
         "Remaining shake strength." shake_strength: Float = 0.0, State;
         "How fast the shake fades, per second." shake_decay: Float = 5.0;
         "Current shake offset." shake_offset: Vec3 = Vec3::ZERO, State;

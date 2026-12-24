@@ -179,6 +179,29 @@ fn packs_run_without_files_and_refuse_damage() {
     }
 }
 
+/// A clock on which every reading takes 20 ms, and so does every snapshot.
+fn slow_clock() -> f64 {
+    thread_local!(static NOW: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) });
+    NOW.replace(NOW.get() + 20.0)
+}
+
+#[test]
+fn costly_snapshots_are_made_less_often() {
+    let files: Vec<(&str, &[u8])> = FILES.iter().filter(|f| !f.0.ends_with(".cs")).map(|(n, t)| (*n, t.as_bytes())).collect();
+    let pack = build_pack(files);
+    let play = |snapshot_share| {
+        let mut g = Game::from_pack(pack.clone().into(), None, Options { snapshot_share, clock: slow_clock, ..Default::default() }).unwrap();
+        (0..1200).for_each(|_| g.step(vec![]));
+        let made = g.perf.snapshot.len();
+        g.seek(700).unwrap();
+        assert_eq!(g.world.tick, 700);
+        made
+    };
+    assert_eq!(play(0.0), 20);
+    // 20 ms may come once in 4 seconds, or 240 ticks; the start does not count.
+    assert_eq!(play(0.005), 5);
+}
+
 /// Files that change during a session belong to its recording: going back restores the old
 /// rules, a retry uses the new ones, and the recording replays exactly after both.
 #[test]

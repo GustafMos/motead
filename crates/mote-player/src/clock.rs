@@ -31,9 +31,93 @@ impl Pacer {
     }
 }
 
+/// Chooses how much is drawn, a level of `mote_render::Detail::LEVELS`, from how long frames take. Less only
+/// stays when it made frames shorter: where the processor is what takes the time, coarser pixels do not help.
+#[derive(Clone, Debug)]
+pub struct Painter {
+    pub level: usize,
+    times: Vec<f64>,
+    /// Frame time before the last step down.
+    before: Option<f64>,
+    /// Rounds until stepping down is tried again.
+    rest: u32,
+    easy: u32,
+    patience: u32,
+    raised: bool,
+}
+
+impl Default for Painter {
+    fn default() -> Self {
+        Painter { level: 0, times: vec![], before: None, rest: 0, easy: 0, patience: 4, raised: false }
+    }
+}
+
+impl Painter {
+    const ROUGHEST: usize = 3;
+    /// A frame was shown `seconds` after the last one.
+    pub fn frame(&mut self, seconds: f64) {
+        if seconds > 3.0 {
+            return self.times.clear();
+        }
+        self.times.push(seconds);
+        // A second and a half, but at least a few frames.
+        if self.times.len() < 12 || self.times.iter().sum::<f64>() < 1.5 {
+            return;
+        }
+        self.times.sort_by(f64::total_cmp);
+        let middle = self.times[self.times.len() / 2];
+        self.times.clear();
+        self.rest = self.rest.saturating_sub(1);
+        if self.before.take().is_some_and(|b| middle > 0.034 && middle > b * 0.93) {
+            self.level -= 1;
+            self.rest = 60;
+        } else if middle > 0.034 {
+            self.easy = 0;
+            if self.level < Self::ROUGHEST && self.rest == 0 {
+                self.before = Some(middle);
+                self.level += 1;
+                if std::mem::take(&mut self.raised) {
+                    self.patience = (self.patience * 3).min(200);
+                }
+            }
+        } else if middle < 0.022 && self.level > 0 {
+            self.easy += 1;
+            if self.easy >= self.patience {
+                (self.easy, self.raised) = (0, true);
+                self.level -= 1;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Frame times of a computer that needs `picture` seconds for everything and `game` seconds besides.
+    fn plays(p: &mut Painter, seconds: f64, picture: f64, game: f64) {
+        let mut t = 0.0;
+        while t < seconds {
+            let k = [1.0, 0.8, 0.55, 0.4, 0.25][p.level];
+            let took = (picture * k + game).max(1.0 / 60.0);
+            p.frame(took);
+            t += took;
+        }
+    }
+
+    #[test]
+    fn slow_graphics_get_less_and_a_slow_game_keeps_its_picture() {
+        let mut p = Painter::default();
+        plays(&mut p, 60.0, 0.012, 0.002);
+        assert_eq!(p.level, 0, "a fast computer draws everything");
+        plays(&mut p, 60.0, 0.05, 0.002);
+        assert_eq!(p.level, 2, "the first level with 30 frames");
+        plays(&mut p, 600.0, 0.012, 0.002);
+        assert_eq!(p.level, 0, "better again when there is time");
+        let mut p = Painter::default();
+        plays(&mut p, 20.0, 0.002, 0.06);
+        assert_eq!(p.level, 0, "coarser pixels would not help");
+    }
 
     #[test]
     fn ticks_follow_time_on_any_display() {

@@ -11,6 +11,7 @@ mote-core = { path = "../mote-core" }
 mote-physics = { path = "../mote-physics" }
 mote-land = { path = "../mote-land" }
 mote-crowd = { path = "../mote-crowd" }
+mote-collapse = { path = "../mote-collapse" }
 mote-text = { path = "../mote-text", optional = true }
 mote-ui = { path = "../mote-ui", optional = true }
 mote-model = { path = "../mote-model" }

@@ -21,9 +21,11 @@ struct Globals {
     counts: vec4<u32>,       // suns, then light grid x, y, z
     grid: vec4<f32>,         // depth slice = log2(depth) * x + y; z 1: alpha says how many samples of a pixel are covered
     origin: vec4<f32>,       // all other positions count from here
+    wind: vec4<f32>,         // metres per second along x and z, cloud shadows
     suns: array<Sun, 4>,
     cascades: array<mat4x4<f32>, 3>,
     cascade_info: array<vec4<f32>, 3>,  // end distance, size of a texel in metres
+    reveal: array<vec4<f32>, 16>,       // places that should stay in sight, with a radius
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var joint_tex: texture_2d<f32>;
@@ -162,6 +164,7 @@ fn direct_light(s: Shading, p: vec3<f32>, geometric_n: vec3<f32>, frag: vec2<f32
         if sun.dir.w > 0.0 && any(c > vec3<f32>(0.0)) {
             c *= sun_shadow(p, geometric_n, depth);
         }
+        if i == 0u && g.wind.z > 0.0 { c *= 1.0 - g.wind.z * cloud(p + g.origin.xyz); }
         sum += c * sun.color.rgb;
     }
     let slice = u32(clamp(log2(max(depth, 1e-4)) * g.grid.x + g.grid.y, 0.0, f32(g.counts.w) - 1.0));
@@ -223,6 +226,52 @@ fn ambient_light(s: Shading, roughness: f32, occlusion: f32) -> vec3<f32> {
     return s.diffuse * diffuse * occlusion * (1.0 - spec * 0.5) + mirror * spec * spec_occlusion;
 }
 
+/// Strength of the wind at a place in the world, 0..1: gusts that travel over the land as long, uneven waves.
+fn wind(at: vec3<f32>, time: f32) -> f32 {
+    let speed = max(length(g.wind.xy), 1e-3);
+    let dir = g.wind.xy / speed;
+    let p = at.xz - g.wind.xy * time;
+    let along = dot(p, dir);
+    let across = dot(p, vec2<f32>(-dir.y, dir.x));
+    // Waves are longer across the wind than along it, and bend.
+    let bend = noise3(vec3<f32>(across * 0.02, time * 0.03, 5.0)) * 26.0;
+    let wave = noise3(vec3<f32>((along + bend) * 0.115, across * 0.032, time * 0.05));
+    let lull = noise3(vec3<f32>(p.x * 0.013, 3.0, p.y * 0.013));
+    return smoothstep(0.34, 0.8, wave) * (0.35 + 0.65 * smoothstep(0.25, 0.7, lull)) * clamp(speed / 6.0, 0.0, 1.6);
+}
+/// How much a place in the world stands between the camera and what `Camera3D.reveal` names, 0..1.
+/// Seen from the camera each opening is a circle with the radius it has at the place behind it.
+fn revealed(at: vec3<f32>) -> f32 {
+    let p = at - g.origin.xyz - g.camera.xyz;
+    var most = 0.0;
+    for (var i = 0; i < 16; i++) {
+        let r = g.reveal[i];
+        if r.w <= 0.0 { continue; }
+        var to = r.xyz - g.camera.xyz;
+        if g.forward.w > 0.5 { to = g.forward.xyz * dot(to, g.forward.xyz); }
+        let far = length(to);
+        let dir = to / max(far, 1e-3);
+        let along = dot(p, dir);
+        var aside = length(p - dir * along);
+        if g.forward.w > 0.5 {
+            let q = p - (r.xyz - g.camera.xyz);
+            aside = length(q - g.forward.xyz * dot(q, g.forward.xyz));
+        } else {
+            aside *= far / max(along, 1e-3);
+        }
+        most = max(most, (1.0 - smoothstep(0.6, 1.0, aside / r.w)) * smoothstep(0.2, 1.0, far - along) * step(0.0, along));
+    }
+    return most;
+}
+/// How much of the sun a cloud takes away over a place, 0..1.
+fn cloud(at: vec3<f32>) -> f32 {
+    // Along the light, so that a roof and the ground in its shadow lie under the same cloud.
+    let l = g.suns[0].dir.xyz;
+    let q = (at.xz - l.xz / max(l.y, 0.2) * at.y - g.wind.xy * g.camera.w) * 0.011;
+    let n = noise3(vec3<f32>(q.x, g.camera.w * 0.006, q.y)) * 0.68 + noise3(vec3<f32>(q.x * 2.7 + 9.0, 2.0, q.y * 2.7)) * 0.22 + noise3(vec3<f32>(q.x * 6.1, 7.0, q.y * 6.1 + 4.0)) * 0.1;
+    return smoothstep(0.5, 0.68, n);
+}
+
 fn fog_amount(p: vec3<f32>) -> f32 {
     let d = p - g.camera.xyz;
     let dist = length(d);
@@ -267,4 +316,12 @@ fn noise3(p: vec3<f32>) -> f32 {
 /// Several layers of noise, 0..1.
 fn fbm3(p: vec3<f32>) -> f32 {
     return noise3(p) * 0.533 + noise3(p * 2.03 + 17.1) * 0.267 + noise3(p * 4.01 + 5.3) * 0.133 + noise3(p * 8.05 + 9.7) * 0.067;
+}
+
+/// Distance from the camera plane in metres to the nearest solid thing at a place of the picture,
+/// for materials that are blended over it.
+fn scene_depth(screen_uv: vec2<f32>) -> f32 {
+    let size = vec2<i32>(textureDimensions(solid_tex));
+    let s = textureLoad(solid_tex, clamp(vec2<i32>(screen_uv * vec2<f32>(size)), vec2<i32>(0), size - 1), 0);
+    return select(s.w + s.z, 1e6, s.w <= 0.0);
 }

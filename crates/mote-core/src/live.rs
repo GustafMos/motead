@@ -170,7 +170,9 @@ impl World {
             return Some(ty.defaults[p].clone());
         }
         let class = n.str(crate::nodes::Node::script);
-        self.host()?.classes().into_iter().find(|c| c.name == class)?.exports.into_iter().find(|e| e.name == name).map(|e| Value::from_json(&e.default))
+        // `Gone` and `gone` are the same export, as when a scene sets it.
+        let plain = |n: &str| n.replace('_', "").to_lowercase();
+        self.host()?.classes().into_iter().find(|c| c.name == class)?.exports.into_iter().find(|e| plain(&e.name) == plain(name)).map(|e| Value::from_json(&e.default))
     }
 
     /// Mark nodes that use a resource file as changed, so modules read it again.
