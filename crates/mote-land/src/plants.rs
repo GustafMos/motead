@@ -205,16 +205,19 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
                     continue;
                 }
                 let own = rng.next() as u32;
+                // Nobody sows with a ruler: anywhere along the row, a little beside it, and weeds stand where they like.
+                let (aside, ahead) = match crop { 1 => (0.1, 1.2), 5 if sunny => (0.2, 0.6), 5 => (0.08, 1.2), 4 => (0.16, 1.4), 3 => (0.14, 0.55), _ => (1.1, 1.1) };
+                let at = at + across * rng.range(-aside, aside) as f64 + along * rng.range(-ahead, ahead) as f64;
                 let turn = libm::atan2f(along.y as f32, along.x as f32) + rng.range(-0.08, 0.08);
                 let tone = rng.range(0.86, 1.14);
                 match crop {
                     1 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.85, 1.05), rng.range(0.12, 0.3), ink("#c4a766", tone, sort::GRAIN), own),
                     5 if sunny => f.pair(at, turn, long as f32, rng.range(1.2, 1.6), rng.range(0.35, 0.6), ink("#f2bd22", tone, sort::SUNFLOWER), own),
                     5 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.6, 0.8), rng.range(0.2, 0.4), ink("#8a9550", tone, sort::GRAIN), own),
-                    4 => f.pair(at, turn, long as f32, rng.range(0.16, 0.26), 0.4, ink("#b89f68", tone, sort::GRAIN), own),
+                    4 => f.pair(at, turn, long as f32 * rng.range(0.45, 1.05), rng.range(0.14, 0.27), 0.4, ink("#b89f68", tone, sort::GRAIN), own),
                     3 => {
                         // Roots of every size, not quite in line; some never came up.
-                        if rng.f() < 0.12 {
+                        if rng.f() < 0.2 {
                             continue;
                         }
                         let green = ink("#5a7238", tone * rng.range(0.8, 1.15), sort::LEAFY);
