@@ -350,6 +350,13 @@ fn node3d(w: &mut World, id: NodeId, method: &str, a: &[Value]) -> Option<CallRe
             use nodes::Particles3D as P;
             restart(w, id, P::emitting, P::restart_count, P::start_time);
         }
+        "restart" if ty == nodes::Debris3D::ID => {
+            use nodes::Debris3D as D;
+            let c = w.node(id).i64(D::restart_count) + 1;
+            let now = w.time;
+            w.put(id, D::restart_count, c);
+            w.put(id, D::start_time, now);
+        }
         "shake" if ty == C3::ID => {
             w.put(id, C3::shake_strength, a[0].clone());
             w.put(id, C3::shake_decay, a[1].clone());
@@ -518,6 +525,9 @@ impl World {
         } else if n.is(nodes::Particles3D::ID) {
             let t = self.time;
             self.put(id, nodes::Particles3D::start_time, t);
+        } else if n.is(nodes::Debris3D::ID) {
+            let t = self.time;
+            self.put(id, nodes::Debris3D::start_time, t);
         }
     }
 }

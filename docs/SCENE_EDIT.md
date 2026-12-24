@@ -17,7 +17,7 @@ lets the game run while you edit.
 | | |
 |---|---|
 | Click | Select. A second click on the same place goes further into it, as from a house to its roof. |
-| Drag | Move along the ground. The arrows move along one axis, the ring turns. |
+| Drag | Move along the ground. The arrows (on the thing itself only their ends) move along one axis, the ring turns. |
 | R, T | Turn by 15°, with Shift by 45° |
 | `[` `]` | Smaller, larger |
 | Page up, Page down | Higher, lower; G puts it on the ground |

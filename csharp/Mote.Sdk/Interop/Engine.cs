@@ -86,6 +86,7 @@ internal static unsafe class Prop
 
     public static bool Bool(Node n, int p) => Read<byte>(n, p, Tag.Bool) != 0;
     public static int Int(Node n, int p) => (int)Read<long>(n, p, Tag.Int);
+    public static long Long(Node n, int p) => Read<long>(n, p, Tag.Int);
     public static double Double(Node n, int p) => Read<double>(n, p, Tag.Float);
     public static float Float(Node n, int p) => (float)Read<double>(n, p, Tag.Float);
     public static Vector2 Vec2(Node n, int p) => Read<Vector2>(n, p, Tag.Vec2);
@@ -117,6 +118,7 @@ internal static unsafe class Prop
 
     public static void Set(Node n, int p, bool v) => Write(n, p, Tag.Bool, v);
     public static void Set(Node n, int p, int v) => Write(n, p, Tag.Int, (long)v);
+    public static void Set(Node n, int p, long v) => Write(n, p, Tag.Int, v);
     public static void Set(Node n, int p, uint v) => Write(n, p, Tag.Int, (long)v);
     public static void Set(Node n, int p, float v) => Write(n, p, Tag.Float, (double)v);
     public static void Set(Node n, int p, double v) => Write(n, p, Tag.Float, v);
@@ -173,6 +175,7 @@ internal ref struct Call
 
     public readonly void Add(bool v) => _b.Tagged(Tag.Bool, v);
     public readonly void Add(int v) => _b.Tagged(Tag.Int, (long)v);
+    public readonly void Add(long v) => _b.Tagged(Tag.Int, v);
     public readonly void Add(uint v) => _b.Tagged(Tag.Int, (long)v);
     public readonly void Add(double v) => _b.Tagged(Tag.Float, v);
     public readonly void Add(Vector2 v) => _b.Tagged(Tag.Vec2, v);

@@ -70,6 +70,23 @@ reads earlier sessions. The marks are also named `mark-1` and so on for `time`.
 The overlay is a small world of its own, so the game's state, snapshots and replays never contain it.
 Held keys are released when the chat opens and restored when it closes.
 
+`talk.md` in the project tells Claude what the game is and which fields matter; it is part of its role from the first
+message. Lines `show: <expression>` name values that go along with every message.
+
+## On a computer without the engine
+
+`mote export windows --dev`, also for `linux`, makes a release for the developers themselves: `mote play` for a computer that has
+neither the engine nor the .NET SDK. Never give it to players: it holds the scripts, and agents on that computer can
+change the game. A release without `--dev` has none of this inside.
+
+- The project lies open in `project/`. Claude changes its files, C# too: a compiler comes along (26 MB), and a changed
+  script runs after a second or two. Packages that are not in `Game.csproj` at the export cannot be added.
+- The chat is behind F1. Without the `claude` program the game plays as usual, and the chat says what to install.
+- Saved games are those of the release for players.
+- An update usually replaces the whole folder. Therefore notes go into `playtests/<date>/`, and a copy of every changed file into
+  `changed/<version>/`, in the folder that `MOTE_KEEP` names, else in `kept` beside the saved games. Bring what is worth
+  keeping back into the project; the next release does not know of it by itself.
+
 ## In a page on claude.ai
 
 `mote export web --talk` adds a Talk button to the page of a game (`crates/mote-player/web/talk.js`). Only the owner of
@@ -81,8 +98,7 @@ the page sees it; for all other visitors, and on other hosts, nothing is shown, 
 - Claude (Opus) is asked on the owner's own account and sees the picture, the state and the speed of the game. It reads values,
   changes properties and script fields at once, calls methods and keeps notes. It has no files: a change lasts
   until the page is loaded again, and code is for the developers. **Undo** takes a change back.
-- `talk.md` in the project tells Claude what the game is and which fields matter. Lines `show: <expression>` name values
-  that go along with every message. The text is part of the page, so everybody can read it.
+- `talk.md` goes along as above. It is part of the page, so everybody can read it.
 - Every test is a document `playtests/<date>` in the page's database: `lines` (what was said, with the moment), `notes`,
   `changes`, `errors`, `hitches`, `device`, `engine`, and `frames`, every ten seconds: pictures a second, time between two
   pictures and time inside the engine (median and 95%), detail level, size.
