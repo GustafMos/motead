@@ -278,6 +278,63 @@ fn things_come_from_the_shelf_and_from_the_game_itself() {
     d.no_errors();
 }
 
+/// At a low rate of pictures a click begins and ends within one of them.
+#[test]
+fn quick_clicks_count() {
+    if mote_script::project::dotnet_root().is_none() {
+        eprintln!("skipped: .NET is not installed");
+        return;
+    }
+    let mut d = Desk::new("edit-quick");
+    d.key("F6");
+    let found = (90..330).step_by(8).any(|y| {
+        d.p.mouse_at(60.0, y as f64);
+        for pressed in [true, false] {
+            d.p.input(InputEvent::MouseButton { button: "left".into(), pressed });
+        }
+        // The next press comes before the picture, too, beside the panel.
+        d.p.mouse_at(700.0, 20.0);
+        d.p.input(InputEvent::MouseButton { button: "left".into(), pressed: true });
+        d.p.input(InputEvent::MouseButton { button: "left".into(), pressed: false });
+        d.frame();
+        d.to(Vec3::new(-2.0, 0.0, 3.0));
+        d.frame();
+        d.has("EditGhost")
+    });
+    assert!(found);
+}
+
+/// Holding E rises at an even pace and ends where one still sees the ground.
+#[test]
+fn rising_has_an_end() {
+    if mote_script::project::dotnet_root().is_none() {
+        eprintln!("skipped: .NET is not installed");
+        return;
+    }
+    let mut d = Desk::new("edit-rise");
+    d.key("F6");
+    d.p.input(InputEvent::Key { key: "E".into(), pressed: true });
+    let mut high = |frames: usize| {
+        for _ in 0..frames {
+            d.p.frame(0.1, true).unwrap();
+        }
+        d.p.session.renderer.as_ref().unwrap().ray(400.0, 300.0).unwrap().0.y
+    };
+    let soon = high(20);
+    let later = high(180);
+    let end = high(10);
+    assert!(soon > 10.0 && soon < 200.0, "{soon} m after 2 s");
+    assert!(later > soon && later < 900.0 && end == later, "{later} m after 20 s, then {end}");
+    // Nor does the wheel leave upwards.
+    d.p.input(InputEvent::Key { key: "E".into(), pressed: false });
+    for _ in 0..60 {
+        d.p.input(InputEvent::Wheel { dx: 0.0, dy: -1.0 });
+        d.p.frame(0.1, true).unwrap();
+    }
+    let wheel = d.p.session.renderer.as_ref().unwrap().ray(400.0, 300.0).unwrap().0.y;
+    assert!(wheel < 900.0, "{wheel} m with the wheel");
+}
+
 /// The cells of the painted area: tile and turn, or `!` for those that stay.
 fn town(d: &Desk) -> std::collections::BTreeMap<String, String> {
     let v = d.get("Placed/Village", "meta").to_json();

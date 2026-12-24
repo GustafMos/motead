@@ -1,6 +1,7 @@
 //! What can be put into a scene: the project's scenes, models and pictures, or what `shelf.json` says.
 
 use crate::Session;
+use mote_collapse::Set;
 use serde_json::{json, Map, Value as Json};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -37,7 +38,9 @@ pub fn read(s: &Session, flat: bool) -> Shelf {
     };
     // Tile sets are for painting whole areas; they are there without being named.
     if !flat {
-        let more: Vec<Thing> = files.iter().filter(|f| f.ends_with(".tiles") && !shelf.things.iter().any(|t| t.what == **f)).map(|f| Thing { name: spoken(f), group: "Paint an area".into(), what: f.clone(), props: Map::new() }).collect();
+        // A game can have sets for its own use, whose tiles show nothing.
+        let shows = |f: &str| s.game.world.assets.read(f).and_then(|t| Set::parse(std::str::from_utf8(&t).ok()?).ok()).is_none_or(|t| t.tiles.iter().any(|t| !t.1.scene.is_empty() || !t.1.model.is_empty()));
+        let more: Vec<Thing> = files.iter().filter(|f| f.ends_with(".tiles") && shows(f) && !shelf.things.iter().any(|t| t.what == **f)).map(|f| Thing { name: spoken(f), group: "Paint an area".into(), what: f.clone(), props: Map::new() }).collect();
         shelf.things.splice(0..0, more);
     }
     shelf

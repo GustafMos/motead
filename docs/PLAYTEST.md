@@ -86,6 +86,9 @@ change the game. A release without `--dev` has none of this inside.
 - An update usually replaces the whole folder. Therefore notes go into `playtests/<date>/`, and a copy of every changed file into
   `changed/<version>/`, in the folder that `MOTE_KEEP` names, else in `kept` beside the saved games. Bring what is worth
   keeping back into the project; the next release does not know of it by itself.
+- Only what the [scene editor](SCENE_EDIT.md) changed goes on into the next release by itself (`scenes/` in the same folder), as
+  long as the release comes with a state of that scene from which the developer went on. A newer scene of the release wins,
+  and the edited one is put into `scenes/older/`.
 
 ## In a page on claude.ai
 

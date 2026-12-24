@@ -8,12 +8,14 @@
 //! | `town.rs` | streets and houses |
 //! | `old_town.rs` | closed rows of houses, market squares, trams, an underground line |
 //! | `ground.rs` | the ground anywhere at any fineness, trees, tiles for the crowd |
+//! | `built.rs` | ways and level floors that a game adds |
 //! | `draw.rs` | meshes for the camera, fine near it and coarse far away |
 //! | `folk.rs` | everyone who exists, at rest, on the way or in full detail |
 //! | `module.rs` | loads the ground around people; `land.*` and `folk.*` for scripts |
 
 #![forbid(unsafe_code)]
 pub mod bins;
+pub mod built;
 pub mod draw;
 pub mod folk;
 pub mod ground;

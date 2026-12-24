@@ -4,6 +4,7 @@
 //! same whoever asks for it, when, and in which order, and its edges fit those of its neighbours.
 
 use crate::bins::{to_line, Bins};
+use crate::built::{Built, Works, BANKS, BLEND};
 use crate::network::Network;
 use crate::old_town::Line;
 use crate::noise::{fbm, hash, lerp, noise, smoothstep, Rng};
@@ -11,6 +12,7 @@ use crate::recipe::{BarrierKind, Layout, Recipe};
 use crate::relief::{blend, mix, Relief, BANK};
 use crate::town::{paved, woods, House, Street, Towns};
 use mote_core::glam::{DVec2, Vec2};
+use std::sync::{Arc, PoisonError, RwLock};
 use mote_crowd::{Given, Kind, HEIGHTS, SOLID, STEP, TILE, WATER};
 
 /// Metres along a side of what is loaded at once: 4 x 4 tiles of the crowd.
@@ -37,9 +39,13 @@ pub struct Land {
     pub near_rails: Bins,
     pub near_houses: Bins,
     near_sites: Bins,
+    /// What was built on it since.
+    /// Behind a lock, because threads that make tiles keep the land while something is built on it.
+    works: RwLock<Arc<Works>>,
 }
 
 /// Values at `n` x `n` points, `step` metres apart, rows along +x.
+#[derive(Clone)]
 pub struct Surface {
     pub at: DVec2,
     pub step: f64,
@@ -116,6 +122,10 @@ pub enum For {
 }
 
 const FAR: f32 = 99.0;
+/// Water that runs faster than this never freezes.
+const RUSHES: f32 = 0.6;
+/// Ice that carries: ground without anything on it, a little slower than grass.
+pub const ICE: Kind = b'3';
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TreeAt {
@@ -142,7 +152,7 @@ impl Land {
         network.mark(&relief);
         let towns = Towns::new(&recipe, &relief, &mut network);
         let (streets, houses, squares, parks, lines) = (towns.streets, towns.houses, towns.squares, towns.parks, towns.lines);
-        let mut l = Land { recipe, seed, relief, network, streets, squares, parks, lines, houses, near_roads: Bins::default(), road_pieces: vec![], near_streets: Bins::default(), near_rails: Bins::default(), near_houses: Bins::default(), near_sites: Bins::default() };
+        let mut l = Land { recipe, seed, relief, network, streets, squares, parks, lines, houses, near_roads: Bins::default(), road_pieces: vec![], near_streets: Bins::default(), near_rails: Bins::default(), near_houses: Bins::default(), near_sites: Bins::default(), works: RwLock::default() };
         for (i, w) in l.network.roads.iter().enumerate() {
             for (k, p) in w.points.windows(2).enumerate() {
                 l.near_roads.add_line(p[0].at, p[1].at, REACH, l.road_pieces.len());
@@ -164,10 +174,27 @@ impl Land {
         // Floors lie on the ground as roads have left it.
         for i in 0..l.houses.len() {
             let h = l.houses[i];
-            let s = l.surface_with(h.at - h.half, h.half.max_element(), 3, For::Sight, false);
+            let s = l.surface_with(h.at - h.half, h.half.max_element(), 3, For::Sight, false, false);
             l.houses[i].y = s.height.iter().sum::<f32>() / 9.0;
         }
         l
+    }
+
+    /// What is built on it now.
+    pub fn built(&self) -> Arc<Works> {
+        self.works.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+    /// Say what is built on it now, instead of what was before. Returns the boxes in which something changed.
+    pub fn build(&self, all: Vec<Built>) -> Vec<(DVec2, DVec2)> {
+        let now = self.built();
+        let changed = |a: &[Built], b: &[Built]| a.iter().filter(|x| !b.contains(x)).map(Built::reach).collect::<Vec<_>>();
+        let mut areas = changed(&now.all, &all);
+        areas.extend(changed(&all, &now.all));
+        if !areas.is_empty() {
+            let works = Arc::new(Works::new(all, |p| self.height_of(p, false)));
+            *self.works.write().unwrap_or_else(PoisonError::into_inner) = works;
+        }
+        areas
     }
 
     /// Half the size of the region.
@@ -176,10 +203,10 @@ impl Land {
     }
 
     pub fn surface(&self, at: DVec2, step: f64, n: usize, what: For) -> Surface {
-        self.surface_with(at, step, n, what, step <= 4.0)
+        self.surface_with(at, step, n, what, step <= 4.0, true)
     }
 
-    fn surface_with(&self, at: DVec2, step: f64, n: usize, what: For, houses: bool) -> Surface {
+    fn surface_with(&self, at: DVec2, step: f64, n: usize, what: For, houses: bool, built: bool) -> Surface {
         let all = n * n;
         let mut s = Surface::level(at, step, n);
         let (l, r, seed) = (&self.relief, &self.recipe, self.seed);
@@ -320,6 +347,26 @@ impl Land {
                 }
             }
         }
+        let all_built = self.built();
+        let works = if built { all_built.near.within(at, end) } else { vec![] };
+        for k in &works {
+            let (Built::Way { a, b, half, road }, ends) = (all_built.all[*k as usize], all_built.ends[*k as usize]) else { continue };
+            for i in covered(a.min(b) - half as f64 - BANKS, a.max(b) + half as f64 + BANKS) {
+                let (d, t) = to_line(place(i), a, b);
+                let d = d - half;
+                if d < s.road[i] {
+                    s.road[i] = d;
+                    s.road_kind[i] = road as u8 as f32;
+                    let (line, tips) = (all_built.line[*k as usize], all_built.tips[*k as usize]);
+                    let of = 3 * (line + 1) + 1;
+                    let of = if tips.0 && t <= 0.0 || tips.1 && t >= 1.0 { of | BEYOND } else { of };
+                    (s.road_of[i], s.road_half[i], s.road_side[i]) = (of, half, side(place(i), a, b));
+                    let level = lerp(ends[0], ends[1], t);
+                    let far = 2.5 + (s.height[i] - level).abs() * 1.5;
+                    s.height[i] = lerp(level, s.height[i], smoothstep(0.6, far.min(BANKS as f32 - 1.0), d));
+                }
+            }
+        }
         for w in l.lines.iter().filter(|w| w.kind == BarrierKind::Wall && [at.x, (at.x + end.x) / 2.0, end.x].iter().any(|x| { let z = w.z(*x); z > at.y - 300.0 && z < end.y + 300.0 })) {
             for i in 0..all {
                 let p = place(i);
@@ -394,6 +441,30 @@ impl Land {
                 }
             }
         }
+        for k in works {
+            let b = all_built.all[k as usize];
+            let (lo, hi) = b.reach();
+            for i in covered(lo, hi) {
+                let d = b.distance(place(i));
+                match b {
+                    Built::Way { .. } => {}
+                    Built::Floor { y, .. } => {
+                        if houses {
+                            s.height[i] = lerp(y, s.height[i], smoothstep(1.2, BLEND as f32, d));
+                        }
+                        s.hedge[i] = s.hedge[i].min(d - 4.0);
+                        s.woods[i] *= smoothstep(1.0, BLEND as f32, d);
+                    }
+                    Built::Clear { paved, .. } => {
+                        if paved {
+                            s.paved[i] = s.paved[i].max(smoothstep(1.6, 0.1, d));
+                        }
+                        s.hedge[i] = s.hedge[i].min(d);
+                        s.woods[i] *= smoothstep(0.0, 4.0, d);
+                    }
+                }
+            }
+        }
         s
     }
 
@@ -406,19 +477,36 @@ impl Land {
                 .filter(|((_, t), _, _, first, last, _)| !(*first && *t <= 0.0 || *last && *t >= 1.0))
                 .map(|((d, _), a, b, _, _, half)| (d.copysign(side(p, a, b)), half))
         };
+        let built = self.built();
         match if of & BEYOND != 0 { (of & !BEYOND) % 3 } else { kind } {
             0 => near(&mut self.near_roads.at(p).iter().filter_map(|i| {
                 let (w, j) = self.road_pieces[*i as usize];
                 let (q, j) = (&self.network.roads[w as usize], j as usize);
                 (w == k).then(|| (q.points[j].at, q.points[j + 1].at, j == 0, j + 2 == q.points.len(), q.kind.half()))
             })),
+            // Rails are 0 there, and what was built comes after them.
+            1 if k > 0 => near(&mut built.near.at(p).iter().filter_map(|i| {
+                let (Built::Way { a, b, half, .. }, tips) = (built.all[*i as usize], built.tips[*i as usize]) else { return None };
+                (built.line[*i as usize] == k - 1).then_some((a, b, tips.0, tips.1, half))
+            })),
             2 => self.streets.get(k as usize).and_then(|t| near(&mut std::iter::once((t.a, t.b, true, true, t.half)))),
             _ => None,
         }
     }
 
-    /// Height and kind of ground for walking in one chunk, as tiles for the crowd.
-    pub fn tiles(&self, c: (i32, i32), s: &Surface) -> Vec<((i32, i32), Given)> {
+    /// The surface with still water frozen: the ice is ground. Rapids and the sea stay open. `None` where nothing freezes.
+    pub fn frozen(&self, s: &Surface) -> Option<Surface> {
+        let still = |i: usize| s.river[i] < 2.0 && s.flow[i].length() < RUSHES && s.water[i] > s.height[i];
+        if !(0..s.height.len()).any(still) {
+            return None;
+        }
+        let height = (0..s.height.len()).map(|i| if still(i) { s.water[i] } else { s.height[i] }).collect();
+        Some(Surface { height, ..s.clone() })
+    }
+
+    /// Height and kind of ground for walking in one chunk, as tiles for the crowd. `iced` as [`Land::frozen`] gives it,
+    /// where water is ice now.
+    pub fn tiles(&self, c: (i32, i32), s: &Surface, iced: Option<&Surface>) -> Vec<((i32, i32), Given)> {
         let corner = DVec2::new(c.0 as f64, c.1 as f64) * CHUNK as f64;
         let n = s.n;
         let mut kinds = vec![b'2'; (CHUNK * CHUNK) as usize];
@@ -440,6 +528,8 @@ impl Land {
                     SOLID
                 } else if road < 0.0 {
                     b'0'
+                } else if deep > 0.0 && iced.is_some() && [i, i + 1, i + n, i + n + 1].iter().all(|k| s.flow[*k].length() < RUSHES) && mid(&s.height, x, z) > -0.15 {
+                    ICE
                 } else if deep > 0.6 {
                     WATER
                 } else if rise > 0.95 || self.relief.is_wall(p) && !self.network.shelves.iter().any(|c| c.0.distance(p) < c.1 as f64 + 2.0) {
@@ -465,7 +555,7 @@ impl Land {
         for w in self.relief.lines.iter().filter(|w| w.kind == BarrierKind::Wall && [lo, (lo + hi) / 2.0, hi].iter().any(|x| { let z = w.z(*x); z > corner.y - 300.0 && z < corner.y + 300.0 + size as f64 })) {
             for i in 0..size * size {
                 let p = corner + DVec2::new((i % size) as f64 + 0.5, (i / size) as f64 + 0.5);
-                if w.off(p).abs() < 0.8 && kinds[i] != WATER && !self.network.gaps.iter().any(|g| g.0.distance(p) < g.1 as f64) {
+                if w.off(p).abs() < 0.8 && kinds[i] != WATER && kinds[i] != ICE && !self.network.gaps.iter().any(|g| g.0.distance(p) < g.1 as f64) {
                     kinds[i] = SOLID;
                 }
             }
@@ -502,7 +592,7 @@ impl Land {
         (0..TILES * TILES).map(|t| {
             let (tx, tz) = ((t % TILES) as usize * tile, (t / TILES) as usize * tile);
             let k: Vec<Kind> = (0..tile * tile).map(|i| kinds[tx + i % tile + (tz + i / tile) * size]).collect();
-            let heights = std::array::from_fn::<f32, { HEIGHTS * HEIGHTS }, _>(|i| s.height[tx / 2 + i % HEIGHTS + (tz / 2 + i / HEIGHTS) * n]);
+            let heights = std::array::from_fn::<f32, { HEIGHTS * HEIGHTS }, _>(|i| iced.unwrap_or(s).height[tx / 2 + i % HEIGHTS + (tz / 2 + i / HEIGHTS) * n]);
             ((c.0 * TILES + t % TILES, c.1 * TILES + t / TILES), Given { kinds: k.into_boxed_slice().try_into().expect("whole tile"), heights: Box::new(heights) })
         }).collect()
     }
@@ -515,7 +605,7 @@ impl Land {
     /// Trees of a chunk. `s` is its surface at any fineness.
     pub fn trees(&self, c: (i32, i32), s: &Surface) -> Vec<TreeAt> {
         let mut out = vec![];
-        let r = &self.recipe;
+        let (r, built) = (&self.recipe, self.built());
         let many = CHUNK / TREE;
         let corner = DVec2::new(c.0 as f64, c.1 as f64) * CHUNK as f64;
         let value = |v: &[f32], p: DVec2| s.value(v, p);
@@ -553,7 +643,7 @@ impl Land {
             let mut want = (group * 0.7 + rng.f() * 0.3).clamp(0.0, 0.999) * total;
             let Some((name, _)) = fits().find(|t| { want -= t.1; want < 0.0 }).or_else(|| fits().next()) else { continue };
             let kind = r.tree(name);
-            if !more && rng.f() > (TREE as f32 / r.trees[kind].apart).powi(2) || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 2.5) {
+            if !more && rng.f() > (TREE as f32 / r.trees[kind].apart).powi(2) || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 2.5) || built.is_near(at, 2.5) {
                 continue;
             }
             let id = (more as i64) << 28 | (c.0 as i64 + 512) << 18 | (c.1 as i64 + 512) << 8 | k as i64;
@@ -619,9 +709,12 @@ impl Land {
 
     /// Height of the ground at one place.
     pub fn height(&self, p: DVec2) -> f32 {
+        self.height_of(p, true)
+    }
+    fn height_of(&self, p: DVec2, built: bool) -> f32 {
         // The same points as a chunk, so the answer is the same as when it is loaded.
         let q = (p / STEP as f64).floor() * STEP as f64;
-        let s = self.surface(q, STEP as f64, 2, For::Feet);
+        let s = self.surface_with(q, STEP as f64, 2, For::Feet, true, built);
         let (u, v) = (((p.x - q.x) / STEP as f64) as f32, ((p.y - q.y) / STEP as f64) as f32);
         let [a, b, c, d] = [s.height[0], s.height[1], s.height[2], s.height[3]];
         if u > v { a + (b - a) * u + (d - b) * v } else { a + (c - a) * v + (d - c) * u }

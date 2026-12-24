@@ -149,6 +149,8 @@ public static partial class Land
 {
     /// <summary>Bridges of roads and tracks that lead across, each a list of points on the deck from the ground before it to the ground behind it. What is left of broken ones is in <c>edges</c>.</summary>
     public static List<Variant> Bridges() { using var c = new Call("land.bridges"u8, 0); return c.Run().ToList<Variant>(); }
+    /// <summary>What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with <c>kind</c>: "road" or "track" with <c>from</c>, <c>to</c> and <c>width</c>; "floor" with <c>position</c>, <c>size</c> and <c>turn</c> in degrees, level ground for a house at the height of the position; "clear" with the same, where no trees, boulders and crops are; "paved" too, set with stones as in a town. Part of saves.</summary>
+    public static void Build(List<Variant> works) { using var c = new Call("land.build"u8, 1); c.Add(works); c.Run(); }
     /// <summary>What ends or divides the land, as maps with <c>kind</c>. "river": <c>points</c> on the water in the direction it runs, <c>half</c> of the width at each. "bridge": <c>bank</c>, <c>end</c> (both on the deck; the way over is gone), <c>last</c> (at the side of the land). "gap": a way through a wall, <c>position</c>, <c>half</c> of its width, <c>road</c> leads through. "ford": <c>position</c>. "climb": <c>foot</c>, <c>points</c>, <c>iron</c> (point from where it is steep), <c>refuge</c> (position of the place on it, or null), <c>end</c>.</summary>
     public static List<Variant> Edges() { using var c = new Call("land.edges"u8, 0); return c.Run().ToList<Variant>(); }
     /// <summary>The great forests as maps: name, position, radius.</summary>
@@ -177,6 +179,8 @@ public static partial class Land
     public static void Remove(int id) { using var c = new Call("land.remove"u8, 1); c.Add(id); c.Run(); }
     /// <summary>A way on foot as points about 100 m apart, along roads where that is not much longer. Empty when there is none.</summary>
     public static List<Vector3> Route(Vector3 from, Vector3 to) { using var c = new Call("land.route"u8, 2); c.Add(from); c.Add(to); return c.Run().ToList<Vector3>(); }
+    /// <summary>Rivers and lakes carry people from now on, or are water again: the ground there is as high as the water, of kind <c>3</c>. Rapids and the sea never freeze. Loaded ground follows chunk by chunk within some seconds, and whoever stands on ice that goes has to be moved by the game. <c>land.height</c> always tells the bed.</summary>
+    public static void SetIce(bool on) { using var c = new Call("land.set_ice"u8, 1); c.Add(on); c.Run(); }
     /// <summary>Leave a house out of the picture near the camera, because the game shows its rooms or a model instead.</summary>
     public static void ShowHouse(int id, bool visible = true) { using var c = new Call("land.show_house"u8, 2); c.Add(id); c.Add(visible); c.Run(); }
     /// <summary>Metres from edge to edge.</summary>

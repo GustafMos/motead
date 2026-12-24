@@ -152,7 +152,7 @@ fn displace(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, time: f32) ->
 
 `revealed(at)`, 0 to 1, tells how much a place of the world hides what should stay in sight:
 `Camera3D.reveal` lists up to 16 places as `[x, y, z, radius]`. Leaves over somebody's head open with it, and
-their shadow stays whole:
+their shadow stays whole, unless `reveal_light` lets some of the sun through:
 
 ```wgsl
 fn surface(in: SurfaceIn, base: Surface) -> Surface {
