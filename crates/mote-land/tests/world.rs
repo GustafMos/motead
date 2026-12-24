@@ -422,3 +422,28 @@ fn roads_are_one_surface_and_lead_to_doors() {
     let jump = (0..200).map(|i| at + across * (i as f64 * 0.05) + DVec2::new(0.7, 0.3)).map(|p| ways.at(p).unwrap().edge).collect::<Vec<_>>();
     assert!(jump.windows(2).all(|w| (w[0] - w[1]).abs() < 0.06));
 }
+
+#[test]
+fn a_village_is_not_laid_out_with_a_ruler() {
+    let text = RECIPE.replacen(r#""layout": "along","#, r#""layout": "along", "gables": 0.7, "behind": [["barn", 1]], "green": 16,"#, 1).replacen(r#""houses": ["#, r#""houses": [{"name": "barn", "width": 8, "depth": 12, "height": 4}, "#, 1);
+    let l = mote_land::ground::Land::new(mote_land::recipe::Recipe::parse(&text).unwrap(), 7);
+    let site = &l.network.sites[0];
+    let barn = l.recipe.house("barn");
+    let (homes, barns): (Vec<&mote_land::town::House>, Vec<_>) = l.houses.iter().partition(|h| h.kind != barn);
+    assert!(barns.len() * 6 > homes.len(), "{} barns, {} houses", barns.len(), homes.len());
+    // Some look at the road and more along it, and all have room before their doors.
+    let gables = homes.iter().filter(|h| l.road_near(h.at, 60.0).unwrap().1.dot(mote_land::town::front(h.quarter)).abs() > 0.72).count();
+    assert!(gables * 2 > homes.len() && gables < homes.len(), "{gables} of {}", homes.len());
+    for h in &l.houses {
+        let yard = h.door() + mote_land::town::front(h.quarter) * 2.0;
+        assert!(l.houses.iter().all(|o| o.distance(yard) > 0.5), "{}", h.at);
+    }
+    // The middle is open, but for two large trees.
+    assert!(l.houses.iter().filter(|h| h.site == 0).all(|h| h.distance(site.at) > 8.0));
+    let green = l.green(site);
+    assert!(green.len() > 2, "{}", green.len());
+    let old = green[0];
+    let c = ((old.x / 128.0).floor() as i32, (old.y / 128.0).floor() as i32);
+    let s = l.walked(c);
+    assert!(l.trees(c, &s).iter().any(|t| t.at == old && t.size > 1.3));
+}
