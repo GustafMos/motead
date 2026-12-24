@@ -67,10 +67,10 @@ impl Post {
         }).clone()
     }
 
-    /// `data` is `src, a, b, c` of post.wgsl; missing numbers are 0.
+    /// `data` is `src, a, b, c, d, e` of post.wgsl; missing numbers are 0.
     #[allow(clippy::too_many_arguments)]
     fn run(&mut self, gpu: &Gpu, e: &mut wgpu::CommandEncoder, name: &'static str, src: &wgpu::TextureView, other: &wgpu::TextureView, data: &[f32], camera: Option<&[f32; 12]>, out: Out) {
-        let mut full = [0.0f32; 16];
+        let mut full = [0.0f32; 24];
         full[..data.len()].copy_from_slice(data);
         let u = gpu.uniform(name, bytemuck::cast_slice(&full));
         let v = wgpu::BindingResource::TextureView;
@@ -92,7 +92,7 @@ impl Post {
 
     /// Finish the picture: light values of a 3D scene, or with `srgb` a 2D picture, to `out`.
     #[allow(clippy::too_many_arguments)]
-    pub fn finish(&mut self, gpu: &Gpu, e: &mut wgpu::CommandEncoder, tex: &Textures, src: &Target, env: &Env, srgb: bool, out: &Target, area: [u32; 4]) {
+    pub fn finish(&mut self, gpu: &Gpu, e: &mut wgpu::CommandEncoder, tex: &Textures, src: &Target, env: &Env, srgb: bool, time: f32, out: &Target, area: [u32; 4]) {
         let mut glow = tex.get(WHITE).view.clone();
         let mut bloom = 0.0;
         if env.bloom > 0.0 {
@@ -121,10 +121,12 @@ impl Post {
         }
         let aspect = src.size.0 as f32 / src.size.1 as f32;
         let data = [
-            0.0, 0.0, 0.0, 0.0,
+            1.0 / src.size.0 as f32, 1.0 / src.size.1 as f32, 0.0, 0.0,
             bloom, env.vignette, env.contrast, env.saturation,
-            env.exposure, env.tonemap as f32, 0.0, srgb as u32 as f32,
-            aspect.min(1.4), 1.0, 0.0, 0.0,
+            env.exposure, env.tonemap as f32, time, srgb as u32 as f32,
+            aspect.min(1.4), 1.0, env.sharpness, env.grain,
+            env.shadow_tint.x, env.shadow_tint.y, env.shadow_tint.z, area[2] as f32,
+            env.light_tint.x, env.light_tint.y, env.light_tint.z, area[3] as f32,
         ];
         self.run(gpu, e, "fs_final", &src.view, &glow, &data, None, Out { area: Some(area), ..out.into() });
     }

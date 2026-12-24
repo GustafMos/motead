@@ -195,9 +195,14 @@ pub struct Env {
     pub ssao: f32,
     pub contrast: f32,
     pub saturation: f32,
+    pub shadow_tint: Vec3,
+    pub light_tint: Vec3,
+    pub sharpness: f32,
+    pub grain: f32,
     /// Metres per second along x and z.
     pub wind: Vec2,
     pub clouds: f32,
+    pub wetness: f32,
 }
 
 impl Env {
@@ -215,6 +220,8 @@ impl Env {
         let f = |n: &str| def.field(&value, n);
         let num = |n: &str| f(n).as_f32();
         let color = |n: &str| to_linear(f(n).as_vec4()).truncate();
+        // As bright as before, only colored.
+        let tint = |n: &str| { let c = f(n).as_vec4().truncate(); c / c.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(0.01) };
         let mut option = |n: &str, names: &[&str]| {
             let s = f(n);
             names.iter().position(|x| *x == s.as_str()).unwrap_or_else(|| {
@@ -244,8 +251,13 @@ impl Env {
             ssao: num("ssao_intensity").clamp(0.0, 1.0),
             contrast: num("contrast").max(0.0),
             saturation: num("saturation").max(0.0),
+            shadow_tint: tint("shadow_tint"),
+            light_tint: tint("light_tint"),
+            sharpness: num("sharpness").clamp(0.0, 1.0),
+            grain: num("grain").clamp(0.0, 1.0),
             wind: { let (sin, cos) = num("wind_direction").to_radians().sin_cos(); Vec2::new(sin, -cos) * num("wind_speed").max(0.0) },
             clouds: num("cloud_shadows").clamp(0.0, 1.0),
+            wetness: num("wetness").clamp(0.0, 1.0),
         };
         if v.is_none() {
             e.sky = 0;
