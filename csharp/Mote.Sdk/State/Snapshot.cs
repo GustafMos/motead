@@ -89,6 +89,7 @@ internal sealed class Saver
     /// <summary>With <paramref name="pristine"/>, fields that still hold their initial value are marked as absent.</summary>
     internal void Fields(Field[] fields, object? o, object? pristine)
     {
+        if (_parts != null) { SharedFields(fields, o); return; }
         foreach (var f in fields)
         {
             if (_reload)
@@ -114,6 +115,7 @@ internal sealed class Saver
     internal void Ref(object? o)
     {
         if (o == null) { B.Raw(0u); return; }
+        if (_parts != null) { SharedRef(o); return; }
         if (o is Node n)
         {
             B.Raw(NodeRef);
@@ -149,6 +151,81 @@ internal sealed class Saver
         Patch(B, at, B.Len - at - 4);
     }
 
+    // ------------------------------------------------------------ comparing computers
+
+    /// <summary>Fingerprints by "Class.Field"; null when saving.</summary>
+    Dictionary<string, ulong>? _parts;
+    readonly Dictionary<Field[], (string[] Names, ulong[] Sums)> _sums = new(ReferenceEqualityComparer.Instance);
+    readonly List<string> _froms = new();
+    string _from = "", _class = "";
+
+    /// <summary>
+    /// A fingerprint for each field of all shared state, over every object that has it. Nodes count by the
+    /// order in which they are met, because their numbers differ between computers.
+    /// </summary>
+    internal static void Shared(Buf i, Buf o)
+    {
+        using var b = Buf.Rent();
+        var s = new Saver(false) { B = b, _parts = new() };
+        foreach (var c in Scripts.Statics)
+        {
+            s._class = c.Name;
+            s.SharedFields(c.Fields, null);
+        }
+        for (var n = i.Get<int>(); n > 0; n--)
+        {
+            if (Table.Peek(i.Get<ulong>()) is not { } node || Scripts.Find(node.GetType()) is not { } info) continue;
+            s._class = info.Name;
+            s.SharedFields(info.AllFields, node);
+        }
+        for (var k = 0; k < s._records.Count; k++)
+        {
+            var x = s._records[k];
+            s._from = s._froms[k];
+            var heap = Heap.Of(x);
+            s._class = heap.Fields == null ? "" : heap.Name;
+            var at = b.Len;
+            heap.Save(s, x);
+            s._parts[s._from] = Mix(s._parts.GetValueOrDefault(s._from), b.Span[at..]);
+            b.Len = at;
+        }
+        foreach (var (names, sums) in s._sums.Values)
+            for (var k = 0; k < names.Length; k++)
+                if (sums[k] != 0) s._parts[names[k]] = (s._parts.GetValueOrDefault(names[k]) ^ sums[k]) * 0x9E37_79B9_7F4A_7C15;
+        o.Raw(s._parts.Count);
+        foreach (var (k, v) in s._parts) { o.Str(k); o.Raw(v); }
+    }
+    static ulong Mix(ulong h, ReadOnlySpan<byte> b)
+    {
+        h = (h ^ (ulong)b.Length) * 0x9E37_79B9_7F4A_7C15;
+        for (; b.Length >= 8; b = b[8..]) h = ulong.RotateLeft((h ^ System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(b)) * 0xD6E8_FEB8_6659_FD93, 29);
+        foreach (var x in b) h = ulong.RotateLeft((h ^ x) * 0xD6E8_FEB8_6659_FD93, 29);
+        return h;
+    }
+    void SharedFields(Field[] fields, object? o)
+    {
+        if (!_sums.TryGetValue(fields, out var s)) _sums[fields] = s = (Array.ConvertAll(fields, f => $"{_class}.{f.Name}"), new ulong[fields.Length]);
+        for (var i = 0; i < fields.Length; i++)
+        {
+            if (fields[i].Local) continue;
+            var at = B.Len;
+            _from = s.Names[i];
+            fields[i].Save(this, o);
+            s.Sums[i] = Mix(s.Sums[i], B.Span[at..]);
+            B.Len = at;
+        }
+    }
+    void SharedRef(object o)
+    {
+        if (!_ids.TryGetValue(o, out var id))
+        {
+            _ids[o] = id = (uint)_ids.Count + 1;
+            if (o is not Node) { _records.Add(o); _froms.Add(_from); }
+        }
+        B.Raw(id);
+        if (o is Node n) B.Raw(n.TypeId);
+    }
+
     internal void Gaps(int[]? g)
     {
         B.Raw(g?.Length ?? 0);
@@ -169,15 +246,17 @@ internal sealed class Loader
     readonly Queue<int> _early = new(), _late = new();
     readonly Dictionary<ulong, Node> _freed = new();
     readonly HashSet<string> _notes = new();
+    /// <summary>The data comes from another computer in the same game: what is marked [Local] stays as it is here.</summary>
+    internal readonly bool Foreign;
 
-    Loader(Buf b) => B = b;
+    Loader(Buf b, bool foreign) => (B, Foreign) = (b, foreign);
     internal void Note(string text) => _notes.Add(text);
     /// <summary>Set when a saved object has no place in the code any more, so that a field could not take it.</summary>
     internal bool Lost;
 
-    internal static void Load(Buf b)
+    internal static void Load(Buf b, bool foreign)
     {
-        var l = new Loader(b);
+        var l = new Loader(b, foreign);
         Native.Quiet = true;
         if (!HashLayout.Works) l.Note($"this .NET version stores dictionaries in an unknown way, so their order may differ from the original run after items were removed ({HashLayout.Problem})");
         try { l.Run(); }
@@ -236,9 +315,10 @@ internal sealed class Loader
             if (info != null)
             {
                 // Data without the fields that were untouched needs an object where they still are.
-                reused = !_reload && alive.TryGetValue(id, out o) && o.GetType() == info.Type;
-                if (!reused) o = info.Make(id);
-                o!._off = off;
+                o = _reload ? null : Mine(alive, id, info.Type);
+                reused = o != null;
+                o ??= info.Make(id);
+                o._off = off;
                 Table.Put(o);
             }
             scripts.Add((o, reused, schema, B.Pos));
@@ -286,8 +366,33 @@ internal sealed class Loader
             if (r.Node != 0) ReadNode((Node)r.Obj!, r.Reused, r.Schema, _names[r.Name]);
             else Heap.Of(r.Obj!).Fill(this, r.Obj!);
         }
+        // What scripts worked out before belongs to the game that is gone.
+        if (_reload) return;
+        foreach (var f in Scripts.Forget) f();
+        foreach (var n in Table.Slots)
+            if (n != null)
+                for (var i = Scripts.Find(n.GetType()); i != null; i = i.BaseType is { } b ? Scripts.Find(b) : null) i.Forget?.Invoke(n);
     }
     int _schema;
+
+    /// <summary>
+    /// The object that had this node here. On another computer the same node can have another number; then it
+    /// is the only one of its class, or a new object is made.
+    /// </summary>
+    Node? Mine(Dictionary<ulong, Node> alive, ulong id, Type type)
+    {
+        if (alive.TryGetValue(id, out var a) && a.GetType() == type) return a;
+        if (!Foreign) return null;
+        Node? only = null;
+        foreach (var n in alive.Values)
+            if (n.GetType() == type)
+            {
+                if (only != null) return null;
+                only = n;
+            }
+        if (only != null) only._id = id;
+        return only;
+    }
 
     int Count()
     {
@@ -347,12 +452,12 @@ internal sealed class Loader
         var saved = _schemas[schema];
         if (reused && map != null)
             for (var i = 0; i < fields.Length; i++)
-                if (!map.Contains(i) && Initial() is { } x) fields[i].Copy(x, o);
+                if (!map.Contains(i) && !(Foreign && fields[i].Local) && Initial() is { } x) fields[i].Copy(x, o);
         for (var i = 0; i < saved.Length; i++)
         {
             if (_reload && !B.Get<bool>()) continue;
             var at = map == null ? i : map[i];
-            if (at < 0) { Skip(saved[i].Sig); continue; }
+            if (at < 0 || Foreign && fields[at].Local) { Skip(saved[i].Sig); continue; }
             var start = B.Pos;
             Lost = false;
             fields[at].Load(this, o);

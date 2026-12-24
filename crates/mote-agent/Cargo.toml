@@ -23,5 +23,6 @@ serde_json = { workspace = true }
 mote-link = { path = "../mote-link" }
 mote-import = { path = "../mote-import" }
 mote-packs = { path = "../mote-packs" }
+mote-runtime = { path = "../mote-runtime", features = ["internet"] }
 getrandom = "0.3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

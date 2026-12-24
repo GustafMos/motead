@@ -127,8 +127,8 @@ devices and calls `Play::input` and `Play::frame(seconds, draw)`. `crates/mote-p
 
 ## Same simulation everywhere
 
-Two computers with the same project, seed and input reach the same state, bit by bit; replays and later
-rollback networking rest on that. It is checked between CoreCLR, NativeAOT and browser scripts, and by CI
+Two computers with the same project, seed and input reach the same state, bit by bit; replays,
+playing together ([MULTIPLAYER.md](MULTIPLAYER.md)) and one day rollback rest on that. It is checked between CoreCLR, NativeAOT and browser scripts, and by CI
 between Linux, Windows and macOS (`scripts/ci/compare.py`). One exception: with `stretch = "expand"` the
 layout of the interface depends on the size of the window, which is not part of a recording.
 

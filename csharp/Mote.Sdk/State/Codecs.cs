@@ -101,6 +101,8 @@ public delegate ref F Getter<T, F>(ref T owner);
 public abstract class Field
 {
     internal string Name = "";
+    /// <summary>Marked [Local]: no part of the game that players share.</summary>
+    internal bool Local;
     internal abstract string Sig { get; }
     internal abstract void Save(Saver s, object? o);
     internal abstract void Load(Loader l, object? o);
@@ -240,7 +242,7 @@ internal sealed class ClassHeap(
     internal override object Create(Loader l, object? old, bool exact)
     {
         // Initialisers only matter for fields that the data does not cover.
-        if (make != null && (keepsNotSaved || !exact))
+        if (make != null && (keepsNotSaved || !exact || l.Foreign && Array.Exists(Fields, f => f.Local)))
             try { return make(); } catch (Exception) { }
         return RuntimeHelpers.GetUninitializedObject(type);
     }

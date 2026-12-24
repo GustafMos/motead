@@ -18,7 +18,7 @@ player = ["dep:mote-player"]
 [dependencies]
 mote-agent = { path = "../mote-agent" }
 mote-packs = { path = "../mote-packs" }
-mote-runtime = { path = "../mote-runtime" }
+mote-runtime = { path = "../mote-runtime", features = ["internet"] }
 mote-render = { path = "../mote-render" }
 mote-script = { path = "../mote-script" }
 mote-player = { path = "../mote-player", optional = true }

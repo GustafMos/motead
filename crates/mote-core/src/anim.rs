@@ -95,6 +95,9 @@ pub fn lerp(a: &Value, b: &Value, t: f64) -> Value {
 }
 
 pub fn tick(w: &mut World, dt: f64) {
+    if w.waiting {
+        return cameras(w, dt);
+    }
     timers(w, dt);
     tweens(w, dt);
     players(w, dt);
@@ -531,6 +534,16 @@ pub fn tree_key(w: &World, mut id: NodeId) -> Vec<usize> {
     key
 }
 
+/// Where a shaking camera is pushed, each side up to a half. A camera belongs to one player, so while others
+/// take part it must not use up random numbers that all share.
+fn shaking(w: &mut World) -> Vec2 {
+    if w.input.link.on() {
+        let t = w.tick as f64;
+        return Vec2::new(libm::sin(t * 2.39) as f32, libm::sin(t * 3.71) as f32) / 2.0;
+    }
+    Vec2::new(w.randf() as f32 - 0.5, w.randf() as f32 - 0.5)
+}
+
 fn cameras(w: &mut World, dt: f64) {
     for id in w.of_type(C2::ID) {
         if w.can_process(id) || !w.node(id).bool(C2::initialized) {
@@ -542,7 +555,7 @@ fn cameras(w: &mut World, dt: f64) {
         let s = n.f32(C3::shake_strength);
         if s > 0.0 {
             let decay = n.f64(C3::shake_decay);
-            let o = Vec3::new(w.randf() as f32 - 0.5, w.randf() as f32 - 0.5, 0.0) * 2.0 * s;
+            let o = shaking(w).extend(0.0) * 2.0 * s;
             let next = s * libm::exp(-decay * dt) as f32;
             w.put(id, C3::shake_strength, if next < 0.001 { 0.0 } else { next });
             w.put(id, C3::shake_offset, if next < 0.001 { Vec3::ZERO } else { o });
@@ -579,7 +592,7 @@ pub(crate) fn update_camera2(w: &mut World, id: NodeId, dt: f64) {
     w.put(id, C2::screen_center, c);
     w.put(id, C2::initialized, true);
     if s > 0.0 {
-        let o = Vec2::new(w.randf() as f32 - 0.5, w.randf() as f32 - 0.5) * 2.0 * s;
+        let o = shaking(w) * 2.0 * s;
         let next = s * libm::exp(-decay * dt) as f32;
         w.put(id, C2::shake_strength, if next < 0.1 { 0.0 } else { next });
         w.put(id, C2::shake_offset, if next < 0.1 { Vec2::ZERO } else { o });

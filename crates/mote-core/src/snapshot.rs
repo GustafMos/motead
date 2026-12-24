@@ -256,7 +256,7 @@ impl World {
             }
         }
         if let Some(h) = self.host.clone() {
-            if let Err(e) = if names.is_some() { h.load_lasting(self, script) } else { h.load(self, script) } {
+            if let Err(e) = if names.is_some() { h.load_lasting(self, script) } else if self.foreign { h.load_shared(self, script) } else { h.load(self, script) } {
                 return Some(Err(e));
             }
         }

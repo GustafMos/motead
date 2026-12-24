@@ -313,7 +313,10 @@ fn stop(root: &Path) -> Res {
 fn open(root: &Path) -> Result<Session, String> {
     mote_agent::packs::sync(root);
     let made = mote_agent::link::sync(root);
-    Game::open(root, Options { store: mote_runtime::project_storage(root), ..Default::default() }).map(|g| Session::new(g).opened_after(made))
+    Game::open(root, Options { store: mote_runtime::project_storage(root), ..Default::default() }).map(|mut g| {
+        g.set_internet(root.join(".mote/net.key"));
+        Session::new(g).opened_after(made)
+    })
 }
 
 fn film(root: &Path, a: &[String]) -> Res {

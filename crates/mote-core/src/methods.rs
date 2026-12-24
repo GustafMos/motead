@@ -385,7 +385,7 @@ fn node3d(w: &mut World, id: NodeId, method: &str, a: &[Value]) -> Option<CallRe
 }
 
 pub(crate) fn call_global(w: &mut World, func: &str, args: Args) -> CallResult {
-    let def = GLOBALS.iter().find(|g| g.name == func).ok_or("unknown global")?;
+    let def = GLOBALS.iter().chain(crate::net::GLOBALS).find(|g| g.name == func).ok_or("unknown global")?;
     let a = crate::sig::bind(func, def.sig, args)?;
     Ok(match func {
         f if f.starts_with("save.") || f.starts_with("user_data.") => crate::saves::call_global(w, f, &a)?,
@@ -394,6 +394,7 @@ pub(crate) fn call_global(w: &mut World, func: &str, args: Args) -> CallResult {
             Value::Nil
         }
         "input.bindings" => w.input.bindings.get(a[0].as_str()).into_iter().flatten().map(Value::from).collect::<Vec<_>>().into(),
+        f if f.starts_with("net.") => crate::net::call_global(w, f, &a)?,
         "tree.change_scene" => {
             w.change_scene(a[0].as_str())?;
             Value::Nil

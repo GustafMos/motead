@@ -1087,6 +1087,7 @@ UILayer: Node {
         "Add or remove a class." set_class "(target: Str, name: Str, on: Bool = true)";
         "Set one CSS property on elements." set_style "(target: Str, property: Str, value: Str)";
         "Set an attribute." set_attribute "(target: Str, name: Str, value: Str)";
+        "Put text on the clipboard of the computer, as Ctrl C does." copy "(text: Str)";
         "Current value of an input, slider, checkbox or select." get_value "(target: Str) -> Any";
         "Set the value of an input, slider, checkbox or select." set_value "(target: Str, value: Any)";
         "Move focus to an element." grab_focus "(target: Str)";
