@@ -295,7 +295,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     if rot == 0.0 {
         // At ease: lids a little lower than wide open, brows up in the middle, the corners of the mouth not hanging.
         let (lid, smile, brow) = (rng.range(0.03, 0.14), rng.range(0.08, 0.30), rng.range(0.05, 0.25));
-        for (n, v) in [("eyeBlink", lid), ("mouthSmile", smile), ("eyeSquint", 0.05)] {
+        // Narrow eyes are drawn on few points of the picture: open wide, they still have an iris.
+        let narrow = k.features == Features::Asian;
+        if narrow { make.more.push(("eye-scale-incr".to_string(), 0.8)); }
+        for (n, v) in [("eyeBlink", if narrow { 0.0 } else { lid }), ("eyeWide", if narrow { 0.45 } else { 0.0 }), ("mouthSmile", smile), ("eyeSquint", if narrow { 0.0 } else { 0.05 })] {
             for side in ["Left", "Right"] { make.more.push((format!("face:{n}{side}"), v)); }
         }
         make.more.push(("face:browInnerUp".to_string(), brow));
