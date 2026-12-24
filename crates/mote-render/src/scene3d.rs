@@ -50,6 +50,8 @@ pub struct Camera {
     pub area: Vec4,
     /// Places with a radius that should stay in sight. Those without a radius don't count.
     pub reveal: [Vec4; REVEALS],
+    /// How much sunlight comes through what opens for them.
+    pub reveal_light: f32,
 }
 
 pub const REVEALS: usize = 16;
@@ -84,6 +86,7 @@ impl Camera {
                     v => Vec4::from_array(std::array::from_fn(|i| v.as_list().get(i).map_or(0.0, |n| n.as_f32()))),
                 } - origin.extend(0.0);
             }
+            camera.reveal_light = w.node(id).f32(Camera3D::reveal_light).clamp(0.0, 1.0);
         }
         Some(camera)
     }
@@ -92,7 +95,7 @@ impl Camera {
         let (_, r, pos) = x.to_scale_rotation_translation();
         let view = Mat4::from_rotation_translation(r, pos).inverse();
         let proj = if orthogonal { directx::orthographic(-half.x, half.x, -half.y, half.y, far, near) } else { directx::perspective(half.y.atan() * 2.0, half.x / half.y, far, near) };
-        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y), reveal: [Vec4::ZERO; REVEALS] }
+        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y), reveal: [Vec4::ZERO; REVEALS], reveal_light: 0.0 }
     }
 
     /// Place in the world.
@@ -873,7 +876,13 @@ impl Walk<'_> {
             let empty = Default::default();
             let mut insts: Vec<(f32, SpriteInst)> = vec![];
             let (mut lo, mut hi) = (at, at);
+            let view = n.v(P::clear_view).as_list();
+            let clear: Vec<(Vec3, Vec3)> = view.chunks_exact(2).map(|b| (b[0].as_vec3() - cam.origin, b[1].as_vec3())).collect();
             particles::emit(&e, time, Some(self.sh.interp.emitters.get(&id).unwrap_or(&empty)), x, cam.origin, |p| {
+                let sight = if cam.orthogonal { cam.forward * 1e4 } else { (p.position - cam.pos) * 1e4 };
+                if clear.iter().any(|&(middle, half)| particles::meets(p.position, sight, middle, half)) {
+                    return;
+                }
                 let s = p.size * p.scale;
                 let (sin, cos) = p.turn.sin_cos();
                 let (mut right, mut up) = ((cam.right * cos + cam.up * sin) * s, (cam.up * cos - cam.right * sin) * s);

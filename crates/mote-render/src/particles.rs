@@ -170,6 +170,23 @@ pub fn piece(e: &Throw, i: u32, now: f32) -> Option<(Mat4, f32, bool)> {
     Some((Mat4::from_scale_rotation_translation(size, turn, p + lies), w[1], still))
 }
 
+/// Whether the way from `from` along the whole of `way` touches the box. Starting inside counts.
+pub fn meets(from: Vec3, way: Vec3, middle: Vec3, half: Vec3) -> bool {
+    let (mut near, mut far) = (0f32, 1f32);
+    for i in 0..3 {
+        let (at, by) = (from[i] - middle[i], way[i]);
+        if by.abs() < 1e-6 {
+            if at.abs() > half[i] {
+                return false;
+            }
+            continue;
+        }
+        let (a, b) = ((-half[i] - at) / by, (half[i] - at) / by);
+        (near, far) = (near.max(a.min(b)), far.min(a.max(b)));
+    }
+    near <= far
+}
+
 /// Call `out` for every living particle, oldest slots first. With a `history` particles are born
 /// where the node was then and results are in world space, counted from `origin` as `current` is;
 /// without one they are in local space.
@@ -254,6 +271,16 @@ pub fn color_at(c: &[Vec4], age: f32) -> Vec4 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boxes_looked_into_are_met_from_inside_and_from_before_them() {
+        let (middle, half) = (Vec3::new(10.0, 0.0, 0.0), Vec3::ONE);
+        let meets = |x: f32, y: f32, way: Vec3| super::meets(Vec3::new(x, y, 0.0), way, middle, half);
+        assert!(meets(0.0, 0.0, Vec3::X * 100.0), "in front of it");
+        assert!(meets(10.0, 0.5, Vec3::X * 100.0), "inside");
+        assert!(!meets(12.0, 0.0, Vec3::X * 100.0), "behind it");
+        assert!(!meets(0.0, 3.0, Vec3::X * 100.0), "beside it");
+    }
 
     #[test]
     fn pieces_come_to_rest_on_the_floor() {
