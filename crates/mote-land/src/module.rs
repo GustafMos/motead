@@ -128,6 +128,11 @@ impl Lands {
         let mut recipe = Recipe::parse(text).map_err(|e| format!("{path}: {e}"))?;
         let folder = path.rsplit_once('/').map_or(String::new(), |(f, _)| format!("{f}/"));
         recipe.load(|f| w.assets.read(&format!("{folder}{f}")).map(|b| b.to_vec())).map_err(|e| format!("{path}: {e}"))?;
+        for f in recipe.houses.iter().flat_map(|h| &h.near) {
+            if w.assets.read(f).is_none() {
+                return Err(format!("{path}: near: there is no file {f}"));
+            }
+        }
         // Going back in time or loading a game usually stays in the same land.
         if self.land.as_ref().is_none_or(|l| l.seed != seed as u64 || l.recipe != recipe) {
             self.land = Some(Rc::new(Land::new(recipe, seed as u64)));
@@ -424,7 +429,14 @@ impl Module for Lands {
     fn made(&self, w: &World, node: NodeId, eye: Vec3, out: &mut Vec<Made>) {
         let n = w.node(node);
         let Some(land) = self.land.as_ref().filter(|_| n.is(LandMesh3D::ID)) else { return };
-        self.view.borrow_mut().draw(land, &self.felled, &self.hidden, n.str(LandMesh3D::part), n.f32(LandMesh3D::detail), eye, out);
+        let part = n.str(LandMesh3D::part);
+        let mut view = self.view.borrow_mut();
+        if part == "near_houses" {
+            view.load_models(land, |path| {
+                w.load_resource(path, "mesh").and_then(|v| mote_model::Mesh::from_value(&v)).ok()
+            });
+        }
+        view.draw(land, &self.felled, &self.hidden, part, n.f32(LandMesh3D::detail), eye, out);
     }
     fn save(&self) -> Vec<u8> {
         if self.path.is_empty() {

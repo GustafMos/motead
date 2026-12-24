@@ -656,7 +656,7 @@ MultiMeshInstance3D: MeshInstance3D {
 "Draws units of the crowd, see `crowd.add`: with a rigged `model` that walks, or with the mesh, which stands on y = 0 and looks along -z. The material's shader gets `custom`: metres walked, speed, pose and seed of the unit. In a BoneAttachment3D under another one it is held by the units of that one."
 CrowdInstance3D: MeshInstance3D {
     props {
-        "Set of bits; units whose `look` shares one are drawn." look: Int = 1;
+        "Set of 64 bits; units whose `look` shares one are drawn. In C# write `1L << n`." look: Int = 1;
         "Rigged model to draw instead of the mesh." model: Asset = "", File(MODEL);
         "A simpler version of `model` with the same bones, drawn for units that are small in the picture." far_model: Asset = "", File(MODEL);
         "Height in pixels under which a unit is drawn with `far_model`." far_pixels: Float = 90.0, Range(0.0, 4096.0);
@@ -671,7 +671,7 @@ CrowdInstance3D: MeshInstance3D {
 "Draws one part of the landscape that `land.open` made, out to the horizon: fine near the camera, coarser far away. Its shader gets measures of the place instead of colors, see LAND.md."
 LandMesh3D: GeometryInstance3D {
     props {
-        "`ground`, `water`, `houses` (with bridges and rails), `trees` (with bushes), `plants` (grass, flowers, crops) or `rocks`." part: Str = "ground", Enum(&["ground", "water", "houses", "trees", "plants", "rocks"]);
+        "`ground`, `water`, `houses` (with bridges and rails), `near_houses` (the recipe's own meshes for those close by), `trees` (with bushes), `plants` (grass, flowers, crops) or `rocks`." part: Str = "ground", Enum(&["ground", "water", "houses", "near_houses", "trees", "plants", "rocks"]);
         "How fine things are far away; 2 looks twice as far with the same detail." detail: Float = 1.0, Range(0.2, 8.0);
     }
 }

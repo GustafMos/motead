@@ -145,6 +145,9 @@ pub static RESOURCES: &[ResourceDef] = &[
             "Contact shadows, 0..1." ssao_intensity: Float = "0";
             "1 is unchanged." contrast: Float = "1";
             "1 is unchanged." saturation: Float = "1";
+            "Where the wind blows, in degrees: 0 is -z, 90 is +x. For `wind` in shaders and for clouds." wind_direction: Float = "60";
+            "Speed of gusts and clouds in metres per second." wind_speed: Float = "6";
+            "How much sun passing clouds take away, 0..1. 0 is a clear sky." cloud_shadows: Float = "0";
         },
         items: None,
         example: r##"{"sky_top": "#1b2a4a", "fog_enabled": true, "bloom_intensity": 0.3}"##,

@@ -162,6 +162,13 @@ pub struct House {
     pub depth: f32,
     /// To the eaves; only for the simple shape that is drawn far away.
     pub height: f32,
+    /// Mesh files of the project that together are the house near the camera, its front along -z and the middle of
+    /// its floor at the origin. The part `near_houses` draws them; walls get their color through the instance.
+    #[serde(default)]
+    pub near: Vec<String>,
+    /// The simple roof slopes to all four sides and is so high.
+    #[serde(default)]
+    pub hip: Option<f32>,
     /// Flat for ruins and factories.
     #[serde(default)]
     pub flat: bool,

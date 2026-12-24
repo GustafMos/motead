@@ -1,6 +1,6 @@
 <Project>
   <ItemGroup>
-    <Compile Include="**/*.cs" Exclude=".mote/**;bin/**;obj/**;**/node_modules/**" />
+    <Compile Include="**/*.cs" Exclude=".*/**;bin/**;obj/**;dist/**;playtests/**;target/**;**/node_modules/**" />
     <Compile Include="$(MoteCSharp)/native/NativeExports.cs" Link="NativeExports.cs" Visible="false" Condition="'$(MoteTarget)' == 'native'" />
     <Compile Include="$(MoteCSharp)/web/BrowserExports.cs" Link="BrowserExports.cs" Visible="false" Condition="'$(MoteTarget)' == 'web'" />
     <Reference Include="Mote.Sdk" HintPath="$(MoteBin)/Mote.Sdk.dll" />
@@ -37,6 +37,26 @@
     <Copy SourceFiles="@(_MoteStarter)" DestinationFolder="$(_MoteDotnet)/host/fxr/$(_MoteVersion)" />
     <Copy SourceFiles="@(_MoteRuntime)" DestinationFolder="$(_MoteDotnet)/shared/Microsoft.NETCore.App/$(_MoteVersion)" />
     <Copy SourceFiles="@(_MoteNotices)" DestinationFolder="$(_MoteDotnet)" />
+  </Target>
+
+  <!-- For a developer's release: what Mote.Compiler needs to compile the scripts again on the other computer. -->
+  <Target Name="MoteCompilerOptions" AfterTargets="Publish" Condition="'$(MoteCompiler)' == 'true'">
+    <ItemGroup>
+      <_MoteOption Include="/langversion:$(LangVersion)" />
+      <_MoteOption Include="/nullable:$(Nullable)" />
+      <_MoteOption Include="/unsafe$([System.String]::Copy('$(AllowUnsafeBlocks)').ToLowerInvariant().Replace('true', '+').Replace('false', '-'))" />
+      <_MoteOption Include="/warn:$(WarningLevel)" />
+      <_MoteOption Include="/optimize+" />
+      <_MoteOption Include="/deterministic+" />
+    </ItemGroup>
+    <!-- The compiler's lists are lists of MSBuild too, which would tear them apart. -->
+    <PropertyGroup>
+      <_MoteLists>/nowarn:$([System.String]::Copy('$(NoWarn)').Replace(';', ','))</_MoteLists>
+      <_MoteDefines>/define:$([System.String]::Copy('$(DefineConstants)').Replace(';', ','))</_MoteDefines>
+      <_MoteCompiler>$(PublishDir)/../compiler</_MoteCompiler>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_MoteCompiler)/options.txt" Lines="@(_MoteOption);$(_MoteLists);$(_MoteDefines)" Overwrite="true" />
+    <Copy SourceFiles="$(GeneratedGlobalUsingsFile)" DestinationFiles="$(_MoteCompiler)/usings.cs" />
   </Target>
 
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" Condition="'$(MoteTarget)' != 'web'" />

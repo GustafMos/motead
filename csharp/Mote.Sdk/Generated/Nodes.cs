@@ -1101,8 +1101,8 @@ public partial class MultiMeshInstance3D : MeshInstance3D
 public partial class CrowdInstance3D : MeshInstance3D
 {
     internal override ushort TypeId => 40;
-    /// <summary>Set of bits; units whose <c>look</c> shares one are drawn. Default 1.</summary>
-    public int Look { get => Prop.Int(this, 22); set => Prop.Set(this, 22, value); }
+    /// <summary>Set of 64 bits; units whose <c>look</c> shares one are drawn. In C# write <c>1L &lt;&lt; n</c>. Default 1.</summary>
+    public long Look { get => Prop.Long(this, 22); set => Prop.Set(this, 22, value); }
     /// <summary>Rigged model to draw instead of the mesh. File: glb, gltf. Default "".</summary>
     public string Model { get => Prop.Str(this, 23); set => Prop.Set(this, 23, value); }
     /// <summary>A simpler version of <c>model</c> with the same bones, drawn for units that are small in the picture. File: glb, gltf. Default "".</summary>
@@ -1125,11 +1125,11 @@ public partial class CrowdInstance3D : MeshInstance3D
 public partial class LandMesh3D : GeometryInstance3D
 {
     internal override ushort TypeId => 41;
-    /// <summary><c>ground</c>, <c>water</c>, <c>houses</c> (with bridges and rails), <c>trees</c> (with bushes), <c>plants</c> (grass, flowers, crops) or <c>rocks</c>. Default "ground".</summary>
+    /// <summary><c>ground</c>, <c>water</c>, <c>houses</c> (with bridges and rails), <c>near_houses</c> (the recipe's own meshes for those close by), <c>trees</c> (with bushes), <c>plants</c> (grass, flowers, crops) or <c>rocks</c>. Default "ground".</summary>
     public PartEnum Part { get => (PartEnum)Prop.Enum(this, 17, __Part); set => Prop.Set(this, 17, __Part[(int)value]); }
     /// <summary>Values of <see cref="Part"/>.</summary>
-    public enum PartEnum { Ground, Water, Houses, Trees, Plants, Rocks }
-    static readonly string[] __Part = { "ground", "water", "houses", "trees", "plants", "rocks" };
+    public enum PartEnum { Ground, Water, Houses, NearHouses, Trees, Plants, Rocks }
+    static readonly string[] __Part = { "ground", "water", "houses", "near_houses", "trees", "plants", "rocks" };
     /// <summary>How fine things are far away; 2 looks twice as far with the same detail. Range 0.2..8. Default 1.</summary>
     public float Detail { get => Prop.Float(this, 18); set => Prop.Set(this, 18, value); }
 }
