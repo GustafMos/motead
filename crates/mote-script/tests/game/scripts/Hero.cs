@@ -42,6 +42,22 @@ public partial class Hero : Node2D
     void OnClock() => Trace += "clock ";
     void OnOwnHurt(int damage, Node2D by) => Trace += $"hurt:{damage}:{by.Name} ";
 
+    /// <summary>More than one method and field that may hold nothing.</summary>
+    public Vector2? Seen(bool any) => any ? new Vector2(3, 4) : null;
+    public int? Count(bool any) => any ? 7 : null;
+    public List<int?> Gaps() => new() { 1, null };
+
+    /// <summary>All 64 bits of a look arrive, and an <c>int</c> still fits.</summary>
+    public string Looks()
+    {
+        var c = new CrowdInstance3D { Look = 1 << 4 };
+        var small = c.Look;
+        c.Look |= 1L << 40;
+        var text = $"{small} {c.Look}";
+        c.Free();
+        return text;
+    }
+
     /// <summary>Lose hit points.</summary>
     /// <returns>What is left.</returns>
     public int TakeDamage(int damage, Node2D? by = null)

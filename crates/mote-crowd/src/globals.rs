@@ -10,7 +10,7 @@ use mote_core::world::{Args, CallResult, GlobalDef};
 use mote_core::Value;
 
 pub static GLOBALS: &[GlobalDef] = &[
-    GlobalDef { name: "crowd.add", sig: "(position: Vec3, team: Int = 0, speed: Float = 1.5, radius: Float = 0.3, look: Int = 1, color: Color = \"#ffffff\", seed: Float = 0, scale: Float = 1) -> Int", doc: "New unit; returns its id. `team` is 0..31. `look` is a set of bits: every `CrowdInstance3D` whose `look` shares a bit draws the unit. `seed` only reaches the shader." },
+    GlobalDef { name: "crowd.add", sig: "(position: Vec3, team: Int = 0, speed: Float = 1.5, radius: Float = 0.3, look: Int = 1, color: Color = \"#ffffff\", seed: Float = 0, scale: Float = 1) -> Int", doc: "New unit; returns its id. `team` is 0..31. `look` is a set of 64 bits, in C# `1L << n`: every `CrowdInstance3D` whose `look` shares a bit draws the unit. `seed` only reaches the shader." },
     GlobalDef { name: "crowd.remove", sig: "(id: Int) -> Bool", doc: "Remove a unit; false when it is gone already." },
     GlobalDef { name: "crowd.clear", sig: "()", doc: "Remove all units and all ground." },
     GlobalDef { name: "crowd.move_to", sig: "(id: Int, target: Vec3, anchor: Vec3 = [0, 0, 0], shared: Bool = false, breaks: Bool = false, near: Float = 0.25)", doc: "Walk to a place. Units that go to places close together should get the same `anchor` with `shared`, so they use one path. `breaks` plans through walls and fences; the unit then stops at them, see `states`." },
@@ -24,6 +24,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "crowd.set_ghost", sig: "(id: Int, ghost: Bool)", doc: "A ghost stays where it is and nobody walks around it, such as a body on the ground." },
     GlobalDef { name: "crowd.set_look", sig: "(id: Int, look: Int, color: Color, pose: Float = 0)", doc: "Change how a unit is drawn. `look` 0 hides it. `pose` chooses the move of a `CrowdInstance3D` with a model, and reaches the shader. A pose set in the tick when the unit was added counts as old: who is added lying does not fall first." },
     GlobalDef { name: "crowd.set_pose", sig: "(id: Int, pose: Float, again: Bool = false)", doc: "Change only the pose. `again` starts its move anew when the unit already has it." },
+    GlobalDef { name: "crowd.set_scale", sig: "(id: Int, scale: Float)", doc: "Size a unit is drawn in, 1 as made. The room it takes on the ground stays." },
     GlobalDef { name: "crowd.position", sig: "(id: Int) -> Vec3", doc: "Where a unit is." },
     GlobalDef { name: "crowd.positions", sig: "(ids: List) -> List", doc: "Where many units are, in the same order. Much faster than asking for each." },
     GlobalDef { name: "crowd.states", sig: "(ids: List) -> List", doc: "What many units are doing, as bits: 1 moving, 2 arrived, 4 there is no way, 8 stopped by a wall or fence that can be broken." },
@@ -150,6 +151,13 @@ impl Crowd {
                 let u = self.agent(func, &a[0])?;
                 (u.look, u.color) = (a[1].as_i64(), a[2].as_vec4());
                 u.set_pose(a[3].as_f32(), false, tick);
+            }
+            "crowd.set_scale" => {
+                let scale = a[1].as_f32();
+                if !(scale > 0.0 && scale.is_finite()) {
+                    return Err(format!("{func}: scale must be above 0, got {scale}"));
+                }
+                self.agent(func, &a[0])?.scale = scale;
             }
             "crowd.set_pose" => {
                 let tick = self.agents.tick;
