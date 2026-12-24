@@ -129,6 +129,9 @@ fn displace(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, time: f32) ->
 }
 ```
 
+On a model of a file, `"keep": true` leaves its colors and images as they are and only adds the shader, whose
+`base` then holds them: snow on every cart, whatever it is painted with.
+
 Colors are linear here. `SurfaceIn`: `world_position`, `local_position`, `normal`, `view`, `uv`,
 `color`, `screen_uv`, `depth`, `time`. `Surface`: `albedo`, `alpha`, `metallic`, `roughness`, `normal`,
 `emission`, `occlusion`. Helpers: `noise3`, `fbm3`, `hash3`. Displaced meshes are culled by their
