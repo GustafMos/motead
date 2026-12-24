@@ -9,5 +9,7 @@ Next, in this order unless a game needs something sooner:
 3. Destruction in 2D and 3D, on the collision shapes that can already change while the game runs.
 4. A console port, once there is access to a licensed development kit.
 
+Built, but never tried with the real thing: Steam ([STEAM.md](STEAM.md)), which needs an account and Valve's library.
+
 Known gaps: positions are 32-bit, so one physics world should stay within 10 km of its origin; one sun
 casts shadows; a C# method that waits with `await` is not part of a snapshot; no Opus audio.

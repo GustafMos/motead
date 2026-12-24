@@ -330,7 +330,7 @@ impl Game {
     pub fn load(&mut self, slot: &str) -> Result<Vec<String>, String> {
         mote_core::saves::check_slot(slot)?;
         let data = self.options.store.0.read(slot)?;
-        let report = self.begin_with(&Begin { user: pack(&self.world.user.to_value()), save: base64(&data) }).map_err(|e| format!("{slot}: {e}"))?;
+        let report = self.begin_with(&Begin { user: pack(&self.world.user.to_value()), save: base64(&data), steam: Default::default() }).map_err(|e| format!("{slot}: {e}"))?;
         self.world.log(Level::Info, "save", NodeId::NONE, format!("loaded `{slot}`{}", if report.is_empty() { String::new() } else { format!(", adapted: {}", report.join("; ")) }));
         Ok(report)
     }
@@ -356,10 +356,13 @@ pub struct Begin {
     /// The saved game that was loaded.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub save: String,
+    /// What was known of Steam.
+    #[serde(default, skip_serializing_if = "mote_steam::Facts::is_empty")]
+    pub steam: mote_steam::Facts,
 }
 impl Begin {
     pub fn is_plain(&self) -> bool {
-        self.user.is_empty() && self.save.is_empty()
+        self.user.is_empty() && self.save.is_empty() && self.steam.is_empty()
     }
 }
 

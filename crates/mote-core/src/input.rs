@@ -148,6 +148,9 @@ pub enum InputEvent {
     /// Visible area in UI pixels. Hosts send it when it changes, which happens with the stretch
     /// mode `expand`; before that it is the design size.
     Screen { width: f32, height: f32 },
+    /// News from a service outside of the game, such as Steam, for the module of that name. Scripts do
+    /// not see it in `_Input`.
+    Service { name: String, data: serde_json::Value },
     /// Release everything, for example when the window loses focus.
     ReleaseAll,
 }
@@ -294,7 +297,7 @@ impl Input {
                     self.touches.insert(*id, (*x, *y));
                 }
             },
-            InputEvent::Text { .. } => {}
+            InputEvent::Text { .. } | InputEvent::Service { .. } => {}
             InputEvent::Screen { width, height } => self.screen = Some((width.max(1.0), height.max(1.0))),
             InputEvent::Action { action, strength } => {
                 if *strength > 0.0 {

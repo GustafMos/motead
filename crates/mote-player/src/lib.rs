@@ -16,6 +16,8 @@ mod pads;
 pub mod play;
 #[cfg(not(target_arch = "wasm32"))]
 mod release;
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+mod steam;
 #[cfg(feature = "tools")]
 mod tools;
 #[cfg(target_arch = "wasm32")]
@@ -25,6 +27,8 @@ pub use clock::Pacer;
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
 pub use desktop::run;
 pub use pads::PadState;
+#[cfg(all(feature = "window", feature = "tools", not(target_arch = "wasm32")))]
+pub use steam::report as steam_report;
 pub use play::{Play, Scripted, ScriptedReport, Session};
 #[cfg(not(target_arch = "wasm32"))]
 pub use release::Release;

@@ -25,7 +25,12 @@ A tile set is a JSON file in the project, usually named `*.tiles`:
   below, such as a stair.
 - One turn is `rotation_degrees` y = 90, so -z goes to -x. Without `turns` a tile takes all turns that differ by
   their sides; a tile that looks different in turns with equal sides needs the list, such as `[0, 1, 2, 3]`.
+- `net` plans one side as a net before the tiles are chosen: `"net": {"side": "road", "apart": 3, "loops": 0.2}`. All
+  roads of an area then hang together and join those that stand beside it, bend now and then, never run side by side,
+  and leave the area instead of ending in it. No cell is farther than `apart` from one, and `loops` of the branches come
+  back. It may leave through any `border`. Without it streets are left to chance.
 - `border` is what lies around the area where nothing else is given. Left out, everything may end there.
+  A name that no side has is allowed if `fits` says what may end there.
 - `weight` is how often a tile is chosen, all its turns together. 0 means only where it is given.
 - `cell`, `model`, `scene` and `tags` are for whoever places the tiles.
 

@@ -29,6 +29,7 @@ GAMES (in a project folder, or with --project <dir>)
   mote build                   compile the C# scripts
   mote export <target>         release for web, windows, macos, linux; `mote export --help`
   mote packs [words]           animation packs in the engine's folder and their moves
+  mote steam                   the game's Steam: library, sign-in, names, cloud
   mote doctor                  what this computer lacks
   mote stop                    end the background game of `mote do`
 
@@ -74,6 +75,7 @@ pub fn main(args: &[String]) -> Option<ExitCode> {
         "build" => root().and_then(|r| build(&r)),
         "export" => export(project, rest),
         "packs" => packs(root().ok(), rest),
+        "steam" => root().and_then(|r| mote_player::steam_report(&r)).map(|t| println!("{t}")),
         "doctor" => doctor(project),
         _ => return None,
     };
