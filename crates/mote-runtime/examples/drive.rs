@@ -1,5 +1,5 @@
 //! Play a project without a window, from a list of commands:
-//! `cargo run --release -p mote-runtime --example drive -- <project> [scene=x.scene] [size=1600x900] < commands`
+//! `cargo run --release -p mote-runtime --example drive -- <project> [scene=x.scene] [size=1600x900] [saves=folder] < commands`
 //!
 //! One command per line; `#` starts a comment.
 //!   step 60                      ticks
@@ -13,7 +13,7 @@
 
 use mote_core::input::InputEvent;
 use mote_render::{encode_png, Renderer, View};
-use mote_runtime::{Edit, Game, Options, Perf};
+use mote_runtime::{Edit, FileStore, Game, Options, Perf, Storage};
 use serde_json::Value as Json;
 use std::io::BufRead;
 use std::time::Instant;
@@ -23,7 +23,8 @@ fn main() -> Result<(), String> {
     let get = |k: &str| args.iter().find_map(|a| a.split_once('=').filter(|(n, _)| *n == k).map(|(_, v)| v.to_string()));
     let size = get("size").and_then(|s| s.split_once('x').map(|(w, h)| (w.parse::<u32>().unwrap(), h.parse::<u32>().unwrap()))).unwrap_or((1600, 900));
     let t = Instant::now();
-    let mut g = Game::open(args.first().ok_or("usage: drive <project>")?, Options { scene: get("scene"), ..Options::default() })?;
+    let store = get("saves").map(|dir| Storage(std::rc::Rc::new(FileStore::new(dir)))).unwrap_or_else(|| Options::default().store);
+    let mut g = Game::open(args.first().ok_or("usage: drive <project>")?, Options { scene: get("scene"), store, ..Options::default() })?;
     println!("opened in {:.1} s", t.elapsed().as_secs_f32());
     let mut seen = 0;
     let mut logs = |g: &Game| {
