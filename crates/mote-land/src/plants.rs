@@ -62,6 +62,9 @@ impl Land {
             }
             // Many small ones, few as large as a cart.
             let large = lerp(0.38, 1.4 + stony * 1.3 + steep.min(1.0) * 1.8, size * size * size) * if river < 6.0 && y > 3.0 { 0.7 } else { 1.0 };
+            if large > 0.7 && self.network.shelves.iter().any(|c| c.0.distance(at) < c.1 as f64 + 4.0) {
+                continue;
+            }
             let half = Vec3::new(large * rng.range(0.8, 1.35), large * rng.range(0.55, 1.0), large * rng.range(0.75, 1.1));
             out.push(RockAt { at, y: y - half.y * 0.25, half, turn: rng.range(0.0, 6.28), seed: rng.next() });
         }
