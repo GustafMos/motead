@@ -21,8 +21,7 @@ pub struct Shelf {
     pub problem: String,
 }
 
-/// The list of things that a project wrote itself.
-pub const FILE: &str = "shelf.json";
+const FILE: &str = "shelf.json";
 
 pub fn read(s: &Session, flat: bool) -> Shelf {
     let mut files = s.game.world.assets.list();

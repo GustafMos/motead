@@ -13,7 +13,6 @@ mod space;
 mod town;
 
 pub use keep::carry_on;
-pub use shelf::FILE as SHELF;
 
 use crate::edit::{as_written, origin};
 use crate::playtest::overlay::{Act, Overlay};
