@@ -265,7 +265,7 @@ fn revealed(at: vec3<f32>) -> f32 {
     return most * g.origin.w;
 }
 /// The same without an edge: 1 and more in the middle of an opening, falling softly to 0 at `reach` times its radius.
-/// Openings that lie near each other add up and flow together. For `Surface.veil`, with noise of your own.
+/// Only what stands on the camera's side of a place counts. Openings that lie near each other add up and flow together. For `Surface.veil`, with noise of your own.
 fn hiding(at: vec3<f32>, reach: f32) -> f32 {
     let p = at - g.origin.xyz - g.camera.xyz;
     var all_ = 0.0;
@@ -285,7 +285,10 @@ fn hiding(at: vec3<f32>, reach: f32) -> f32 {
             aside *= far / max(along, 1e-3);
         }
         let near = max(1.0 - aside / (r.w * reach), 0.0);
-        all_ += g.open[i / 4][i % 4] * near * near * (3.0 - 2.0 * near) * 1.25 * smoothstep(0.2, 1.4, far - along) * step(0.0, along);
+        // A tall wall behind the place reaches closer to the camera than the place itself, and hides nothing.
+        let flat_ = length(dir.xz);
+        let before = mix(1.0, smoothstep(-2.0, 0.5, dot((r.xyz - g.camera.xyz - p).xz, dir.xz / max(flat_, 1e-3))), smoothstep(0.05, 0.2, flat_));
+        all_ += g.open[i / 4][i % 4] * near * near * (3.0 - 2.0 * near) * 1.25 * smoothstep(0.2, 1.4, far - along) * step(0.0, along) * before;
     }
     return all_ * g.origin.w;
 }
