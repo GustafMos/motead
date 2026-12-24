@@ -23,7 +23,7 @@ pub enum Message {
     /// The guest has played up to here.
     Done { epoch: u32, beat: u64 },
     /// Fingerprint of the shared game after a beat.
-    Check { epoch: u32, beat: u64, sum: u64 },
+    Check { epoch: u32, beat: u64, sum: u64, states: u32 },
     // From the host.
     Refused { why: String },
     Welcome { seat: u8 },

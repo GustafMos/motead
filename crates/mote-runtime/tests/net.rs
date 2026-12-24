@@ -225,6 +225,13 @@ fn two_play_one_game() {
     let s = t.games[1].session().unwrap().stats.clone();
     assert_eq!((s.parted, s.differed), (1, vec!["Town.Gold".to_string()]));
     t.agree();
+    // Once is enough, also when the state takes so long to arrive that the next checks come in between.
+    t.net.weather(Weather { speed: 0.25, ..rough() });
+    t.call(1, "Spoil", &[]);
+    t.run(60 * 40);
+    t.net.weather(rough());
+    assert_eq!(t.games[1].session().unwrap().stats.parted, 2);
+    t.agree();
 
     // The connection breaks and comes back; the seat is still theirs.
     t.net.weather(Weather { cut: true, ..rough() });
