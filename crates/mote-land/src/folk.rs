@@ -387,7 +387,7 @@ impl Folk {
             }
         }
         if self.clock % 60 == 30 {
-            self.meet(crowd);
+            self.meet();
         }
         self.wander(land, crowd, dt);
     }
@@ -499,6 +499,9 @@ impl Folk {
 
     /// Send people somewhere as one group, and make them leave the group they are in.
     pub fn send(&mut self, land: &Land, crowd: &mut Crowd, people: &[Person], to: DVec2) -> Option<GroupId> {
+        self.send_along(crowd, people, |from| land.network.route(&land.relief, from, to))
+    }
+    fn send_along(&mut self, crowd: &mut Crowd, people: &[Person], route: impl Fn(DVec2) -> Option<Vec<DVec2>>) -> Option<GroupId> {
         let mut people: Vec<Person> = people.iter().copied().filter(|p| self.exists(*p)).collect();
         people.sort_unstable();
         people.dedup();
@@ -510,7 +513,7 @@ impl Folk {
         let middle = places.iter().sum::<DVec2>() / n as f64;
         let start = places.iter().copied().min_by(|a, b| a.distance_squared(middle).total_cmp(&b.distance_squared(middle)))?;
         let mut way = vec![start];
-        way.extend(land.network.route(&land.relief, start, to)?);
+        way.extend(route(start)?);
         for p in &people {
             self.quit(*p);
         }
@@ -649,6 +652,16 @@ impl Folk {
         found.into_iter().map(|f| f.1).collect()
     }
 
+    /// The same among those at rest.
+    fn resting(&self, at: DVec2, radius: f64, kinds: u32, limit: usize) -> Vec<Person> {
+        let (lo, hi) = (chunk(at - radius), chunk(at + radius));
+        let people = (lo.1..=hi.1).flat_map(|z| (lo.0..=hi.0).map(move |x| (x, z))).filter_map(|c| self.rest.get(&c)).flatten().copied();
+        let mut found: Vec<(f64, Person)> = people.filter(|p| kinds >> self.kind[*p as usize] & 1 == 1).map(|p| (self.lies(p).distance(at), p)).filter(|f| f.0 <= radius).collect();
+        found.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        found.truncate(limit);
+        found.into_iter().map(|f| f.1).collect()
+    }
+
     /// A sound: those of some kinds who are not in full detail come to look. Returns how many.
     pub fn noise(&mut self, land: &Land, crowd: &mut Crowd, at: DVec2, radius: f64, kinds: u32) -> usize {
         let mut bubbles: BTreeMap<(i32, i32), Vec<Person>> = BTreeMap::new();
@@ -675,12 +688,16 @@ impl Folk {
     }
 
     /// Groups that cross become one, and those of other teams are reported.
-    fn meet(&mut self, crowd: &Crowd) {
+    fn meet(&mut self) {
         let mut cells: BTreeMap<(i32, i32, u8), GroupId> = BTreeMap::new();
-        let ids: Vec<GroupId> = self.groups.iter().filter(|(_, g)| g.near.is_none()).map(|(i, _)| *i).collect();
-        for id in ids {
+        let ids: Vec<(GroupId, DVec2)> = self.groups.iter().filter(|(_, g)| g.near.is_none()).map(|(i, g)| (*i, g.place())).collect();
+        // Groups by squares as wide as a long column, so that each looks only at those around it.
+        const WIDE: f64 = 185.0;
+        let square = |p: DVec2| ((p.x / WIDE).floor() as i32, (p.y / WIDE).floor() as i32);
+        let mut around: BTreeMap<(i32, i32), Vec<GroupId>> = BTreeMap::new();
+        ids.iter().for_each(|(id, p)| around.entry(square(*p)).or_default().push(*id));
+        for (id, p) in ids {
             let g = &self.groups[&id];
-            let p = g.place();
             let c = ((p.x / 40.0).floor() as i32, (p.y / 40.0).floor() as i32, g.kind);
             if let Some(first) = cells.get(&c).copied().filter(|f| self.groups[f].members.len() + g.members.len() <= MOST) {
                 // The smaller one joins.
@@ -700,7 +717,12 @@ impl Folk {
             cells.insert(c, id);
             let team = self.kinds[g.kind as usize].team;
             let others = self.kinds.iter().enumerate().filter(|(_, k)| k.team != team && !k.ghost).fold(0, |m, (i, _)| m | 1 << i);
-            let met: Vec<Person> = self.near(crowd, p, 35.0, others, 400).into_iter().filter(|o| self.unit[*o as usize] == 0 && self.group[*o as usize] != id).collect();
+            let mut met = self.resting(p, 35.0, others, 400);
+            let (x, z) = square(p);
+            for o in (z - 1..=z + 1).flat_map(|z| (x - 1..=x + 1).map(move |x| (x, z))).filter_map(|c| around.get(&c)).flatten().filter(|o| **o != id) {
+                let Some(g) = self.groups.get(o).filter(|g| others >> g.kind & 1 == 1) else { continue };
+                met.extend(g.members.iter().enumerate().filter(|(i, _)| g.member(*i).distance(p) <= 35.0).map(|(_, p)| *p));
+            }
             if !met.is_empty() {
                 self.events.push(Event::Met(id, met));
             }
@@ -729,9 +751,10 @@ impl Folk {
                 _ => at + DVec2::new(rng.range(-1.0, 1.0) as f64, rng.range(-1.0, 1.0) as f64) * 700.0,
             };
             // Who stands beside them comes along.
-            let with = self.near(crowd, at, 12.0, 1 << self.kind[i], 40);
-            let with: Vec<Person> = with.into_iter().filter(|o| self.unit[*o as usize] == 0 && self.group[*o as usize] == 0).collect();
-            self.send(land, crowd, &with, to.clamp(DVec2::splat(-land.half() + 50.0), DVec2::splat(land.half() - 50.0)));
+            let with = self.resting(at, 12.0, 1 << self.kind[i], 40);
+            let to = to.clamp(DVec2::splat(-land.half() + 50.0), DVec2::splat(land.half() - 50.0));
+            // Nobody wanders far around for that.
+            self.send_along(crowd, &with, |from| land.network.route_within(&land.relief, from, to, crate::network::Network::effort(from, to)));
         }
     }
 }

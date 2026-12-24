@@ -133,8 +133,8 @@ impl Land {
         let mut network = Network::new(&recipe, &relief);
         if recipe.edge.is_some() {
             relief.fords = network.fords(&relief);
-            network.mark(&relief);
         }
+        network.mark(&relief);
         let towns = Towns::new(&recipe, &relief, &mut network);
         let (streets, houses, squares) = (towns.streets, towns.houses, towns.squares);
         let mut l = Land { recipe, seed, relief, network, streets, squares, houses, near_roads: Bins::default(), road_pieces: vec![], near_streets: Bins::default(), near_rails: Bins::default(), near_houses: Bins::default(), near_sites: Bins::default() };

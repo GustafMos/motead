@@ -92,7 +92,7 @@ pub struct Network {
     pub gaps: Vec<(DVec2, f32, bool)>,
     /// Trails up the wall, none of which leads over it.
     pub climbs: Vec<Climb>,
-    /// For each point of the relief: 1 at a ford, 2 in a great forest. Empty in a land without either.
+    /// For each point of the relief: 1 at a ford, 2 in a great forest, 4 on a road.
     pub marks: Vec<u8>,
     /// Level places cut into slopes: middle, radius, height.
     pub shelves: Vec<(DVec2, f32, f32)>,
@@ -420,6 +420,9 @@ impl Network {
         let mut marks = vec![0; l.n * l.n];
         l.fords.iter().for_each(|f| round(&mut marks, *f, 110.0, 1));
         self.forests.iter().for_each(|f| round(&mut marks, f.at, f.radius as f64, 2));
+        for (a, b) in &self.links {
+            (marks[*a as usize], marks[*b as usize]) = (marks[*a as usize] | 4, marks[*b as usize] | 4);
+        }
         self.marks = marks;
     }
     /// Small rivers can be waded through at a few places, far from the bridges.
@@ -781,18 +784,26 @@ impl Network {
     /// A way on foot across the land, as points about 100 m apart: along roads where that is not much
     /// longer, over bridges, around lakes and cliffs. `None` when there is none, or only a very long one.
     pub fn route(&self, l: &Relief, from: DVec2, to: DVec2) -> Option<Vec<DVec2>> {
+        self.route_within(l, from, to, if l.border.is_empty() { Self::effort(from, to) } else { l.n * l.n })
+    }
+    /// Points to look at for a way without great detours.
+    pub fn effort(from: DVec2, to: DVec2) -> usize {
+        2500 + (from.distance(to) / 2.0) as usize
+    }
+    /// The same, given up after looking at `most` points.
+    pub fn route_within(&self, l: &Relief, from: DVec2, to: DVec2, most: usize) -> Option<Vec<DVec2>> {
         let (a, b) = (l.index(from), l.index(to));
         if a == b {
             return Some(vec![to]);
         }
-        let line = search(l, a, &|i| i == b, &|i| l.at(i).distance(to) as f32 * 0.7 - 100.0, if l.border.is_empty() { 2500 + (from.distance(to) / 2.0) as usize } else { l.n * l.n }, &|i, o, far| {
-            if self.links.contains(&(i.min(o) as u32, i.max(o) as u32)) {
+        let line = search(l, a, &|i| i == b, &|i| l.at(i).distance(to) as f32 * 0.7 - 100.0, most, &|i, o, far| {
+            let mark = |i: usize| self.marks.get(i).copied().unwrap_or(0);
+            if mark(i) & mark(o) & 4 != 0 && self.links.contains(&(i.min(o) as u32, i.max(o) as u32)) {
                 return Some(far * 0.7);
             }
             let slope = (l.height[i] - l.height[o]).abs() / far;
             if !l.border.is_empty() {
                 // Over water only on bridges and at fords, and never between two points of it.
-                let mark = |i: usize| self.marks.get(i).copied().unwrap_or(0);
                 let wet = |i: usize| !l.water[i].is_nan() && i != b && mark(i) & 1 == 0;
                 let (x, z) = ((o % l.n) as i32 - (i % l.n) as i32, (o / l.n) as i32 - (i / l.n) as i32);
                 if wet(o) || x != 0 && z != 0 && l.beside(i, (x, 0)).is_some_and(wet) && l.beside(i, (0, z)).is_some_and(wet) || self.walled(l, i, o) {
