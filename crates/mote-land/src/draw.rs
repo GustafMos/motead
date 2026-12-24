@@ -947,7 +947,7 @@ fn tramways(land: &Land, b: &mut Build, corner: DVec2, size: f64, near: bool) {
     let inside = |p: DVec2| p.cmpge(corner).all() && p.cmplt(corner + size).all();
     let local = |p: DVec2, y: f32| Vec3::new((p.x - corner.x) as f32, y, (p.y - corner.y) as f32);
     let ground = |p: DVec2| land.height(p);
-    let (steel, groove, bed) = (paint("#7a4f38", 1.0, kind::METAL), paint("#17120e", 1.0, kind::METAL), paint("#4a3b2c", 0.8, kind::METAL));
+    let (worn, steel, groove, bed) = (paint("#8d8478", 1.0, kind::METAL), paint("#533c2e", 1.0, kind::METAL), paint("#17120e", 1.0, kind::METAL), paint("#4a3b2c", 0.8, kind::METAL));
     let wire = paint("#1d1c1b", 1.0, kind::METAL);
     let iron = paint("#2f3a33", 1.0, kind::METAL);
     for (number, l) in land.lines.iter().enumerate().filter(|l| l.1.kind == LineKind::Tram) {
@@ -984,6 +984,7 @@ fn tramways(land: &Land, b: &mut Build, corner: DVec2, size: f64, near: bool) {
                     if near {
                         strip(m + 0.2, m - 0.17, 0.03, bed);
                         strip(m + 0.075, m - 0.075, 0.05, steel);
+                        strip(m + 0.06, m + 0.024, 0.056, worn);
                         strip(m + 0.012, m - 0.02, 0.058, groove);
                     } else {
                         strip(m + 0.11, m - 0.11, 0.07, steel);
