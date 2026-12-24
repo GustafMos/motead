@@ -2,6 +2,7 @@
 
 use crate::heights::HeightMap;
 use serde::Deserialize;
+use mote_core::glam::DVec2;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -46,6 +47,38 @@ pub struct Recipe {
     /// Flat ground out of everybody's way, for cellars and tunnels that a script opens.
     #[serde(default)]
     pub floors: Vec<Floor>,
+    /// Islands that somebody has drawn, each laid into the open sea where it fits best.
+    #[serde(default)]
+    pub islands: Vec<Island>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Island {
+    pub name: String,
+    /// A JSON file beside the recipe with everything about it, see [`crate::island::Plan`].
+    pub plan: String,
+    /// Where its middle may lie: from and to, along x and along z.
+    pub x: (f64, f64),
+    pub z: (f64, f64),
+    /// What grows on it and how people build. Its `at`, `height`, `relief`, `woods`, `fields` and `stony` do not count.
+    pub band: Band,
+    /// Bumps between the points of its picture: 1 is usual.
+    #[serde(default = "Island::rough")]
+    pub rough: f32,
+    #[serde(skip)]
+    pub laid: Option<Arc<crate::island::Plan>>,
+    /// Its middle, once the seed is known.
+    #[serde(skip)]
+    pub at: DVec2,
+}
+impl Island {
+    fn rough() -> f32 {
+        0.35
+    }
+    pub fn has(&self, p: DVec2) -> bool {
+        self.laid.as_ref().is_some_and(|l| { let d = (p - self.at).abs(); d.x < l.size.0 / 2.0 && d.y < l.size.1 / 2.0 })
+    }
 }
 
 /// A level rectangle, best far out in the sea. Nobody can walk there until a script writes cells into the crowd's ground.
@@ -183,6 +216,8 @@ pub enum Layout {
     Along,
     /// One yard with houses around it.
     Yard,
+    /// As the plan of an island says.
+    Laid,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -252,6 +287,9 @@ pub struct Place {
     /// Metres from the middle of a place `along` a road that stay open, with grass and two large trees. 0: nothing.
     #[serde(default)]
     pub green: f32,
+    /// For `laid`: stones on the ground between its houses.
+    #[serde(default)]
+    pub paved: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default, Deserialize)]
@@ -377,13 +415,48 @@ impl Recipe {
         r.check()?;
         Ok(r)
     }
-    /// Read the height map, if the recipe has one. `read` gets names beside the recipe.
-    pub fn load(&mut self, read: impl FnOnce(&str) -> Option<Vec<u8>>) -> Result<(), String> {
+    /// Read the height map and the plans of islands, if the recipe has some. `read` gets names beside the recipe.
+    pub fn load(&mut self, mut read: impl FnMut(&str) -> Option<Vec<u8>>) -> Result<(), String> {
         if let Some(h) = &mut self.heights {
             let bytes = read(&h.file).ok_or_else(|| format!("heights: there is no file {} beside the recipe", h.file))?;
             h.map = Some(Arc::new(HeightMap::from_png(&bytes, h.low, h.high).map_err(|e| format!("heights: {}: {e}", h.file))?));
         }
+        for k in 0..self.islands.len() {
+            let i = &self.islands[k];
+            let wrong = |e: String| format!("islands: {}: {e}", i.plan);
+            let bytes = read(&i.plan).ok_or_else(|| wrong("there is no such file beside the recipe".into()))?;
+            let plan = crate::island::Plan::read(&bytes, &mut read).map_err(wrong)?;
+            for s in &plan.sites {
+                if !self.places.iter().any(|p| p.kind == s.kind && p.layout == Layout::Laid) {
+                    return Err(wrong(format!("place `{}` is not declared with the layout `laid`", s.kind)));
+                }
+            }
+            if let Some(h) = plan.houses.iter().find(|h| !self.houses.iter().any(|o| o.name == h.0)) {
+                return Err(wrong(format!("house `{}` is not declared", h.0)));
+            }
+            // Behind all others, where no place on the mainland ever comes to.
+            self.bands.push(Band { at: 100.0 + k as f32, height: 0.0, relief: 0.0, ..i.band.clone() });
+            self.islands[k].laid = Some(Arc::new(plan));
+        }
         Ok(())
+    }
+    /// The bands of the land itself, without those of islands.
+    pub fn mainland(&self) -> &[Band] {
+        &self.bands[..self.bands.len() - self.islands.iter().filter(|i| i.laid.is_some()).count()]
+    }
+    /// Find the place in the sea for each island. The same seed always gives the same.
+    pub fn berth(&mut self, seed: u64) {
+        for k in 0..self.islands.len().min(self.bands.len() - self.mainland().len()) {
+            let sea = crate::relief::Sea::new(self, seed);
+            let size = self.size as f64 / 2.0;
+            let taken = |lo: DVec2, hi: DVec2| {
+                let hits = |a: DVec2, b: DVec2| lo.cmple(b).all() && hi.cmpge(a).all();
+                lo.min_element() < -size + 60.0 || hi.max_element() > size - 60.0 || self.floors.iter().any(|f| { let (m, h) = (DVec2::from(f.at), DVec2::from(f.size) / 2.0 + 100.0); hits(m - h, m + h) })
+                    || self.islands[..k].iter().any(|i| { let h = DVec2::from(i.laid.as_ref().map_or((0.0, 0.0), |l| l.size)) / 2.0; hits(i.at - h, i.at + h) })
+            };
+            let at = crate::island::berth(&self.islands[k], |p| sea.is_at(p), taken);
+            self.islands[k].at = at;
+        }
     }
     fn check(&self) -> Result<(), String> {
         let known = |what: &str, name: &str, all: Vec<&str>| {
@@ -401,7 +474,7 @@ impl Recipe {
         if self.bands.windows(2).any(|b| b[0].at >= b[1].at) {
             return Err("bands: `at` must grow from one band to the next".into());
         }
-        for t in self.bands.iter().flat_map(|b| &b.trees) {
+        for t in self.bands.iter().chain(self.islands.iter().map(|i| &i.band)).flat_map(|b| &b.trees) {
             known("tree", &t.0, self.trees.iter().map(|t| &*t.name).collect())?;
         }
         for p in &self.places {
@@ -427,7 +500,7 @@ impl Recipe {
                 return Err(format!("place `{}`: an old town needs `rows` and `houses`", p.kind));
             }
         }
-        for h in self.bands.iter().flat_map(|b| b.houses.iter().flat_map(|(a, b)| [a, b])).chain(self.houses.iter().filter_map(|h| h.like.as_ref())) {
+        for h in self.bands.iter().chain(self.islands.iter().map(|i| &i.band)).flat_map(|b| b.houses.iter().flat_map(|(a, b)| [a, b])).chain(self.houses.iter().filter_map(|h| h.like.as_ref())) {
             known("house", h, self.houses.iter().map(|h| &*h.name).collect())?;
         }
         if let Some(e) = &self.edge {
@@ -451,6 +524,9 @@ impl Recipe {
         }
         for b in self.forests.iter().flat_map(|f| &f.bands) {
             known("band", b, self.bands.iter().map(|b| &*b.name).collect())?;
+        }
+        if !self.islands.is_empty() && self.heights.is_some() {
+            return Err("islands: only without `heights`, a picture has its own".into());
         }
         for s in self.railway.iter().flat_map(|r| &r.stations) {
             known("place", s, self.places.iter().map(|p| &*p.kind).collect())?;

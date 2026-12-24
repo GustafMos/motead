@@ -155,6 +155,7 @@ impl Lands {
                 return Err(format!("{path}: near: there is no file {f}"));
             }
         }
+        recipe.berth(seed as u64);
         // Going back in time or loading a game usually stays in the same land.
         if self.land.as_ref().is_none_or(|l| l.seed != seed as u64 || l.recipe != recipe) {
             self.land = Some(Arc::new(Land::new(recipe, seed as u64)));

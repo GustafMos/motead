@@ -76,6 +76,38 @@ drives, stands or waits there is up to the game.
 comes, such as in the sea at the edge. It is solid until a script opens cells with `Crowd.SetCells`; where two overlap the
 later one counts, so platforms can be higher than the track.
 
+## Islands
+
+A country by the sea can get islands that somebody drew, each with a plan of its own:
+
+```json
+"islands": [{"name": "Skarn", "plan": "skarn.json", "x": [-21000, 21000], "z": [25000, 27600], "rough": 0.35,
+  "band": {"name": "isle", "at": 0, "height": 0, "trees": [["olive", 3], ["pine", 1]]}}]
+```
+
+Every seed finds its own berth: the point within `x` and `z` where the whole plan lies over open sea, as near to land as
+it goes and away from `floors`. The rest of the country stays as it is without the island, to the last house. `band` is
+the band that holds on it, with trees, names and houses as in `bands`; `at` and `height` don't matter there. `rough` is how
+much of the small bumps of the land it gets.
+
+The plan lies beside the recipe. All of it is in metres from the middle of the island, x to the east and z to the south:
+
+| Key | |
+| --- | --- |
+| `size` | metres that the pictures cover, as `[x, z]` |
+| `heights` | a height map as above: `{"file", "low", "high"}`. It should end below the sea |
+| `cover` | a colored picture: red bare stone, green woods, blue fields |
+| `sites` | places: `{"kind", "name", "at", "radius", "people"}`. The kind is one of `places` with `"layout": "laid"` |
+| `houses` | `[kind, x, z, quarter turns, number of the site]` |
+| `roads` | `{"kind": "road" or "track", "points"}` between places |
+| `streets` | ways inside them: `{"a", "b", "half"}` |
+| `levels` | quays and moles: strips of masonry, `{"a", "b", "half", "y"}`, that people walk on |
+| `walls` | dry stone walls as lines of points. Leave gaps for gates, nobody climbs them |
+| `vines` | vineyards: `{"at", "half", "turn"}`, the rows run along the second side |
+
+`"paved": true` on such a place sets the ground between its houses with stones, from wall to wall. Tiles of the ground and of
+houses on an island have 1 in `custom.z`, so that a shader can give it another stone.
+
 ## What is saved
 
 The recipe's path, the seed, which chunks are loaded, changed cells, felled trees and people. The land

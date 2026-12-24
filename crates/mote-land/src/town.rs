@@ -84,7 +84,18 @@ impl<'a> Towns<'a> {
                 Layout::OldTown => me.old_town(n, i, &mut rng),
                 Layout::Along => me.along(n, i, &mut rng),
                 Layout::Yard => me.yard(n, i, &mut rng),
+                Layout::Laid => {}
             }
+        }
+        let mut first = n.sites.len() - l.isles.iter().map(|i| i.plan.sites.len()).sum::<usize>();
+        for isle in &l.isles {
+            for (k, (kind, x, z, quarter, site)) in isle.plan.houses.iter().enumerate() {
+                let (h, at) = (&r.houses[r.house(kind)], isle.at + DVec2::new(*x, *z));
+                let half = if quarter % 2 == 0 { DVec2::new(h.width as f64, h.depth as f64) } else { DVec2::new(h.depth as f64, h.width as f64) } / 2.0;
+                me.houses.push(House { kind: r.house(kind), site: first + site, at, y: l.base(at), quarter: *quarter, half, seed: Rng::new(l.seed, 5002, k as i64).next() });
+            }
+            me.streets.extend(isle.plan.streets.iter().map(|s| Street { a: isle.at + DVec2::from(s.a), b: isle.at + DVec2::from(s.b), half: s.half }));
+            first += isle.plan.sites.len();
         }
         if let Some(h) = r.railway.as_ref().and_then(|r| r.house.as_ref()) {
             let kind = r.house(h);

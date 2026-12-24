@@ -148,8 +148,9 @@ const TREE: i32 = 8;
 
 impl Land {
     pub fn new(recipe: Recipe, seed: u64) -> Land {
-        let relief = Relief::new(&recipe, seed);
-        let mut relief = relief;
+        let mut recipe = recipe;
+        recipe.berth(seed);
+        let mut relief = Relief::new(&recipe, seed);
         let mut network = Network::new(&recipe, &relief);
         if recipe.edge.is_some() {
             relief.fords = network.fords(&relief);
@@ -228,6 +229,8 @@ impl Land {
         let end = at + step * (n - 1) as f64;
         let sites: Vec<_> = self.near_sites.within(at, end).into_iter().map(|i| &self.network.sites[i as usize]).collect();
         let place = |i: usize| at + DVec2::new((i % n) as f64, (i / n) as f64) * step;
+        let isles: Vec<_> = l.isles.iter().filter(|i| i.touches(at, end)).collect();
+        let mut covers = vec![None; if isles.is_empty() { 0 } else { all }];
         let mut slopes = vec![0.0; all];
         let mut mixes = Vec::with_capacity(all);
         for i in 0..all {
@@ -243,6 +246,10 @@ impl Land {
                     town = town.max(paved(seed, c.at, c.radius, p));
                 }
             }
+            if let Some(isle) = isles.iter().find(|i| i.touches(p, p)) {
+                rough *= isle.rough;
+                covers[i] = Some((isle.cover(p), isle.share(p)));
+            }
             // Nothing smaller than the points can show.
             let octaves = if step > 40.0 { 2 } else if step > 12.0 { 3 } else { 5 };
             let bumps = fbm(seed ^ 201, p.x, p.y, 170.0, octaves);
@@ -252,6 +259,9 @@ impl Land {
             slopes[i] = slope;
             s.paved[i] = town;
             s.stony[i] = blend(r, m, |b| b.stony);
+            if let Some(Some((c, share))) = covers.get(i) {
+                s.stony[i] = lerp(s.stony[i], c[0], *share);
+            }
             if let Some(z) = l.wall_z(p.x) {
                 s.stony[i] = s.stony[i].max(smoothstep(60.0, 420.0, (z - p.y) as f32) * 0.95);
             }
@@ -419,7 +429,7 @@ impl Land {
                 clear = clear.min(smoothstep(0.8, 1.2, c.at.distance(p) as f32 / c.radius));
             }
             if s.height[i] > 1.0 {
-                let mut w = woods(r, seed, mixes[i], p, s.height[i], slopes[i]);
+                let mut w = match covers.get(i) { Some(Some((c, _))) => c[1] * smoothstep(1.5, 5.0, s.height[i]), _ => woods(r, seed, mixes[i], p, s.height[i], slopes[i]) };
                 if forests.iter().any(|f| f.at.distance(p) < f.radius as f64 * 1.6) {
                     s.forest[i] = self.forest(p) * calm * clear;
                     // Glades, few and small.
@@ -427,7 +437,7 @@ impl Land {
                 }
                 s.woods[i] = w * calm * clear;
             }
-            let farmed = blend(r, mixes[i], |b| b.fields);
+            let farmed = match covers.get(i) { Some(Some((c, _))) => c[2], _ => blend(r, mixes[i], |b| b.fields) };
             if farmed > 0.0 && slopes[i] < 0.2 && s.height[i] > 2.0 {
                 (s.crop[i], s.hedge[i]) = field(seed, p, farmed);
                 s.hedge[i] = s.hedge[i].min(s.road[i] - 1.5).min(s.river[i] - 5.0).min((0.2 - slopes[i]) * 120.0).min(if s.woods[i] > 0.1 { -1.0 } else { FAR }).min((0.2 - s.paved[i]) * 40.0);
@@ -448,6 +458,36 @@ impl Land {
                     let p = place(i);
                     s.hedge[i] = s.hedge[i].min(d - 7.5 - 3.0 * noise(seed ^ 413, p.x / 11.0, p.y / 11.0));
                 }
+            }
+        }
+        for i in 0..covers.len() {
+            let p = place(i);
+            let Some(isle) = isles.iter().find(|i| i.touches(p, p)) else { continue };
+            // Paved up to the walls, and a little trodden earth where a town ends.
+            if sites.iter().any(|c| r.places[c.place].paved && c.at.distance(p) < c.radius as f64 * 1.4) {
+                let d = self.near_houses.at(p).iter().map(|h| self.houses[*h as usize].distance(p)).fold(FAR, f32::min);
+                s.paved[i] = s.paved[i].max(smoothstep(8.5, 6.0, d + 1.5 * noise(seed ^ 415, p.x / 5.0, p.y / 5.0)));
+                s.woods[i] *= smoothstep(4.0, 12.0, d);
+                s.hedge[i] = s.hedge[i].min(d - 12.0);
+            }
+            // Tended soil between the rows of vines.
+            let vines = isle.vines(p) as f32;
+            if vines > -6.0 {
+                s.woods[i] *= smoothstep(0.0, -6.0, vines);
+                (s.crop[i], s.hedge[i]) = (2.0 / 6.0, (vines + 0.6).min(s.road[i] - 1.5));
+                s.stony[i] = s.stony[i].min(0.5);
+            }
+            if let Some((d, y)) = isle.level(p) {
+                // The edge of masonry falls off at once, as far as points two metres apart can show it.
+                let land = s.height[i];
+                s.height[i] = if what == For::Sight && land < y {
+                    // Masonry is drawn over it (`on_islands`), and what lies below stays under water.
+                    lerp(y - 0.25, land, smoothstep(-2.4, -0.3, d))
+                } else {
+                    lerp(y, land, smoothstep(0.0, 2.2, d))
+                };
+                s.paved[i] = s.paved[i].max(smoothstep(0.6, 0.0, d));
+                s.stony[i] = s.stony[i].max(smoothstep(6.0, 1.0, d));
             }
         }
         for c in sites.iter().filter(|c| r.places[c.place].yards) {
@@ -628,7 +668,7 @@ impl Land {
         let door = h.door() + out * 0.4;
         let (at, along, half, _) = self.road_near(door + out * 4.0, 60.0)?;
         let far = at.distance(door) - half as f64;
-        if far < 1.5 || self.network.sites.get(h.site).is_some_and(|s| self.recipe.places[s.place].layout == Layout::Streets && paved(self.seed, s.at, s.radius, door) > 0.3) {
+        if far < 1.5 || self.network.sites.get(h.site).is_some_and(|s| { let p = &self.recipe.places[s.place]; p.paved || p.layout == Layout::Streets && paved(self.seed, s.at, s.radius, door) > 0.3 }) {
             return None;
         }
         let mut rng = Rng::new(self.seed ^ 330, h.at.x as i64, h.at.y as i64);
@@ -718,6 +758,19 @@ impl Land {
                 let p = corner + DVec2::new((i % size) as f64 + 0.5, (i / size) as f64 + 0.5);
                 if w.off(p).abs() < 0.8 && kinds[i] != WATER && kinds[i] != ICE && !self.network.gaps.iter().any(|g| g.0.distance(p) < g.1 as f64) {
                     kinds[i] = SOLID;
+                }
+            }
+        }
+        for isle in self.relief.isles.iter().filter(|i| i.touches(corner, corner + CHUNK as f64)) {
+            for k in isle.near_walls.within(corner, corner + CHUNK as f64) {
+                let (a, b) = isle.walls[k as usize];
+                let (lo, hi) = ((a.min(b) - corner - 1.0).floor(), (a.max(b) - corner + 1.0).ceil());
+                for z in lo.y.max(0.0) as usize..hi.y.clamp(0.0, size as f64) as usize {
+                    for x in lo.x.max(0.0) as usize..hi.x.clamp(0.0, size as f64) as usize {
+                        if to_line(corner + DVec2::new(x as f64 + 0.5, z as f64 + 0.5), a, b).0 < 0.6 && kinds[x + z * size] != WATER {
+                            kinds[x + z * size] = SOLID;
+                        }
+                    }
                 }
             }
         }
