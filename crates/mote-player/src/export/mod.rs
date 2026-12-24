@@ -232,8 +232,8 @@ fn files(root: &Path, settings: &Settings, open: bool, notes: &mut Vec<String>) 
     let mut files = BTreeMap::new();
     for f in &all {
         let work = open && OPEN.contains(&ext(f).as_str());
-        // Without its scripts the game would not compile again.
-        if work && ext(f) == "cs" {
+        // Without its scripts the game would not compile again, and the editor of scenes needs its list.
+        if work && ext(f) == "cs" || open && f == mote_agent::scene_edit::SHELF {
             files.insert(f.clone(), assets.read(f).ok_or_else(|| format!("{f}: cannot be read"))?.to_vec());
             continue;
         }

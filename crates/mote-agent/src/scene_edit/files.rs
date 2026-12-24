@@ -138,5 +138,8 @@ pub fn read(s: &Session, file: &str) -> Result<String, String> {
 
 fn write(s: &Session, file: &str, text: &str) -> Result<(), String> {
     let root = s.game.root().ok_or("A packed game cannot be edited.")?;
-    std::fs::write(root.join(file), text).map_err(|e| format!("{file} cannot be written: {e}"))
+    let before = read(s, file).unwrap_or_default();
+    std::fs::write(root.join(file), text).map_err(|e| format!("{file} cannot be written: {e}"))?;
+    super::keep::changed(file, &before, text);
+    Ok(())
 }

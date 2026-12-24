@@ -6,8 +6,8 @@
 use crate::bins::{to_line, Bins};
 use mote_core::glam::{DVec2, Vec3Swizzles};
 use mote_core::Value;
-use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// Metres around a floor in which the ground comes back to its own height.
 pub(crate) const BLEND: f64 = 5.0;

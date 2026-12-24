@@ -6,10 +6,14 @@
 //! page and the lines over the game, so the game's state never contains them.
 
 mod files;
+mod keep;
 mod panel;
 mod shelf;
 mod space;
 mod town;
+
+pub use keep::carry_on;
+pub use shelf::FILE as SHELF;
 
 use crate::edit::{as_written, origin};
 use crate::playtest::overlay::{Act, Overlay};
@@ -365,7 +369,10 @@ impl Editor {
                 self.moved(s, *dx, *dy);
             }
             InputEvent::MouseButton { button, pressed: true } => {
-                self.panel.update(0.0, true);
+                // What was clicked before in the same frame still counts.
+                for a in self.panel.update(0.0, true) {
+                    self.act(s, a);
+                }
                 if self.panel.covers(self.mouse.x, self.mouse.y) {
                     self.panel.event(e);
                 } else {

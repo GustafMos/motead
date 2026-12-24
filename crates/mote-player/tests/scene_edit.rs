@@ -278,6 +278,32 @@ fn things_come_from_the_shelf_and_from_the_game_itself() {
     d.no_errors();
 }
 
+/// At a low rate of pictures a click begins and ends within one of them.
+#[test]
+fn quick_clicks_count() {
+    if mote_script::project::dotnet_root().is_none() {
+        eprintln!("skipped: .NET is not installed");
+        return;
+    }
+    let mut d = Desk::new("edit-quick");
+    d.key("F6");
+    let found = (90..330).step_by(8).any(|y| {
+        d.p.mouse_at(60.0, y as f64);
+        for pressed in [true, false] {
+            d.p.input(InputEvent::MouseButton { button: "left".into(), pressed });
+        }
+        // The next press comes before the picture, too, beside the panel.
+        d.p.mouse_at(700.0, 20.0);
+        d.p.input(InputEvent::MouseButton { button: "left".into(), pressed: true });
+        d.p.input(InputEvent::MouseButton { button: "left".into(), pressed: false });
+        d.frame();
+        d.to(Vec3::new(-2.0, 0.0, 3.0));
+        d.frame();
+        d.has("EditGhost")
+    });
+    assert!(found);
+}
+
 /// The cells of the painted area: tile and turn, or `!` for those that stay.
 fn town(d: &Desk) -> std::collections::BTreeMap<String, String> {
     let v = d.get("Placed/Village", "meta").to_json();

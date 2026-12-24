@@ -76,6 +76,10 @@ fn keep(settings: &mote_core::Settings) -> std::path::PathBuf {
 pub fn delivered(project: &std::path::Path) -> Option<mote_agent::playtest::PlaytestOptions> {
     let settings = mote_core::Settings::parse(&std::fs::read_to_string(project.join("mote.toml")).ok()?).ok()?;
     mote_agent::playtest::keep_in(keep(&settings).join("playtests"));
+    let edited = mote_agent::scene_edit::carry_on(project, keep(&settings).join("scenes"));
+    if !edited.is_empty() {
+        println!("edited before this release: {}", edited.join(", "));
+    }
     Some(mote_agent::playtest::PlaytestOptions { quiet: true, ..Default::default() })
 }
 
