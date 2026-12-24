@@ -1,6 +1,6 @@
 //! Laying out the files of a release.
 
-use super::{pack, player, scripts, web_player, Job};
+use super::{files, pack, player, scripts, web_player, Job};
 use crate::release::{ASSEMBLIES, DOTNET, PACK};
 use mote_script::project;
 use std::io::Write;
@@ -43,9 +43,12 @@ fn png(i: &image::RgbaImage, size: u32) -> Result<Vec<u8>, String> {
 // ---------------------------------------------------------------- desktop
 
 pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), String> {
+    if job.options.dev {
+        return open(job, target, has_scripts);
+    }
     let exe = match &job.options.player {
         Some(p) => p.clone(),
-        None => player(target)?,
+        None => player(target, false)?,
     };
     let across = has_scripts && job.options.scripts.is_none() && target != super::host();
     let library = match &job.options.scripts {
@@ -64,7 +67,8 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
                 write(&out.join("scripts.dll"), read(&l)?)?;
             }
             if across {
-                bring_dotnet(job, "win-x64")?;
+                bring_dotnet(job, "win-x64", false)?;
+                job.notes.push("scripts were made on another system than the game is for, so .NET's runtime comes along (about 70 MB, 30 compressed); an export on that system is smaller".into());
             }
             job.notes.push("the program is not signed, so Windows warns when it was downloaded; sign it with signtool and your certificate".into());
         }
@@ -92,15 +96,44 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
     Ok(())
 }
 
-/// Scripts as .NET assemblies and the runtime for them, for a system that NativeAOT cannot compile for here.
-fn bring_dotnet(job: &mut Job, rid: &str) -> Result<(), String> {
-    let made = scripts(project::publish_bundled(job.root, rid))?;
+/// A release for developers: `mote play` for a computer that has neither the engine nor the project. How it finds
+/// its parts: [`project::Delivered`].
+fn open(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), String> {
+    let exe = match &job.options.player {
+        Some(p) => p.clone(),
+        None => player(target, true)?,
+    };
+    let there = job.out.join("project");
+    let mut all = files(job.root, &job.settings, true, &mut job.notes)?;
+    for (name, data) in std::mem::take(&mut all) {
+        // The game knows moves by another name than the folder has.
+        let name = name.strip_prefix("packs/").map(|n| format!(".mote/packs/{n}")).unwrap_or(name);
+        write(&there.join(name), data)?;
+    }
+    if has_scripts {
+        let rid = if target == "windows" { "win-x64".into() } else { project::host_rid() };
+        bring_dotnet(job, &rid, true)?;
+        project::deliver(&job.out.join(ASSEMBLIES), &there)?;
+    }
+    let icon = icon(job)?;
+    if target == "windows" {
+        write(&job.out.join(format!("{}.exe", job.slug)), brand(&read(&exe)?, job, &icon)?)?;
+    } else {
+        program(&exe, &job.out.join(&job.slug))?;
+    }
+    job.notes.push("this release is for developers: it holds the project's scripts and lets agents on that computer change the game".into());
+    Ok(())
+}
+
+/// Scripts as .NET assemblies and the runtime for them, for a system that NativeAOT cannot compile for here. With `open`
+/// also the compiler.
+fn bring_dotnet(job: &mut Job, rid: &str, open: bool) -> Result<(), String> {
+    let made = scripts(project::publish_bundled(job.root, rid, open))?;
     let mut files = Default::default();
     super::list(&made, "", &mut files);
-    for f in files.keys().filter(|f| [ASSEMBLIES, DOTNET].iter().any(|d| f.starts_with(&format!("{d}/")))) {
+    for f in files.keys().filter(|f| [ASSEMBLIES, DOTNET, "compiler"].iter().any(|d| f.starts_with(&format!("{d}/")))) {
         write(&job.out.join(f), read(&made.join(f))?)?;
     }
-    job.notes.push("scripts were made on another system than the game is for, so .NET's runtime comes along (about 70 MB, 30 compressed); an export on that system is smaller".into());
     Ok(())
 }
 

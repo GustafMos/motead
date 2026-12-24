@@ -68,9 +68,10 @@ impl Module for Crowd {
             let from = if a.before.distance_squared(a.at) < 1.0 { a.before } else { a.at };
             let p = from.lerp(a.at, alpha as f64);
             let height = if from == a.at { a.height } else { a.height_before + (a.height - a.height_before) * alpha };
+            let air = if a.state & agents::state::THROWN == 0 { 0.0 } else { self.agents.flights.iter().find(|f| f.id == a.id).map_or(0.0, |f| f.up_before + (f.up - f.up_before) * alpha) };
             let turn = (a.yaw - a.yaw_before + PI).rem_euclid(TAU) - PI;
             Placed {
-                position: Vec3::new(p.x as f32, height, p.y as f32),
+                position: Vec3::new(p.x as f32, height + air, p.y as f32),
                 yaw: a.yaw_before + turn * alpha,
                 scale: a.scale,
                 color: a.color,
@@ -87,12 +88,15 @@ impl Module for Crowd {
         self.call(func, args)
     }
     fn save(&self) -> Vec<u8> {
-        bincode::serialize(&(&self.agents, self.grid.save())).expect("plain data")
+        bincode::serialize(&(&self.agents, self.grid.save(), &self.agents.flights)).expect("plain data")
     }
     fn load(&mut self, _w: &World, data: &[u8]) -> Result<(), String> {
         let bad = || "damaged crowd snapshot".to_string();
-        let (agents, grid) = bincode::deserialize(data).map_err(|_| bad())?;
+        let mut data = data;
+        let (agents, grid) = bincode::deserialize_from(&mut data).map_err(|_| bad())?;
         self.agents = agents;
+        // Older saves end here.
+        self.agents.flights = if data.is_empty() { vec![] } else { bincode::deserialize_from(&mut data).map_err(|_| bad())? };
         self.far_fresh = false;
         self.grid.load(grid).ok_or_else(bad)
     }

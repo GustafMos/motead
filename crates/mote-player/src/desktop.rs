@@ -29,7 +29,12 @@ pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
             // Snapshots cost time that a release does not spend.
             o.rewind_memory = 0;
         } else {
-            o.store = mote_runtime::project_storage(what);
+            o.snapshot_share = 0.005;
+            o.store = match delivered(what) {
+                // The same saved games as a release for players.
+                Some(dir) => mote_runtime::Storage(std::rc::Rc::new(mote_runtime::FileStore::new(dir.join("saves")))),
+                None => mote_runtime::project_storage(what),
+            };
         }
         Game::open(what, o)?
     } else if what.extension().is_some_and(|e| e == "pack") {
@@ -51,6 +56,13 @@ pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
         v.play.finish();
     }
     app.failed.map_or(Ok(()), Err)
+}
+
+/// The folder for the player's files if this project came with a developer's release.
+fn delivered(project: &Path) -> Option<PathBuf> {
+    mote_script::project::Delivered::here().filter(|d| d.project == project)?;
+    let settings = mote_core::Settings::parse(&std::fs::read_to_string(project.join("mote.toml")).ok()?).ok()?;
+    Some(data_dir(&settings.id))
 }
 
 struct App {
@@ -106,7 +118,7 @@ impl App {
         let px = window.inner_size();
         let vsync = s.window.vsync && self.options.scripted.is_none();
         let renderer = block_on(Renderer::new_for_surface(window.clone(), px.width.max(1), px.height.max(1), vsync))?;
-        let dir = self.root.as_ref().map_or_else(|| data_dir(&s.id).join("crashes"), |r| r.join(".mote/crashes"));
+        let dir = self.root.as_ref().filter(|r| delivered(r).is_none()).map_or_else(|| data_dir(&s.id).join("crashes"), |r| r.join(".mote/crashes"));
         crash::watch(&game, &renderer.adapter(), dir);
         let refresh = monitor.and_then(|m| m.refresh_rate_millihertz()).unwrap_or(60_000).max(20_000);
         let mut session = Session::new(game);

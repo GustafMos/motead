@@ -39,8 +39,8 @@ public static partial class Collapse
 /// <summary>Functions of <c>crowd</c>.</summary>
 public static partial class Crowd
 {
-    /// <summary>New unit; returns its id. <c>team</c> is 0..31. <c>look</c> is a set of bits: every <c>CrowdInstance3D</c> whose <c>look</c> shares a bit draws the unit. <c>seed</c> only reaches the shader.</summary>
-    public static int Add(Vector3 position, int team = 0, double speed = 1.5, double radius = 0.3, int look = 1, Color? color = null, double seed = 0, double scale = 1) { using var c = new Call("crowd.add"u8, 8); c.Add(position); c.Add(team); c.Add(speed); c.Add(radius); c.Add(look); c.Add(color ?? new Color(1f, 1f, 1f, 1f)); c.Add(seed); c.Add(scale); return c.Int(); }
+    /// <summary>New unit; returns its id. <c>team</c> is 0..31. <c>look</c> is a set of 64 bits, in C# <c>1L &lt;&lt; n</c>: every <c>CrowdInstance3D</c> whose <c>look</c> shares a bit draws the unit. <c>seed</c> only reaches the shader.</summary>
+    public static int Add(Vector3 position, int team = 0, double speed = 1.5, double radius = 0.3, long look = 1, Color? color = null, double seed = 0, double scale = 1) { using var c = new Call("crowd.add"u8, 8); c.Add(position); c.Add(team); c.Add(speed); c.Add(radius); c.Add(look); c.Add(color ?? new Color(1f, 1f, 1f, 1f)); c.Add(seed); c.Add(scale); return c.Int(); }
     /// <summary>Follow another unit until the gap between both is <c>reach</c>, and stay with it.</summary>
     public static void Chase(int id, int target, double reach = 0.5, bool breaks = false) { using var c = new Call("crowd.chase"u8, 4); c.Add(id); c.Add(target); c.Add(reach); c.Add(breaks); c.Run(); }
     /// <summary>Remove all units and all ground.</summary>
@@ -78,21 +78,25 @@ public static partial class Crowd
     /// <summary>A ghost stays where it is and nobody walks around it, such as a body on the ground.</summary>
     public static void SetGhost(int id, bool ghost) { using var c = new Call("crowd.set_ghost"u8, 2); c.Add(id); c.Add(ghost); c.Run(); }
     /// <summary>Change how a unit is drawn. <c>look</c> 0 hides it. <c>pose</c> chooses the move of a <c>CrowdInstance3D</c> with a model, and reaches the shader. A pose set in the tick when the unit was added counts as old: who is added lying does not fall first.</summary>
-    public static void SetLook(int id, int look, Color color, double pose = 0) { using var c = new Call("crowd.set_look"u8, 4); c.Add(id); c.Add(look); c.Add(color); c.Add(pose); c.Run(); }
+    public static void SetLook(int id, long look, Color color, double pose = 0) { using var c = new Call("crowd.set_look"u8, 4); c.Add(id); c.Add(look); c.Add(color); c.Add(pose); c.Run(); }
     /// <summary>Let a unit through gates.</summary>
     public static void SetOpens(int id, bool opens) { using var c = new Call("crowd.set_opens"u8, 2); c.Add(id); c.Add(opens); c.Run(); }
     /// <summary>Change only the pose. <c>again</c> starts its move anew when the unit already has it.</summary>
     public static void SetPose(int id, double pose, bool again = false) { using var c = new Call("crowd.set_pose"u8, 3); c.Add(id); c.Add(pose); c.Add(again); c.Run(); }
+    /// <summary>Size a unit is drawn in, 1 as made. The room it takes on the ground stays.</summary>
+    public static void SetScale(int id, double scale) { using var c = new Call("crowd.set_scale"u8, 2); c.Add(id); c.Add(scale); c.Run(); }
     /// <summary>Walking speed in metres per second.</summary>
     public static void SetSpeed(int id, double speed) { using var c = new Call("crowd.set_speed"u8, 2); c.Add(id); c.Add(speed); c.Run(); }
     /// <summary>Change sides.</summary>
     public static void SetTeam(int id, int team) { using var c = new Call("crowd.set_team"u8, 2); c.Add(id); c.Add(team); c.Run(); }
     /// <summary>Nothing blocks the view between two points.</summary>
     public static bool Sight(Vector3 from, Vector3 to) { using var c = new Call("crowd.sight"u8, 2); c.Add(from); c.Add(to); return c.Bool(); }
-    /// <summary>What many units are doing, as bits: 1 moving, 2 arrived, 4 there is no way, 8 stopped by a wall or fence that can be broken.</summary>
+    /// <summary>What many units are doing, as bits: 1 moving, 2 arrived, 4 there is no way, 8 stopped by a wall or fence that can be broken, 16 thrown through the air.</summary>
     public static List<int> States(List<int> ids) { using var c = new Call("crowd.states"u8, 1); c.Add(Variant.FromList(ids)); return c.Run().ToList<int>(); }
     /// <summary>Drop the order and stand still.</summary>
     public static void Stop(int id) { using var c = new Call("crowd.stop"u8, 1); c.Add(id); c.Run(); }
+    /// <summary>Throw a unit, also a ghost, through the air, by a blast for example. Walls stop it. Until it lies still it follows no orders and <c>states</c> has bit 16.</summary>
+    public static void Throw(int id, Vector3 velocity) { using var c = new Call("crowd.throw"u8, 2); c.Add(id); c.Add(velocity); c.Run(); }
     /// <summary>Forget the ground of an area, in blocks of 32 m. Units there stay where they are.</summary>
     public static void UnloadCells(Vector3 corner, Vector3 size) { using var c = new Call("crowd.unload_cells"u8, 2); c.Add(corner); c.Add(size); c.Run(); }
     /// <summary>Middle of the wall cell that stops the unit.</summary>
@@ -153,6 +157,8 @@ public static partial class Land
     public static bool IsLoaded(Vector3 point) { using var c = new Call("land.is_loaded"u8, 1); c.Add(point); return c.Bool(); }
     /// <summary>Load the ground around a point at once, before units are put there. For starts and jumps; it can take a moment.</summary>
     public static void LoadNow(Vector3 point, double radius = 200) { using var c = new Call("land.load_now"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
+    /// <summary>No grass, flowers or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again.</summary>
+    public static void Mow(Vector3 point, double radius) { using var c = new Call("land.mow"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
     /// <summary>Make the landscape of a recipe file, see LAND.md. Takes about a second; people and changes of an earlier one are dropped.</summary>
     public static void Open(string recipe, int seed = 1) { using var c = new Call("land.open"u8, 2); c.Add(recipe); c.Add(seed); c.Run(); }
     /// <summary>Towns, villages and farms as maps: name, kind, position, radius, people. <c>kind</c> is a name of the recipe's <c>places</c>.</summary>

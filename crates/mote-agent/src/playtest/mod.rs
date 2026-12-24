@@ -73,6 +73,19 @@ impl PlaytestOptions {
     }
 }
 
+static KEPT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Playtests of this process are written into this folder instead of `playtests` in the project.
+pub fn keep_in(folder: std::path::PathBuf) {
+    let _ = KEPT.set(folder);
+}
+
+/// Where the playtests of a project are.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn folder(root: &std::path::Path) -> std::path::PathBuf {
+    KEPT.get().cloned().unwrap_or_else(|| root.join("playtests"))
+}
+
 /// Begin the playtest that waits in `Session::chat`, if there is one.
 pub fn begin(s: &mut Session) -> Result<(), String> {
     if let (Some(o), None) = (s.chat.clone(), &s.playtest) {
@@ -218,12 +231,12 @@ impl Playtest {
             let base = if o.name.is_empty() { chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string() } else { o.name.clone() };
             let mut name = base.clone();
             for n in 2.. {
-                if !root.join("playtests").join(&name).exists() {
+                if !folder(&root).join(&name).exists() {
                     break;
                 }
                 name = format!("{base}_{n}");
             }
-            (Store::new(root.join("playtests").join(&name))?, name)
+            (Store::new(folder(&root).join(&name))?, name)
         };
         #[cfg(target_arch = "wasm32")]
         let (store, name) = (Store::default(), o.name.clone());

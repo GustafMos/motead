@@ -5,6 +5,7 @@
 //! Files are parsed once per thread and shared; call [`invalidate`] when one changes.
 
 pub mod crowd;
+pub mod cut;
 pub mod extra;
 pub mod human;
 mod load;
@@ -213,6 +214,17 @@ impl Model {
 /// Meshes and own materials of a `MeshInstance3D` or `MultiMeshInstance3D`. The node's
 /// `material` property is not applied here.
 pub fn node_parts(w: &World, id: NodeId) -> Result<Vec<Part>, String> {
+    let mut parts = whole_parts(w, id)?;
+    let cuts = cut::cuts(w.node(id).v(nodes::MeshInstance3D::cuts))?;
+    if !cuts.is_empty() {
+        for p in &mut parts {
+            p.mesh = Arc::new(cut::cut(&p.mesh, &cuts));
+        }
+    }
+    Ok(parts)
+}
+
+fn whole_parts(w: &World, id: NodeId) -> Result<Vec<Part>, String> {
     use nodes::MeshInstance3D as M;
     let n = w.node(id);
     let one = |mesh| Ok(vec![Part { mesh, material: default_material() }]);

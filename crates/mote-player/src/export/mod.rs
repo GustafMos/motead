@@ -35,7 +35,8 @@ pub struct ExportOptions {
     pub scripts: Option<PathBuf>,
     /// Web: compile scripts to wasm code. Several times faster scripts, larger download.
     pub aot: bool,
-    /// Web: keep `window.mote` for agents. Not for players.
+    /// For developers, never for players. Web: keep `window.mote` for agents. Windows, macOS and Linux: the project as open
+    /// files, with the chat, the agent server and hot reload of `mote play`, on computers without the engine and the SDK.
     pub dev: bool,
     /// Web: on claude.ai, the owner of the page can talk to Claude while playing.
     pub talk: bool,
@@ -114,7 +115,7 @@ pub fn export(root: &Path, target: &str, out: &Path, options: &ExportOptions) ->
     prepare_out(root, out)?;
     let mut job = Job { root, out, slug: slug(&settings.name), settings, options, notes: vec![] };
     if target == "web" { bundle::web(&mut job, has_scripts)? } else { bundle::desktop(&mut job, target, has_scripts)? }
-    std::fs::write(out.join(licenses::FILE), licenses::text(root, &job.settings, has_scripts)).map_err(|e| format!("{}: {e}", out.display()))?;
+    std::fs::write(out.join(licenses::FILE), licenses::text(root, &job.settings, has_scripts, has_scripts && options.dev && target != "web")).map_err(|e| format!("{}: {e}", out.display()))?;
 
     let mut report = Report { target: target.into(), dir: out.into(), notes: job.notes, ..Default::default() };
     list(out, "", &mut report.files);
@@ -200,6 +201,8 @@ fn list(dir: &Path, prefix: &str, out: &mut BTreeMap<String, u64>) {
 
 /// Never needed by a running game.
 const SOURCES: &[&str] = &["cs", "csproj", "sln", "slnx", "md", "test", "replay", "psd", "xcf", "kra", "ase", "aseprite", "blend", "blend1", "bak", "log", "gitignore", "zip", "py", "sh", "ps1", "bat"];
+/// Those of them that are worked on with an open project.
+const OPEN: &[&str] = &["cs", "csproj", "md", "test"];
 /// Files that name others.
 const TEXT: &[&str] = &["scene", "html", "css", "cs", "toml", "json", "anim", "frames", "tileset", "mat", "env", "wgsl", "gltf", "svg", "txt", "csv"];
 /// Large kinds, for which it is worth telling when nobody seems to use them.
@@ -216,13 +219,25 @@ fn texts(root: &Path, all: &[String]) -> Vec<String> {
 
 /// The files a player needs, as one pack.
 fn pack(root: &Path, settings: &Settings, notes: &mut Vec<String>) -> Result<Vec<u8>, String> {
+    let files = files(root, settings, false, notes)?;
+    Ok(mote_runtime::build_pack(files.iter().map(|(n, d)| (n.as_str(), d.as_slice()))))
+}
+
+/// The files that belong to a release. With `open` also those that only a developer needs, except what `exclude` names.
+fn files(root: &Path, settings: &Settings, open: bool, notes: &mut Vec<String>) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let assets = DirAssets(root.into());
     let all: Vec<String> = assets.list();
     let texts = texts(root, &all);
     let tools = mote_link::tools()?;
     let mut files = BTreeMap::new();
     for f in &all {
-        if mote_link::make::is_source(&tools, f) || SOURCES.contains(&ext(f).as_str()) || f.ends_with("LICENSE") || settings.export.exclude.iter().any(|p| mote_import::matches(p, f)) {
+        let work = open && OPEN.contains(&ext(f).as_str());
+        // Without its scripts the game would not compile again.
+        if work && ext(f) == "cs" {
+            files.insert(f.clone(), assets.read(f).ok_or_else(|| format!("{f}: cannot be read"))?.to_vec());
+            continue;
+        }
+        if mote_link::make::is_source(&tools, f) || !work && SOURCES.contains(&ext(f).as_str()) || f.ends_with("LICENSE") || settings.export.exclude.iter().any(|p| mote_import::matches(p, f)) {
             continue;
         }
         let data = assets.read(f).ok_or_else(|| format!("{f}: cannot be read"))?.to_vec();
@@ -260,7 +275,7 @@ fn pack(root: &Path, settings: &Settings, notes: &mut Vec<String>) -> Result<Vec
         let names: Vec<&str> = unused.iter().take(8).map(|u| u.1.as_str()).collect();
         notes.push(format!("{} files ({kb} KB) are packed although no scene, page or script names them: {}{}. If they are not needed, list them in mote.toml under [export] exclude", unused.len(), names.join(", "), if unused.len() > 8 { ", ..." } else { "" }));
     }
-    Ok(mote_runtime::build_pack(files.iter().map(|(n, d)| (n.as_str(), d.as_slice()))))
+    Ok(files)
 }
 
 /// A scene or script names the pack or one of its moves, in quotes.

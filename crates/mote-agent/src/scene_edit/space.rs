@@ -161,13 +161,16 @@ pub fn extent(w: &World, id: NodeId) -> Option<(Vec3, Vec3)> {
     let back = w.xform3(id).inverse();
     let mut out: Option<(Vec3, Vec3)> = None;
     for n in w.subtree(id).into_iter().take(400) {
-        if w.node(n).is(nodes::MultiMeshInstance3D::ID) {
-            continue;
-        }
+        let copies: Vec<Mat4> = if w.node(n).is(nodes::MultiMeshInstance3D::ID) {
+            w.node(n).v(nodes::MultiMeshInstance3D::instances).as_list().iter().take(200).map(mote_model::instance_transform).collect()
+        } else {
+            vec![Mat4::IDENTITY]
+        };
         let Some((a, b)) = piece(w, n) else { continue };
-        let x = back * w.xform3(n);
-        for c in corners(a, b).map(|p| x.transform_point3(p)) {
-            out = Some(out.map_or((c, c), |(lo, hi)| (lo.min(c), hi.max(c))));
+        for x in copies.into_iter().map(|c| back * w.xform3(n) * c) {
+            for c in corners(a, b).map(|p| x.transform_point3(p)) {
+                out = Some(out.map_or((c, c), |(lo, hi)| (lo.min(c), hi.max(c))));
+            }
         }
     }
     out

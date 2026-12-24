@@ -317,3 +317,11 @@ fn noise3(p: vec3<f32>) -> f32 {
 fn fbm3(p: vec3<f32>) -> f32 {
     return noise3(p) * 0.533 + noise3(p * 2.03 + 17.1) * 0.267 + noise3(p * 4.01 + 5.3) * 0.133 + noise3(p * 8.05 + 9.7) * 0.067;
 }
+
+/// Distance from the camera plane in metres to the nearest solid thing at a place of the picture,
+/// for materials that are blended over it.
+fn scene_depth(screen_uv: vec2<f32>) -> f32 {
+    let size = vec2<i32>(textureDimensions(solid_tex));
+    let s = textureLoad(solid_tex, clamp(vec2<i32>(screen_uv * vec2<f32>(size)), vec2<i32>(0), size - 1), 0);
+    return select(s.w + s.z, 1e6, s.w <= 0.0);
+}

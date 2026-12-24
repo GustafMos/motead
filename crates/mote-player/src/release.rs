@@ -91,6 +91,10 @@ pub fn data_dir(id: &str) -> PathBuf {
 #[cfg(feature = "window")]
 pub fn release_main() -> std::process::ExitCode {
     let mut args = std::env::args().skip(1);
+    #[cfg(feature = "tools")]
+    if std::env::args().nth(1).as_deref() == Some(mote_script::project::COMPILE) {
+        return crate::tools::compile(&args.skip(1).collect::<Vec<_>>());
+    }
     let mut options = crate::PlayOptions::default();
     let mut pack = None;
     while let Some(a) = args.next() {
@@ -112,6 +116,13 @@ pub fn release_main() -> std::process::ExitCode {
             a if a.ends_with(".pack") => pack = Some(PathBuf::from(a)),
             // Shops and systems add arguments of their own.
             _ => {}
+        }
+    }
+    #[cfg(feature = "tools")]
+    if let (None, Some(d)) = (&pack, mote_script::project::Delivered::here()) {
+        pack = Some(d.project.clone());
+        if options.scripted.is_none() {
+            options.playtest = crate::tools::delivered(&d.project);
         }
     }
     let here = pack.or_else(|| std::env::current_exe().ok());

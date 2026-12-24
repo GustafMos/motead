@@ -225,6 +225,10 @@ pub mod entry {
     pub fn uniform(b: u32, dynamic: bool) -> BindGroupLayoutEntry {
         new(b, STAGES, BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: dynamic, min_binding_size: None })
     }
+    /// The same, also for vertices.
+    pub fn everywhere(e: BindGroupLayoutEntry) -> BindGroupLayoutEntry {
+        BindGroupLayoutEntry { visibility: STAGES, ..e }
+    }
     pub fn texture(b: u32) -> BindGroupLayoutEntry {
         new(b, ShaderStages::FRAGMENT, BindingType::Texture { sample_type: TextureSampleType::Float { filterable: true }, view_dimension: TextureViewDimension::D2, multisampled: false })
     }
