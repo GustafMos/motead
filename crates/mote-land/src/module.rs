@@ -38,6 +38,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.edges", sig: "() -> List", doc: "What ends or divides the land, as maps with `kind`. \"river\": `points` on the water in the direction it runs, `half` of the width at each. \"bridge\": `bank`, `end` (both on the deck; the way over is gone), `last` (at the side of the land). \"gap\": a way through a wall, `position`, `half` of its width, `road` leads through. \"ford\": `position`. \"climb\": `foot`, `points`, `iron` (point from where it is steep), `refuge` (position of the place on it, or null), `end`." },
     GlobalDef { name: "land.bridges", sig: "() -> List", doc: "Bridges of roads and tracks that lead across, each a list of points on the deck from the ground before it to the ground behind it. What is left of broken ones is in `edges`." },
     GlobalDef { name: "land.lines", sig: "() -> List", doc: "Lines of public transport in old towns, as maps: kind (\"tram\" or \"metro\"), place (name of the town), points of the middle, round (it ends where it begins), stops as maps with position and along (which way it runs there). Trams have a track 1.55 m to each side of the middle." },
+    GlobalDef { name: "land.streets", sig: "(point: Vec3, radius: Float) -> List", doc: "Streets of towns that come that near, as maps: from, to, width, pavement (metres of it on both sides up to the houses, 0 where the town plans none). A lane that bends is several short ones." },
     GlobalDef { name: "land.squares", sig: "(point: Vec3, radius: Float) -> List", doc: "Open blocks of towns whose middle is that near, as maps: kind (\"market\" or \"park\"), position, size." },
     GlobalDef { name: "land.sketch", sig: "(corner: Vec3, metres: Float, cells: Int) -> List", doc: "A square of the land for a map, from its corner with the smallest x and z: rows of letters, `~` water, `=` road, `-` track, `#` rails, `p` paved, `w` woods, `f` field, `r` bare rock, `|` wall, `,` ford, `.` meadow. At most 256 cells wide." },
     GlobalDef { name: "land.places", sig: "(kind: Str = \"\") -> List", doc: "Towns, villages and farms as maps: name, kind, position, radius, people. `kind` is a name of the recipe's `places`." },
@@ -363,6 +364,12 @@ impl Lands {
                     ("stops", list(l.stops.iter().map(|s| map([("position", v(s.0)), ("along", Vec3::new(s.1.x as f32, 0.0, s.1.y as f32).into())])))),
                 ]))));
             }
+            "land.streets" => {
+                let (p, r) = (point(0)?, a[1].as_f64());
+                return Ok(list(land.streets.iter().filter(|s| s.a.min(s.b).cmple(p + r).all() && s.a.max(s.b).cmpge(p - r).all()).map(|s| map([
+                    ("from", ground(s.a).into()), ("to", ground(s.b).into()), ("width", (s.half * 2.0).into()), ("pavement", s.walk.into()),
+                ]))));
+            }
             "land.squares" => {
                 let (p, r) = (point(0)?, a[1].as_f64());
                 let all = land.squares.iter().map(|q| (q, "market")).chain(land.parks.iter().map(|q| (q, "park")));
@@ -563,9 +570,7 @@ impl Module for Lands {
         let part = n.str(LandMesh3D::part);
         let mut view = self.view.borrow_mut();
         if part == "near_houses" {
-            view.load_models(land, |path| {
-                w.load_resource(path, "mesh").and_then(|v| mote_model::Mesh::from_value(&v)).ok()
-            });
+            view.load_models(land, |path| mote_model::custom(w, path).ok());
         }
         view.draw(land, &self.felled, &self.hidden, part, n.f32(LandMesh3D::detail) * fine, eye, out);
     }

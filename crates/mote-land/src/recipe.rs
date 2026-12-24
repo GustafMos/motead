@@ -277,6 +277,23 @@ pub struct Place {
     pub corners: Vec<(String, f32)>,
     #[serde(default)]
     pub around_market: Vec<(String, f32)>,
+    /// The same for what faces the boulevards and the ring, where it differs: rows and corners.
+    #[serde(default)]
+    pub avenue: Vec<(String, f32)>,
+    #[serde(default)]
+    pub avenue_corners: Vec<(String, f32)>,
+    /// Rows outside of the ring, up to three quarters of the way out. Without them houses stand by themselves there.
+    #[serde(default)]
+    pub outer: Vec<(String, f32)>,
+    /// Houses that stand once each on the boulevards, in the middle of a side, the first ones nearest to the centre.
+    #[serde(default)]
+    pub grand: Vec<String>,
+    /// Metres of pavement beside boulevards. From 5 on there is room for a row of trees.
+    #[serde(default = "Place::pavement")]
+    pub pavement: f32,
+    /// How many metres lanes of the old centre bend aside at most. The houses follow in steps of a metre.
+    #[serde(default)]
+    pub bends: f32,
     /// Share of the houses `along` a road that show it their gable, with the door on the side to a long yard. They also
     /// stand less in line then, with some set far back.
     #[serde(default)]
@@ -481,10 +498,10 @@ impl Recipe {
             for b in &p.bands {
                 known("band", b, self.bands.iter().map(|b| &*b.name).collect())?;
             }
-            for h in p.houses.iter().chain(&p.rows).chain(&p.corners).chain(&p.around_market).map(|h| &h.0).chain(&p.once) {
+            for h in p.houses.iter().chain(&p.rows).chain(&p.corners).chain(&p.around_market).chain(&p.avenue).chain(&p.avenue_corners).chain(&p.outer).map(|h| &h.0).chain(&p.once).chain(&p.grand) {
                 known("house", h, self.houses.iter().map(|h| &*h.name).collect())?;
             }
-            for h in p.rows.iter().chain(&p.corners).chain(&p.around_market) {
+            for h in p.rows.iter().chain(&p.corners).chain(&p.around_market).chain(&p.avenue).chain(&p.avenue_corners).chain(&p.outer) {
                 // What stands there by the custom of a band has to fit as well.
                 for h in std::iter::once(&h.0).chain(self.bands.iter().filter_map(|b| b.houses.get(&h.0))) {
                     let h = &self.houses[self.houses.iter().position(|o| o.name == *h).ok_or_else(|| format!("house `{h}` is not declared"))?];
@@ -493,7 +510,7 @@ impl Recipe {
                     }
                 }
             }
-            for h in p.corners.iter().map(|h| &self.houses[self.house(&h.0)]).filter(|h| h.width != h.depth) {
+            for h in p.corners.iter().chain(&p.avenue_corners).map(|h| &self.houses[self.house(&h.0)]).filter(|h| h.width != h.depth) {
                 return Err(format!("house `{}` stands at corners: it must be as deep as it is wide", h.name));
             }
             if p.layout == Layout::OldTown && (p.rows.is_empty() || p.houses.is_empty()) {
@@ -580,6 +597,9 @@ impl Place {
     }
     fn core() -> f32 {
         0.6
+    }
+    fn pavement() -> f32 {
+        3.4
     }
     fn market() -> (f32, f32) {
         (56.0, 70.0)
