@@ -36,6 +36,8 @@ pub struct History {
     redo: Vec<Step>,
     /// Further changes belong to the last step.
     pub open: bool,
+    /// Something was changed or taken back, and the game's scripts have not heard of it yet.
+    pub news: bool,
 }
 
 impl Step {
@@ -87,6 +89,7 @@ impl History {
             None => step.files.push(FileText { file: scene.into(), before, after }),
         }
         s.poll_files();
+        self.news = true;
         Ok(())
     }
 
@@ -118,6 +121,7 @@ impl History {
             (if back { &mut self.undo } else { &mut self.redo }).push(step);
             return Err(e);
         }
+        self.news = true;
         let told = (step.what.clone(), if back { step.selected.0.clone() } else { step.selected.1.clone() });
         (if back { &mut self.redo } else { &mut self.undo }).push(step);
         Ok(told)
@@ -134,5 +138,8 @@ pub fn read(s: &Session, file: &str) -> Result<String, String> {
 
 fn write(s: &Session, file: &str, text: &str) -> Result<(), String> {
     let root = s.game.root().ok_or("A packed game cannot be edited.")?;
-    std::fs::write(root.join(file), text).map_err(|e| format!("{file} cannot be written: {e}"))
+    let before = read(s, file).unwrap_or_default();
+    std::fs::write(root.join(file), text).map_err(|e| format!("{file} cannot be written: {e}"))?;
+    super::keep::changed(file, &before, text);
+    Ok(())
 }

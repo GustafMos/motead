@@ -8,7 +8,7 @@ it; Control+F6 then opens the editor.
 
 ## Looking around
 
-W A S D fly, Q and E go down and up, Shift is faster. The right button looks around (in 2D it moves the picture), the
+W A S D fly, Q and E go down and up (up to 600 m above the ground), Shift is faster. The right button looks around (in 2D it moves the picture), the
 middle button slides, the wheel goes to what the mouse points at. **Game's view** goes back to the game's camera. Space
 lets the game run while you edit.
 
@@ -88,6 +88,10 @@ must not change anything. Return an empty map for "not mine", or:
 
 Only when somebody moves, turns or removes it is this written: the thing becomes a node, `also` is set, and the script
 builds without it.
+
+A game that stands still does not notice changes. If the script at the root of the scene has a method
+`public void EditChanged()`, it is called after every change and after undo, for what the game derives from the scene:
+houses that can be entered, ground under them (`Land.Build`), blocked cells.
 
 ## For tests
 

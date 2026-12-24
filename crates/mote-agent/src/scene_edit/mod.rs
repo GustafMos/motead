@@ -6,10 +6,13 @@
 //! page and the lines over the game, so the game's state never contains them.
 
 mod files;
+mod keep;
 mod panel;
 mod shelf;
 mod space;
 mod town;
+
+pub use keep::carry_on;
 
 use crate::edit::{as_written, origin};
 use crate::playtest::overlay::{Act, Overlay};
@@ -183,6 +186,9 @@ pub fn toggle(s: &mut Session) {
     with(s, |x, s| if x.open { x.close(s) } else { x.start(s) });
 }
 
+/// Metres above the ground where rising ends.
+const HIGHEST: f32 = 600.0;
+
 /// Once per frame, after the ticks and before drawing. `dt` is real time in seconds.
 pub fn update(s: &mut Session, dt: f64) {
     with(s, |x, s| x.update(s, dt));
@@ -245,6 +251,9 @@ impl Editor {
             self.bad(self.shelf.problem.clone());
         }
         self.fresh();
+        // The panels are there for a click that comes before the next picture.
+        let data = self.page(s);
+        self.panel.show(data);
     }
 
     fn close(&mut self, s: &mut Session) {
@@ -365,7 +374,10 @@ impl Editor {
                 self.moved(s, *dx, *dy);
             }
             InputEvent::MouseButton { button, pressed: true } => {
-                self.panel.update(0.0, true);
+                // What was clicked before in the same frame still counts.
+                for a in self.panel.update(0.0, true) {
+                    self.act(s, a);
+                }
                 if self.panel.covers(self.mouse.x, self.mouse.y) {
                     self.panel.event(e);
                 } else {
@@ -456,6 +468,9 @@ impl Editor {
         let ray = space::sight(s, self.mouse.x, self.mouse.y);
         let far = space::reach(s, ray);
         let along = ray.map_or(Vec3::NEG_Z, |r| r.1);
+        if steps < 0.0 && along.y < 0.0 && matches!(self.eye(s), Eye::Deep { orthogonal: false, .. }) && space::above_ground(s, ray) > HIGHEST {
+            return;
+        }
         let mouse = self.mouse - s.game.world.screen_size() / 2.0;
         self.eye(s).zoom(steps, along, far, mouse);
     }
@@ -1280,6 +1295,9 @@ impl Editor {
         for a in asked.chain(self.panel.update(dt, false)) {
             self.act(s, a);
         }
+        if std::mem::take(&mut self.history.news) {
+            self.tell_scripts(s);
+        }
         let focus = self.panel.focused();
         if focus != self.focus {
             self.commit_typed(s);
@@ -1288,6 +1306,19 @@ impl Editor {
         let marks = self.marks(s);
         self.lines.show(marks);
         self.lines.update(dt, true);
+    }
+
+    /// The game may stand still, so its scripts would not notice what was changed.
+    fn tell_scripts(&mut self, s: &mut Session) {
+        const TELL: &str = "EditChanged";
+        let w = &s.game.world;
+        let Some(host) = w.host() else { return };
+        let all: Vec<String> = w.get_node(w.root).map_or(&[][..], |r| &r.children).iter().filter(|n| w.get_node(**n).is_some_and(|x| x.script_attached) && host.has_method(w, **n, TELL)).map(|n| w.path_of(*n)).collect();
+        for node in all {
+            if let Err(e) = s.game.edit(Edit::Call { node, method: TELL.into(), args: vec![] }) {
+                self.bad(format!("{TELL}: {e}"));
+            }
+        }
     }
 
     /// Fly with the keys that games use for walking.
@@ -1309,7 +1340,12 @@ impl Editor {
                 let middle = s.game.world.screen_size() / 2.0;
                 let ray = space::sight(s, middle.x, middle.y);
                 self.pace += (space::reach(s, ray).min(1500.0) * 0.8 - self.pace) * (dt * 4.0).min(1.0);
-                self.pace.max(2.0)
+                let pace = self.pace.max(2.0);
+                // The higher, the faster would end in the haze within seconds, so rising has a pace and an end of its own.
+                if v.y > 0.0 {
+                    v.y = if space::above_ground(s, ray) > HIGHEST { 0.0 } else { v.y * (60.0 / pace).min(1.0) };
+                }
+                pace
             }
         };
         self.eye(s).fly(v * k * dt);
