@@ -340,12 +340,12 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
         if dice > want || land.near_houses.at(at).iter().any(|h| land.houses[*h as usize].distance(at) < 1.8) || built.is_near(at, 1.8) {
             continue;
         }
-        let r = rng.range(0.6, 1.35) * if road < 2.6 { 0.72 } else { 1.0 } * if row > 0.3 { 1.25 } else { 1.0 };
+        let r = lerp(0.5, 1.5, rng.f() * rng.range(0.6, 1.0)) * if road < 2.6 { 0.72 } else { 1.0 } * if row > 0.3 { 1.25 } else { 1.0 };
         // Its leaves would hang over what stands there.
         if mown.iter().any(|m| m.0.distance(at) < m.1 + r as f64) {
             continue;
         }
-        let high = r * rng.range(1.0, 1.6);
+        let high = r * rng.range(0.85, 1.75);
         let base = Vec3::new((at.x - corner.x) as f32, y - 0.15, (at.y - corner.y) as f32);
         let color = colors[rng.below(colors.len())];
         // Hawthorn and elder, wild roses, broom.
@@ -355,23 +355,52 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
     }
 }
 
-/// One bush of radius `r`: cards of leaves over half a ball.
+/// One bush of radius `r`: cards of leaves over a few balls that have grown into each other. No two have the same
+/// outline: some are thickets, some stand tall on their rods, some creep along the ground and some lean to one side.
 #[allow(clippy::too_many_arguments)]
 fn bush(b: &mut Build, base: Vec3, r: f32, high: f32, color: &str, bloom: Option<&str>, full: bool, rng: &mut Rng) {
-    let leaves = if full { 26 } else { 5 };
+    // Middle and half size of each ball, in parts of `r` and `high`.
+    let mut balls: Vec<(Vec3, Vec3)> = vec![];
+    let way = rng.range(0.0, std::f32::consts::TAU);
+    let mut ball = |angle: f32, out: f32, up: f32, wide: f32, tall: f32| balls.push((Vec3::new(angle.cos() * out, up, angle.sin() * out), Vec3::new(wide, tall, wide)));
+    match rng.below(7) {
+        // Creeping: brambles and roses.
+        0 | 1 => (0..4).for_each(|i| ball(way + rng.range(-0.5, 0.5), i as f32 * 0.62 - 0.95, 0.0, rng.range(0.42, 0.68), rng.range(0.32, 0.6))),
+        // Tall: elder and hazel, with air between the rods below.
+        2 | 3 => (0..3).for_each(|i| ball(way + i as f32 * 2.1, rng.range(0.15, 0.5), rng.range(0.3, 0.62), rng.range(0.42, 0.62), rng.range(0.6, 0.85))),
+        // Leaning away from the wind.
+        4 => (0..3).for_each(|i| ball(way + rng.range(-0.3, 0.3), i as f32 * 0.5 - 0.3, 0.1 * i as f32, 0.72 - i as f32 * 0.13, rng.range(0.85, 1.05) - i as f32 * 0.2)),
+        // A thicket: a large one, and smaller ones at its foot.
+        _ => {
+            ball(way, 0.15, 0.0, rng.range(0.6, 0.78), rng.range(0.75, 1.05));
+            (0..3).for_each(|i| ball(way + i as f32 * 1.9 + rng.range(-0.5, 0.5), rng.range(0.5, 0.85), 0.0, rng.range(0.3, 0.52), rng.range(0.3, 0.7)));
+        }
+    }
+    let whole: f32 = balls.iter().map(|(_, h)| h.x * (h.x + h.y)).sum();
+    let leaves = if full { 30 } else { 5 };
+    let (mut k, mut from, mut upto) = (0, 0.0, balls[0].1.x * (balls[0].1.x + balls[0].1.y) / whole);
     for i in 0..leaves {
-        let up = (i as f32 + 0.5) / leaves as f32;
+        let part = (i as f32 + 0.5) / leaves as f32;
+        while part > upto && k + 1 < balls.len() {
+            k += 1;
+            from = upto;
+            upto += balls[k].1.x * (balls[k].1.x + balls[k].1.y) / whole;
+        }
+        let (middle, half) = balls[k];
+        let up = ((part - from) / (upto - from)).clamp(0.02, 0.98);
         let (sin, cos) = libm::sincosf(i as f32 * 2.399_963 + rng.range(-0.4, 0.4));
         let around = (1.0 - up * up).sqrt();
         let out = Vec3::new(cos * around, up, sin * around);
-        let p = base + Vec3::new(out.x * r * 0.8, 0.25 + out.y * high * 0.72, out.z * r * 0.8);
+        let at = middle + out * half;
+        let p = base + Vec3::new(at.x * r, 0.2 + at.y * high * 0.82, at.z * r);
         let look = (out + Vec3::new(rng.range(-1.0, 1.0), rng.range(-0.3, 1.0), rng.range(-1.0, 1.0)) * 0.8).normalize_or(Vec3::Y);
-        let wide = r * if full { 0.46 } else { 0.95 } * rng.range(0.85, 1.2);
+        let wide = r * if full { 0.2 + half.x * 0.36 } else { 0.55 + half.x * 0.55 } * rng.range(0.8, 1.25);
         let u = look.cross(if look.y.abs() > 0.9 { Vec3::X } else { Vec3::Y }).normalize_or(Vec3::X) * wide;
         let v = look.cross(u).normalize_or(Vec3::Y) * wide;
-        let normal = Vec3::new(out.x * 0.7, out.y + 0.55, out.z * 0.7).normalize();
+        // Light runs over the whole bush and a little over each part of it.
+        let normal = (Vec3::new(out.x * 0.55, out.y + 0.55, out.z * 0.55) + Vec3::new(middle.x, 0.0, middle.z) * 0.45).normalize_or(Vec3::Y);
         let c = if let (Some(blossom), true) = (bloom, up > 0.3 && i % 2 == 0) { paint(blossom, rng.range(0.85, 1.0), kind::LEAVES) } else { paint(color, rng.range(0.7, 1.2), kind::LEAVES) };
-        b.quad_with([normal; 4], [p - u - v, p + u - v, p + u + v, p - u + v], [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y], c, [lerp(0.45, 1.0, up); 4]);
+        b.quad_with([normal; 4], [p - u - v, p + u - v, p + u + v, p - u + v], [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y], c, [lerp(0.42, 1.0, (at.y * 0.9 + up * 0.3).min(1.0)); 4]);
     }
     // Its rods, from the ground outwards, for when it has no leaves.
     let rods = if full { 11 } else { 3 };

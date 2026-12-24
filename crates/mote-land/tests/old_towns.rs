@@ -88,3 +88,23 @@ fn floors_are_flat_and_closed() {
     let beside = l.surface(DVec2::new(-900.0, 5640.0), 10.0, 21, For::Feet);
     assert!(beside.height.iter().any(|h| *h != -30.0 && *h != -29.5));
 }
+
+#[test]
+fn lanes_bend_and_the_houses_follow_them() {
+    let bent = RECIPE.replace(r#""around_market""#, r#""bends": 3, "pavement": 6, "outer": [["terrace", 1]], "around_market""#);
+    let l = Land::new(Recipe::parse(&bent).unwrap(), 5);
+    let (site, _) = city(&l);
+    let slanted: Vec<_> = l.streets.iter().filter(|s| s.walk > 0.0 && (s.a - s.b).abs().min_element() > 0.05).collect();
+    assert!(slanted.len() > 20, "only {} pieces of lanes bend", slanted.len());
+    let (mut close, mut mine) = (0, 0);
+    for h in l.houses.iter().filter(|h| h.site == site) {
+        mine += 1;
+        for s in &slanted {
+            let far = (0..=6).map(|k| h.distance(s.a.lerp(s.b, k as f64 / 6.0))).fold(f32::MAX, f32::min);
+            assert!(far > s.half + 0.5, "a house at {} stands {far} m from the middle of a lane", h.at);
+            if far < s.half + 3.5 { close += 1; }
+        }
+    }
+    assert!(close > slanted.len(), "{close} walls along {} bent pieces", slanted.len());
+    assert!(mine > 300, "{mine} houses");
+}

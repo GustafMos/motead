@@ -14,8 +14,8 @@ const BOULEVARD: f32 = 5.6;
 const STREET: f32 = 3.6;
 const LANE: f32 = 2.8;
 /// Metres between the edge of a street and the houses.
-pub fn walk(half: f32) -> f64 {
-    if half > 5.0 { 3.4 } else if half > 3.0 { 2.4 } else { 2.0 }
+pub fn walk(half: f32, boulevard: f32) -> f64 {
+    if half > 5.0 { boulevard as f64 } else if half > 3.0 { 2.4 } else { 2.0 }
 }
 /// Metres from the middle of a street with two tracks to the middle of each.
 pub const TRACKS: f64 = 1.55;
@@ -49,11 +49,18 @@ struct Run {
     b: f64,
     half: f32,
 }
+/// How far a street from `a` to `b` has gone aside at `t`. It lies straight at both ends, where the corners are.
+fn aside(a: f64, b: f64, most: f64, t: f64) -> f64 {
+    const STRAIGHT: f64 = 15.0;
+    let k = (t - a - STRAIGHT) / (b - a - 2.0 * STRAIGHT);
+    if (0.0..1.0).contains(&k) { most * libm::sin(k * std::f64::consts::PI).powi(2) } else { 0.0 }
+}
 impl Run {
     fn point(&self, t: f64) -> DVec2 {
         if self.east { DVec2::new(t, self.at) } else { DVec2::new(self.at, t) }
     }
 }
+type Bent = (bool, f64, f64, f64, f64);
 /// A block between the middles of its streets.
 #[derive(Clone, Copy, Debug)]
 struct Block {
@@ -174,6 +181,8 @@ impl Towns<'_> {
         // Streets from one crossing to the next, where the town reaches.
         let mut crossings: Vec<DVec2> = vec![];
         let mut built: Vec<(Run, f64, f64)> = vec![];
+        // Those that bend: along x, their line, from, to, how far.
+        let mut bent: Vec<Bent> = vec![];
         for (i, w) in runs.iter().enumerate() {
             let mut cuts = vec![w.a, w.b];
             cuts.extend(runs.iter().enumerate().filter(|(j, o)| *j != i && o.east != w.east && o.at > w.a && o.at < w.b && o.a <= w.at && o.b >= w.at).map(|o| o.1.at));
@@ -195,7 +204,25 @@ impl Towns<'_> {
                 let (x, y) = if w.east { (far.x.min(last.x), far.x.max(last.x)) } else { (far.y.min(last.y), far.y.max(last.y)) };
                 built.push((*w, x, y));
                 crossings.extend([at + far, at + last]);
-                self.streets.push(Street { a: at + w.point(x), b: at + w.point(y), half: w.half });
+                let walk = walk(w.half, p.pavement) as f32;
+                // Lanes between two rows of the old centre were never drawn with a ruler.
+                let old = w.half == LANE && if w.east { w.at > north && w.at < south && x >= west && y <= east } else { w.at > west && w.at < east && x >= north && y <= south };
+                let most = if p.bends > 0.0 && old && y - x > 48.0 {
+                    // No steeper than the steps of the houses can follow.
+                    let room = ((y - x - 30.0) * 0.075).min(p.bends as f64);
+                    if rng.f() < 0.5 { room } else { -room }
+                } else { 0.0 };
+                if most == 0.0 {
+                    self.streets.push(Street { a: at + w.point(x), b: at + w.point(y), half: w.half, walk });
+                } else {
+                    bent.push((w.east, w.at, x, y, most));
+                    let on = |t: f64| { let off = aside(x, y, most, t); at + w.point(t) + if w.east { DVec2::new(0.0, off) } else { DVec2::new(off, 0.0) } };
+                    let steps = ((y - x) / 6.0).ceil();
+                    for k in 0..steps as usize {
+                        let t = |k: usize| x + (y - x) * k as f64 / steps;
+                        self.streets.push(Street { a: on(t(k)), b: on(t(k + 1)), half: w.half, walk });
+                    }
+                }
             }
         }
         if crossings.is_empty() {
@@ -208,13 +235,13 @@ impl Towns<'_> {
             for q in w.points.windows(2).filter(|q| q[0].town != q[1].town) {
                 let gate = if q[0].town { q[0].at } else { q[1].at };
                 if let Some(c) = crossings.iter().min_by(|a, b| a.distance(gate).total_cmp(&b.distance(gate))) {
-                    self.streets.push(Street { a: *c, b: gate, half: w.kind.half() });
+                    self.streets.push(Street { a: *c, b: gate, half: w.kind.half(), walk: 0.0 });
                 }
             }
         }
         self.squares.push((at + square / 2.0, square / 2.0));
         self.lines_of(p, site, at, &built, (west, east, north, south));
-        self.closed(n, &s, site, at, &built, blocks, square, rng);
+        self.closed(n, &s, site, at, &built, &bent, blocks, square, rng);
     }
 
     /// Tram lines along the boulevard from north to south and around the ring, and the underground from west to east.
@@ -292,11 +319,13 @@ impl Towns<'_> {
 
     /// Rows of houses around every block.
     #[allow(clippy::too_many_arguments)]
-    fn closed(&mut self, n: &Network, s: &Site, site: usize, at: DVec2, built: &[(Run, f64, f64)], mut blocks: Vec<Block>, square: DVec2, rng: &mut Rng) {
+    fn closed(&mut self, n: &Network, s: &Site, site: usize, at: DVec2, built: &[(Run, f64, f64)], bent: &[Bent], mut blocks: Vec<Block>, square: DVec2, rng: &mut Rng) {
         let p = &self.r.places[s.place];
         let r = self.r;
         let kinds = |list: &[(String, f32)]| -> Vec<(usize, f64, f32)> { list.iter().map(|h| { let k = r.house_in(s.band, r.house(&h.0)); (k, r.houses[k].width as f64, h.1) }).collect() };
         let (rows, corners, market, loose) = (kinds(&p.rows), kinds(&p.corners), kinds(&p.around_market), kinds(&p.houses));
+        let or = |list: &[(String, f32)], other: &[(usize, f64, f32)]| if list.is_empty() { other.to_vec() } else { kinds(list) };
+        let (avenue, avenue_corners, outer) = (or(&p.avenue, &rows), or(&p.avenue_corners, &corners), kinds(&p.outer));
         let mut once: Vec<usize> = p.once.iter().map(|h| r.house_in(s.band, r.house(h))).collect();
         once.reverse();
         // The church in the square stands at its far side.
@@ -307,6 +336,7 @@ impl Towns<'_> {
         blocks.sort_by(|a, b| a.middle().length().total_cmp(&b.middle().length()));
         // The town hall looks at the square.
         let hall = once.pop();
+        let mut grand: Vec<usize> = p.grand.iter().rev().map(|h| r.house_in(s.band, r.house(h))).collect();
         // How wide the street at a side of a block is; none where it was not built. Sides are -z, -x, +z, +x, as fronts are numbered.
         let street = |b: &Block, side: usize| -> Option<f32> {
             let (east, line, lo, hi) = match side { 0 => (true, b.lo.y, b.lo.x, b.hi.x), 1 => (false, b.lo.x, b.lo.y, b.hi.y), 2 => (true, b.hi.y, b.lo.x, b.hi.x), _ => (false, b.hi.x, b.lo.y, b.hi.y) };
@@ -331,7 +361,7 @@ impl Towns<'_> {
                 continue;
             }
             // The outer walls of the rows.
-            let off = |k: usize| sides[k].map_or(4.0, |h| (h as f64 + walk(h)).ceil());
+            let off = |k: usize| sides[k].map_or(4.0, |h| (h as f64 + walk(h, p.pavement)).ceil());
             let (lo, hi) = (b.lo + DVec2::new(off(1), off(0)), b.hi - DVec2::new(off(3), off(2)));
             let room = hi - lo;
             if room.min_element() < 14.0 {
@@ -348,6 +378,7 @@ impl Towns<'_> {
                 if sides[k].is_none() || sides[before].is_none() || corners.is_empty() || !b.old && rng.f() > 0.75 {
                     continue;
                 }
+                let corners = if sides[k].or(sides[before]).is_some_and(|h| h.max(sides[before].unwrap_or(0.0)) > 5.0) || !b.old && !outer.is_empty() { &avenue_corners } else { &corners };
                 let kind = corners[rng.weighted(corners.iter().map(|c| c.2))];
                 let size = kind.1;
                 if size * 2.0 > room.min_element() + 0.1 && k % 2 == 1 {
@@ -379,18 +410,27 @@ impl Towns<'_> {
                         if last - t >= wide {
                             let q = at + from + along * m + out * deep(h) / 2.0;
                             if self.put(n, site, h, q, k as u8, rng) {
-                                self.row(n, site, at + from, along, out, k, (t, m - wide / 2.0), &market, false, rng);
-                                self.row(n, site, at + from, along, out, k, (m + wide / 2.0, last), &market, false, rng);
+                                self.row(n, site, at + from, along, out, k, (t, m - wide / 2.0), &market, false, &[], at, rng);
+                                self.row(n, site, at + from, along, out, k, (m + wide / 2.0, last), &market, false, &[], at, rng);
                                 continue;
                             }
                         }
                     }
                 }
                 if faces {
-                    self.row(n, site, at + from, along, out, k, (t, last), &market, false, rng);
-                } else if b.old || half > 5.0 {
+                    self.row(n, site, at + from, along, out, k, (t, last), &market, false, &[], at, rng);
+                } else if let Some((h, m)) = grand.last().filter(|h| half > 5.0 && last - t >= r.houses[**h].width as f64 + 4.0).map(|h| (*h, ((t + last) / 2.0).round()))
+                    .filter(|&(h, m)| self.put(n, site, h, at + from + along * m + out * deep(h) / 2.0, k as u8, rng)) {
+                    grand.pop();
+                    let wide = r.houses[h].width as f64 / 2.0;
+                    self.row(n, site, at + from, along, out, k, (t, m - wide), &avenue, false, &[], at, rng);
+                    self.row(n, site, at + from, along, out, k, (m + wide, last), &avenue, false, &[], at, rng);
+                } else if b.old || half > 5.0 || !outer.is_empty() && b.middle().length() < s.radius as f64 * 0.75 {
                     // One way into the yard on two of the sides.
-                    self.row(n, site, at + from, along, out, k, (t, last), &rows, k % 2 == 0, rng);
+                    let list = if half > 5.0 { &avenue } else if b.old { &rows } else { &outer };
+                    let line = [b.lo.y, b.lo.x, b.hi.y, b.hi.x][k];
+                    let bends: Vec<Bent> = bent.iter().filter(|q| q.0 == (k % 2 == 0) && q.1 == line).copied().collect();
+                    self.row(n, site, at + from, along, out, k, (t, last), list, k % 2 == 0, &bends, at, rng);
                 } else {
                     // Farther out houses stand by themselves, and there are those a town has only once.
                     while t + 6.0 < last {
@@ -410,7 +450,7 @@ impl Towns<'_> {
 
     /// One row, wall to wall.
     #[allow(clippy::too_many_arguments)]
-    fn row(&mut self, n: &Network, site: usize, from: DVec2, along: DVec2, out: DVec2, side: usize, (a, b): (f64, f64), list: &[(usize, f64, f32)], gate: bool, rng: &mut Rng) {
+    fn row(&mut self, n: &Network, site: usize, from: DVec2, along: DVec2, out: DVec2, side: usize, (a, b): (f64, f64), list: &[(usize, f64, f32)], gate: bool, bends: &[Bent], town: DVec2, rng: &mut Rng) {
         if list.is_empty() || b - a < 6.0 {
             return;
         }
@@ -423,7 +463,13 @@ impl Towns<'_> {
             let (kind, wide, _) = list[*k];
             if i == gap { t += left; }
             let deep = self.r.houses[kind].depth as f64;
-            self.put(n, site, kind, from + along * (t + wide / 2.0) + out * deep / 2.0, side as u8, rng);
+            // Where the lane bends towards the house it steps back, and forward where the lane goes away.
+            let back = bends.iter().map(|&(east, _, a, b, most)| {
+                let on = |t: f64| { let q = from + along * t - town; aside(a, b, most, if east { q.x } else { q.y }) * if east { out.y } else { out.x } };
+                (0..=4).map(|i| on(t + wide * i as f64 / 4.0)).fold(f64::MIN, f64::max)
+            }).fold(None, |m: Option<f64>, d| Some(m.map_or(d, |m| if d.abs() > m.abs() { d } else { m })));
+            let back = back.map_or(0.0, |d| (d - 0.4).ceil());
+            self.put(n, site, kind, from + along * (t + wide / 2.0) + out * (deep / 2.0 + back), side as u8, rng);
             t += wide;
         }
     }
