@@ -1725,9 +1725,10 @@ fn cards(b: &mut Build, foot: Vec3, turn: f32, half: f32, high: f32, (from, to):
         b.quad_with([Vec3::new(-side.z, 0.0, side.x); 4], [foot - side_, foot + side_, foot + side_ + up, foot - side_ + up], [uv(from + 0.002, 0.002), uv(to - 0.002, 0.002), uv(to - 0.002, 0.998), uv(from + 0.002, 0.998)], color, [1.0; 4]);
     }
 }
-/// The color of a card: how light it is, up to 1.25, and in blue whether it keeps its leaves in winter.
+/// The color of a card: how light it is, up to 1.25, and in blue whether it keeps its leaves in winter. Green runs from 0 to 1
+/// along a card with a piece of a grove, so that its ends can be rounded, and stays in the middle for a single tree.
 fn tinted(tone: f32, pointed: bool, evergreen: bool) -> [u8; 4] {
-    [byte(tone * 0.8), byte(tone * 0.8), 255 * evergreen as u8, byte(if pointed { kind::FAR_POINTED } else { kind::FAR_ROUND })]
+    [byte(tone * 0.8), 128, 255 * evergreen as u8, byte(if pointed { kind::FAR_POINTED } else { kind::FAR_ROUND })]
 }
 /// Woods so far away that no tree is seen alone: a card for many of them, wherever the ground knows of woods.
 fn groves(land: &Land, k: Key, corner: DVec2) -> Woods {
@@ -1766,6 +1767,10 @@ fn groves(land: &Land, k: Key, corner: DVec2) -> Woods {
         let tone = rng.range(0.78, 1.1);
         let color = tinted(tone, dark, dark);
         cards(&mut b, Vec3::new(q.x, y - 1.0, q.y), rng.range(0.0, 3.2), wide / 2.0, high, (from, from + wide / GROVE), trees.len() + !dark as usize, color, 1.7);
+        let ends = b.v.len() - 8;
+        for (i, v) in b.v[ends..].iter_mut().enumerate() {
+            v.color[1] = if matches!(i % 4, 1 | 2) { 255 } else { 0 };
+        }
     }
     Woods { all: b.done(), single: vec![] }
 }
