@@ -440,7 +440,7 @@ impl Hub {
                         return;
                     }
                     _ = tokio::time::sleep(Duration::from_secs(1)) => {
-                        let rtt = c.paths().iter().filter(|p| p.is_selected()).filter_map(|p| p.rtt()).min();
+                        let rtt = c.paths().iter().filter(|p| p.is_selected()).map(|p| p.rtt()).min();
                         if let Some(r) = rtt {
                             ping.store((r.as_millis() as u32).max(1), Ordering::Relaxed);
                         }
@@ -494,7 +494,7 @@ async fn read(mut s: RecvStream, peer: Peer, events: mpsc::Sender<WireEvent>) ->
         let mut data = Vec::with_capacity(n.min(64 << 10));
         while data.len() < n {
             match s.read_chunk((n - data.len()).min(256 << 10)).await {
-                Ok(Some(c)) => data.extend_from_slice(&c.bytes),
+                Ok(Some(c)) => data.extend_from_slice(&c),
                 _ => return Some(()),
             }
         }

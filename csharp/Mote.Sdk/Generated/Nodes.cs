@@ -1862,6 +1862,8 @@ public partial class UILayer : Node
     public void SetStyle(string target, string property, string value) { using var c = new Call(this, "set_style"u8, 3); c.Add(target); c.Add(property); c.Add(value); c.Run(); }
     /// <summary>Set an attribute.</summary>
     public void SetAttribute(string target, string name, string value) { using var c = new Call(this, "set_attribute"u8, 3); c.Add(target); c.Add(name); c.Add(value); c.Run(); }
+    /// <summary>Put text on the clipboard of the computer, as Ctrl C does.</summary>
+    public void Copy(string text) { using var c = new Call(this, "copy"u8, 1); c.Add(text); c.Run(); }
     /// <summary>Current value of an input, slider, checkbox or select.</summary>
     public Variant GetValue(string target) { using var c = new Call(this, "get_value"u8, 1); c.Add(target); return c.Run(); }
     /// <summary>Set the value of an input, slider, checkbox or select.</summary>

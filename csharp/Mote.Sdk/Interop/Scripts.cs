@@ -13,6 +13,8 @@ internal static class Scripts
     static readonly Dictionary<string, ScriptInfo> _byName = new();
     static readonly Dictionary<Type, ScriptInfo> _byType = new();
     internal static readonly List<StaticInfo> Statics = new();
+    /// <summary>What empties the static [Cache] fields.</summary>
+    internal static readonly List<System.Action> Forget = new();
     /// <summary>Node whose code runs now; named in log lines.</summary>
     internal static Node? Current;
 

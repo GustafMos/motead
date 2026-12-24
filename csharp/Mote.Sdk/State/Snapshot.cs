@@ -360,6 +360,12 @@ internal sealed class Loader
             if (r.Node != 0) Read(Scripts.Find(r.Obj!.GetType())!.AllFields, r.Schema, r.Obj, _names[r.Name]);
             else Heap.Of(r.Obj!).Fill(this, r.Obj!);
         }
+        // What scripts worked out before belongs to the game that is gone.
+        if (_reload) return;
+        foreach (var f in Scripts.Forget) f();
+        foreach (var n in Table.Slots)
+            if (n != null)
+                for (var i = Scripts.Find(n.GetType()); i != null; i = i.BaseType is { } b ? Scripts.Find(b) : null) i.Forget?.Invoke(n);
     }
     int _schema;
 

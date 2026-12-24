@@ -15,6 +15,9 @@ use std::collections::BTreeMap;
 
 /// Group of nodes that belong to one computer, with everything below them: they may differ between players.
 pub const LOCAL: &str = "local";
+/// Group of nodes that are shared themselves, while everything below them is local: a game whose rules live in one
+/// script and whose nodes only show them.
+pub const LOCAL_CHILDREN: &str = "local_children";
 /// More players than this cannot take part.
 pub const SEATS: u8 = 16;
 
@@ -247,7 +250,9 @@ impl World {
         while let Some(id) = todo.pop() {
             if !self.is_local(id) {
                 out.push(id);
-                todo.extend(self.node(id).children.iter().rev().copied());
+                if !self.in_group(id, LOCAL_CHILDREN) {
+                    todo.extend(self.node(id).children.iter().rev().copied());
+                }
             }
         }
         out

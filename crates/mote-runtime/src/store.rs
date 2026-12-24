@@ -9,6 +9,7 @@ use mote_core::{NodeId, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub trait Store {
     /// User data and the saved games that exist.
@@ -368,16 +369,16 @@ pub struct Begin {
     pub save: String,
     /// State of the host's computer, when the game was joined.
     #[serde(default, with = "text", skip_serializing_if = "<[u8]>::is_empty")]
-    pub moment: Rc<[u8]>,
+    pub moment: Arc<[u8]>,
 }
 
 /// Bytes as base64.
 mod text {
     use super::*;
-    pub fn serialize<S: serde::Serializer>(b: &Rc<[u8]>, s: S) -> Result<S::Ok, S::Error> {
+    pub fn serialize<S: serde::Serializer>(b: &Arc<[u8]>, s: S) -> Result<S::Ok, S::Error> {
         s.serialize_str(&base64(b))
     }
-    pub fn deserialize<'a, D: serde::Deserializer<'a>>(d: D) -> Result<Rc<[u8]>, D::Error> {
+    pub fn deserialize<'a, D: serde::Deserializer<'a>>(d: D) -> Result<Arc<[u8]>, D::Error> {
         let s = <String as serde::Deserialize>::deserialize(d)?;
         unbase64(&s).map(Into::into).ok_or_else(|| serde::de::Error::custom("damaged text"))
     }

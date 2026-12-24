@@ -25,6 +25,8 @@ public sealed class ScriptInfo
     public byte Callbacks;
     /// <summary>Methods marked [Order].</summary>
     public string[] Orders = Array.Empty<string>();
+    /// <summary>Empties the fields marked [Cache].</summary>
+    public Action<Node>? Forget;
 
     Field[]? _all;
     Node? _pristine;
@@ -69,6 +71,8 @@ public static class Gen
 {
     public static void Script(ScriptInfo i) => Scripts.Add(i);
     /// <summary>Static fields of a class; called twice when only some are reachable from outside.</summary>
+    /// <summary>Empties the static [Cache] fields of a class.</summary>
+    public static void Forget(System.Action how) => Scripts.Forget.Add(how);
     public static void Statics(string name, params Field[] fields)
     {
         var i = Scripts.Statics.FindIndex(s => s.Name == name);

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// A change made to the running game from outside, recorded so replays contain it.
 /// Nodes are named by path.
@@ -140,7 +141,7 @@ impl Edit {
 
 #[derive(Clone)]
 pub(crate) struct Snap {
-    pub data: Rc<[u8]>,
+    pub data: Arc<[u8]>,
     /// Restoring gives exactly the same future; false while a script waits in an `await`.
     pub exact: bool,
 }

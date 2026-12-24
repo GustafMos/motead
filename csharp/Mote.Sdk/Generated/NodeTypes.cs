@@ -147,7 +147,7 @@ internal static class NodeTypes
         new string[] {  },
         new string[] { "get_next_position", "is_navigation_finished", "is_target_reachable" },
         new string[] { "play", "stop", "seek" },
-        new string[] { "set_data", "set_text", "set_class", "set_style", "set_attribute", "get_value", "set_value", "grab_focus", "click", "get_rect", "element_at", "get_scroll", "set_scroll", "scroll_into_view", "get_offset", "set_offset", "show", "hide" },
+        new string[] { "set_data", "set_text", "set_class", "set_style", "set_attribute", "copy", "get_value", "set_value", "grab_focus", "click", "get_rect", "element_at", "get_scroll", "set_scroll", "scroll_into_view", "get_offset", "set_offset", "show", "hide" },
     };
 
     /// <summary>An object for a node without a script.</summary>

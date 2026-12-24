@@ -45,10 +45,15 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
+    /// <summary>Marked [Cache], or in a class that is: filled by anybody, always with the same.</summary>
+    static bool IsCache(ISymbol s) => s.Has("CacheAttribute") || s.ContainingType is { } t && t.Has("CacheAttribute");
+
     sealed class Run
     {
         readonly ConcurrentDictionary<ISymbol, ConcurrentQueue<Fact>> _facts = new(SymbolEqualityComparer.Default);
         readonly ConcurrentDictionary<ISymbol, ConcurrentBag<IMethodSymbol>> _overrides = new(SymbolEqualityComparer.Default);
+        /// <summary>Lambdas and methods that are handed to a parameter marked [Order] (true) or [Local].</summary>
+        readonly ConcurrentDictionary<ISymbol, bool> _given = new(SymbolEqualityComparer.Default);
         volatile bool _used;
 
         internal void Register(CompilationStartAnalysisContext c)
@@ -56,7 +61,7 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
             c.RegisterSymbolAction(Method, SymbolKind.Method);
             c.RegisterSymbolAction(x => _used |= x.Symbol.Has("LocalAttribute"), SymbolKind.Field, SymbolKind.Property, SymbolKind.NamedType);
             c.RegisterOperationAction(Invocation, OperationKind.Invocation);
-            c.RegisterOperationAction(x => Add(x, Does.Calls, ((IMethodReferenceOperation)x.Operation).Method), OperationKind.MethodReference);
+            c.RegisterOperationAction(x => { if (Given(x.Operation) is { } to) _given.TryAdd(((IMethodReferenceOperation)x.Operation).Method.OriginalDefinition, to.Has("OrderAttribute")); else Add(x, Does.Calls, ((IMethodReferenceOperation)x.Operation).Method); }, OperationKind.MethodReference);
             c.RegisterOperationAction(x => { if (((IObjectCreationOperation)x.Operation).Constructor is { } k) Call(x, k); }, OperationKind.ObjectCreation);
             c.RegisterOperationAction(Reference, OperationKind.FieldReference, OperationKind.PropertyReference);
             c.RegisterOperationAction(x => Write(x, ((IAssignmentOperation)x.Operation).Target), OperationKind.SimpleAssignment, OperationKind.CompoundAssignment, OperationKind.CoalesceAssignment);
@@ -79,7 +84,17 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
         {
             var from = c.ContainingSymbol;
             if (from is not IMethodSymbol) return;
+            // A lambda for a parameter marked [Order] runs in an order, whoever makes it; the same for [Local].
+            for (var o = c.Operation; o != null; o = o.Parent)
+                if (o is IAnonymousFunctionOperation f && Given(f) is { } to) { from = f.Symbol; _given.TryAdd(from.OriginalDefinition, to.Has("OrderAttribute")); break; }
             _facts.GetOrAdd(from.OriginalDefinition, _ => new()).Enqueue(new(what, of.OriginalDefinition, (at ?? c.Operation.Syntax).GetLocation()));
+        }
+
+        static IParameterSymbol? Given(IOperation f)
+        {
+            var p = f.Parent;
+            while (p is IDelegateCreationOperation or IConversionOperation or IParenthesizedOperation) p = p.Parent;
+            return p is IArgumentOperation { Parameter: { } to } && (to.Has("OrderAttribute") || to.Has("LocalAttribute")) ? to : null;
         }
 
         void Call(OperationAnalysisContext c, IMethodSymbol m) => Add(c, m.ReturnsVoid || m.MethodKind == MethodKind.Constructor || c.Operation.Parent is IExpressionStatementOperation ? Does.Calls : Does.UsesResult, m);
@@ -145,7 +160,7 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
             {
                 case IFieldReferenceOperation or IPropertyReferenceOperation:
                     var r = (IMemberReferenceOperation)o;
-                    if (r.Member.Has("PerPlayerAttribute")) return null;
+                    if (r.Member.Has("PerPlayerAttribute") || IsCache(r.Member)) return null;
                     var t = r.Member.ContainingType;
                     if (r is IPropertyReferenceOperation { Property.IsIndexer: true }) return Held(r.Instance);
                     if (IsLocal(r.Member) || t == null || t.IsTupleType) return IsLocal(r.Member) ? null : Held(r.Instance);
@@ -184,8 +199,8 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
             var all = _facts.Keys.OfType<IMethodSymbol>().ToList();
             static bool Input(IMethodSymbol m) => m.Name == "_Input" && m.IsOverride || m.Name == "_SharedLoaded";
             var alone = Reach(all.Where(m => Callback(m) && !IsLocal(m)));
-            var shared = Reach(all.Where(m => m.Has("OrderAttribute") || Callback(m) && !IsLocal(m)));
-            var local = Reach(all.Where(m => IsLocal(m) || Input(m)));
+            var shared = Reach(all.Where(m => m.Has("OrderAttribute") || _given.TryGetValue(m, out var o) && o || Callback(m) && !IsLocal(m)));
+            var local = Reach(all.Where(m => IsLocal(m) || Input(m) || _given.TryGetValue(m, out var o) && !o));
             var said = new HashSet<Location>();
             foreach (var m in shared.Keys)
                 foreach (var f in _facts[m])

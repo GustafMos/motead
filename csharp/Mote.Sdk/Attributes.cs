@@ -35,11 +35,20 @@ namespace Mote
     public sealed class NotSavedAttribute : Attribute { }
 
     /// <summary>
+    /// Remembers something that can be worked out again from the rest of the game at any time, and always comes out the
+    /// same. It is not saved, is emptied when a game is loaded or rewound, and in a game that several computers
+    /// share, [Local] code may fill it, too. On a class: all of its fields do.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Class)]
+    public sealed class CacheAttribute : Attribute { }
+
+    /// <summary>
     /// Belongs to the computer it is on, not to the game that players share: what is selected, where the
     /// camera looks, which panel is open. Such a field may differ between players. A method with it may
-    /// use such fields and must not change the shared game; it gives orders instead. See MULTIPLAYER.md.
+    /// use such fields and must not change the shared game; it gives orders instead. On a parameter for a
+    /// function: what is given there is only ever called by [Local] code. See MULTIPLAYER.md.
     /// </summary>
-    [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Method | AttributeTargets.Class | AttributeTargets.Struct)]
+    [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Method | AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Parameter)]
     public sealed class LocalAttribute : Attribute { }
 
     /// <summary>
@@ -52,9 +61,10 @@ namespace Mote
     /// <summary>
     /// What a player may want from the shared game: <c>[Order] void Build(string what, Vector3 at)</c> also gives
     /// <c>SendBuild(what, at)</c>, which runs <c>Build</c> on every computer in the same beat, with the
-    /// player's seat in <c>Net.By</c>. Alone it runs at once. See MULTIPLAYER.md.
+    /// player's seat in <c>Net.By</c>. Alone it runs at once. On a parameter for a function: what is given there
+    /// is only ever called by orders. See MULTIPLAYER.md.
     /// </summary>
-    [AttributeUsage(AttributeTargets.Method)]
+    [AttributeUsage(AttributeTargets.Method | AttributeTargets.Parameter)]
     public sealed class OrderAttribute : Attribute { }
 
     /// <summary>Accepted for Godot code; has no effect.</summary>

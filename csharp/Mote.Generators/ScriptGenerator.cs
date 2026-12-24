@@ -120,7 +120,7 @@ public sealed class ScriptGenerator : IIncrementalGenerator
             Exports = {List("ExportInfo", exports)},
             Methods = {List("MemberInfo", methods)},
             Signals = {List("MemberInfo", signals)},
-            Fields = new Mote.State.Field[] {{ {fields.TrimStart(',')} }},
+            Fields = new Mote.State.Field[] {{ {fields.TrimStart(',')} }},{(Saves.Forget(t, "o", false) is { Length: > 0 } f ? $"\n            Forget = static n => {{ var o = ({self})n;{f} }}," : "")}
         }});");
         }
 
