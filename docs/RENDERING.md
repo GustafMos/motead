@@ -102,6 +102,7 @@ A light with `shadow_enabled` is stopped by occluders:
   `shadow_max_distance`. Up to 1024 omni and spot lights in view. Up to 64 shadow map faces go to the
   nearest lights with shadows: a spot uses one, an omni six, so 64 spots or 10 omnis. The rest shine
   without shadows. All maps are drawn every frame; prefer spots, and short ranges.
+- `cloud_shadows` in the environment, 0 to 1, lets soft shadows of clouds drift over the land with the wind.
 - The sky lights the scene and shows in reflections. `physical` follows the first sun.
 - `ssao_intensity` darkens ambient light in corners, not direct light.
 - `blend` and `add` materials are sorted by their centers and cast no shadows.
@@ -131,6 +132,22 @@ Colors are linear here. `SurfaceIn`: `world_position`, `local_position`, `normal
 `color`, `screen_uv`, `depth`, `time`. `Surface`: `albedo`, `alpha`, `metallic`, `roughness`, `normal`,
 `emission`, `occlusion`. Helpers: `noise3`, `fbm3`, `hash3`. Displaced meshes are culled by their
 original bounds, and their normals stay.
+
+`displace` works in the mesh's own space. `place_in_world(position)` tells where a point stands in the world,
+and `push(metres)` turns a way in the world into one to add to `position`, whatever the turn and size of the
+instance. `wind(at, time)`, 0 to 1, is how hard a gust blows at a place of the world: long uneven waves that
+travel with the environment's `wind_direction` and `wind_speed` (`g.wind.xy`, metres a second along x and z).
+Bend grass with it and brighten it in `surface` by the same value, and one sees the gusts run over a meadow:
+
+```wgsl
+fn displace(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> {
+    let gust = wind(place_in_world(position), time);
+    return position + push(vec3<f32>(g.wind.x, 0.0, g.wind.y) * 0.06 * gust * uv.y * uv.y);
+}
+```
+
+A line `#include "shaders/shared.wgsl"` adds another file of the project, for functions that several shaders
+use. Each file is added once, whoever asks for it, and a change to it renews all shaders that include it.
 
 Materials with `"transparency": "blend"` or `"add"` can ask what is behind them.
 `distance_behind(in)` is the distance along the line of sight to the solid thing behind the surface, in

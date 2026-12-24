@@ -83,6 +83,11 @@ then. `detail` sets how far fine ones reach: 2 on a computer, 1 for phones. The 
 Where the middle of a road runs through a square of ground, `uv.x` is metres from that middle plus a hundred
 for each tenth of a metre of half its width: `to_road` in `ground.wgsl` reads both. Otherwise narrow tracks zigzag.
 
+A kind of house in the recipe can name meshes of the project for close by: `"near": ["meshes/inn.mesh"]`, with the
+front along -z and the middle of the floor at the origin. A `LandMesh3D` with the part `near_houses`, placed before
+the one with `houses`, draws them within 130 m times `detail`, colored through the instance; farther away stands
+the simple shape. `"hip": 3.5` gives that one a roof with four slopes, 3.5 m high.
+
 `Land.Sketch(corner, metres, cells)` gives rows of letters for a map: roads, water, woods, fields, paving.
 
 ## Rules of a game in it
@@ -110,7 +115,6 @@ has 1 to 3.5 million triangles.
 
 ## Not there yet
 
-- Models for houses and trees near the camera. They are made from the recipe's sizes and colors.
 - Rooms, trains, boats, weather. Rails end in tunnels at the first and last station.
 - With `msaa`, Mesa's software renderer leaves single dots between triangles on slopes; without it the same
   ground is closed. Not yet looked at on a graphics card.
