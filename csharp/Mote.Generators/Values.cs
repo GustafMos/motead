@@ -89,7 +89,7 @@ internal static class Values
     internal static string ToVariant(ITypeSymbol t, string e)
     {
         if (t.IsSdk("Variant")) return e;
-        if (Nullable(t) is { } u) return $"({e} is {{ }} v_ ? {ToVariant(u, "v_")} : default)";
+        if (Nullable(t) is { } u) return $"Gen.FromNullable<{u.Code()}>({e}, static i_ => {ToVariant(u, "i_")})";
         if (t.TypeKind == TypeKind.Enum) return $"Variant.FromEnum({e})";
         if (IsList(t, out var item, out _) && !(item.IsSdk("Variant") && t.Name == "List")) return $"Gen.FromItems<{item.Code()}>({e}, static i_ => {ToVariant(item, "i_")})";
         if (IsMap(t, out item) && !item.IsSdk("Variant")) return $"Gen.FromMap<{item.Code()}>({e}, static i_ => {ToVariant(item, "i_")})";

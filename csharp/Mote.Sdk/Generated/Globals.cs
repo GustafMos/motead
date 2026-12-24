@@ -28,8 +28,8 @@ public static partial class Audio
 /// <summary>Functions of <c>crowd</c>.</summary>
 public static partial class Crowd
 {
-    /// <summary>New unit; returns its id. <c>team</c> is 0..31. <c>look</c> is a set of bits: every <c>CrowdInstance3D</c> whose <c>look</c> shares a bit draws the unit. <c>seed</c> only reaches the shader.</summary>
-    public static int Add(Vector3 position, int team = 0, double speed = 1.5, double radius = 0.3, int look = 1, Color? color = null, double seed = 0, double scale = 1) { using var c = new Call("crowd.add"u8, 8); c.Add(position); c.Add(team); c.Add(speed); c.Add(radius); c.Add(look); c.Add(color ?? new Color(1f, 1f, 1f, 1f)); c.Add(seed); c.Add(scale); return c.Int(); }
+    /// <summary>New unit; returns its id. <c>team</c> is 0..31. <c>look</c> is a set of 64 bits, in C# <c>1L &lt;&lt; n</c>: every <c>CrowdInstance3D</c> whose <c>look</c> shares a bit draws the unit. <c>seed</c> only reaches the shader.</summary>
+    public static int Add(Vector3 position, int team = 0, double speed = 1.5, double radius = 0.3, long look = 1, Color? color = null, double seed = 0, double scale = 1) { using var c = new Call("crowd.add"u8, 8); c.Add(position); c.Add(team); c.Add(speed); c.Add(radius); c.Add(look); c.Add(color ?? new Color(1f, 1f, 1f, 1f)); c.Add(seed); c.Add(scale); return c.Int(); }
     /// <summary>Follow another unit until the gap between both is <c>reach</c>, and stay with it.</summary>
     public static void Chase(int id, int target, double reach = 0.5, bool breaks = false) { using var c = new Call("crowd.chase"u8, 4); c.Add(id); c.Add(target); c.Add(reach); c.Add(breaks); c.Run(); }
     /// <summary>Remove all units and all ground.</summary>
@@ -67,11 +67,13 @@ public static partial class Crowd
     /// <summary>A ghost stays where it is and nobody walks around it, such as a body on the ground.</summary>
     public static void SetGhost(int id, bool ghost) { using var c = new Call("crowd.set_ghost"u8, 2); c.Add(id); c.Add(ghost); c.Run(); }
     /// <summary>Change how a unit is drawn. <c>look</c> 0 hides it. <c>pose</c> chooses the move of a <c>CrowdInstance3D</c> with a model, and reaches the shader. A pose set in the tick when the unit was added counts as old: who is added lying does not fall first.</summary>
-    public static void SetLook(int id, int look, Color color, double pose = 0) { using var c = new Call("crowd.set_look"u8, 4); c.Add(id); c.Add(look); c.Add(color); c.Add(pose); c.Run(); }
+    public static void SetLook(int id, long look, Color color, double pose = 0) { using var c = new Call("crowd.set_look"u8, 4); c.Add(id); c.Add(look); c.Add(color); c.Add(pose); c.Run(); }
     /// <summary>Let a unit through gates.</summary>
     public static void SetOpens(int id, bool opens) { using var c = new Call("crowd.set_opens"u8, 2); c.Add(id); c.Add(opens); c.Run(); }
     /// <summary>Change only the pose. <c>again</c> starts its move anew when the unit already has it.</summary>
     public static void SetPose(int id, double pose, bool again = false) { using var c = new Call("crowd.set_pose"u8, 3); c.Add(id); c.Add(pose); c.Add(again); c.Run(); }
+    /// <summary>Size a unit is drawn in, 1 as made. The room it takes on the ground stays.</summary>
+    public static void SetScale(int id, double scale) { using var c = new Call("crowd.set_scale"u8, 2); c.Add(id); c.Add(scale); c.Run(); }
     /// <summary>Walking speed in metres per second.</summary>
     public static void SetSpeed(int id, double speed) { using var c = new Call("crowd.set_speed"u8, 2); c.Add(id); c.Add(speed); c.Run(); }
     /// <summary>Change sides.</summary>
