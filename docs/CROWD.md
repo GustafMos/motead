@@ -21,6 +21,7 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
   person several nodes (body, hair, weapon) and choose with bits. There are 64: in C# write `1L << n`, because
   `1 << 31` is a negative `int` and would set all bits from 31 on. `SetScale` changes the size. The shader gets `pose` and `seed`.
   With a `model` the units are rigged characters, see below.
+- **Blasts**: `Throw` sends a unit through the air until it lies still.
 - **Bodies**: `SetGhost` keeps a unit where it is and lets others walk over it.
 
 ## Rigged people

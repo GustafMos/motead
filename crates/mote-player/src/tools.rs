@@ -46,7 +46,7 @@ impl Keeper {
             }
             // Those are tried again.
             seen = now;
-            missed.iter().for_each(|f| drop(seen.remove(f)));
+            missed.iter().for_each(|f| { seen.remove(f); });
             if last {
                 return;
             }

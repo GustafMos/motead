@@ -6,6 +6,7 @@ use super::link::Message;
 use super::watch::{input_summary, near, point, position, scene_name};
 use super::{commands, notes, Line, Playtest, Toast};
 use crate::commands::Args;
+use crate::expr::{Cx, Expr};
 use crate::{Reply, Session};
 use mote_runtime::Edit;
 use serde_json::{json, Value as Json};
@@ -17,6 +18,27 @@ const REPORTS: u32 = 3;
 /// How long a message waits for another agent that has shown itself before.
 #[cfg(not(target_arch = "wasm32"))]
 const PATIENCE: f64 = 20.0;
+
+/// `talk.md` of a project: what Claude should know about the game, and from its lines `show: <expression>` the values
+/// that go along with every message.
+#[cfg(not(target_arch = "wasm32"))]
+fn guide(root: &std::path::Path) -> (String, Vec<String>) {
+    let text = std::fs::read_to_string(root.join("talk.md")).unwrap_or_default();
+    let (show, rest): (Vec<&str>, Vec<&str>) = text.lines().partition(|l| l.starts_with("show:"));
+    (rest.join("\n").trim().into(), show.iter().map(|l| l[5..].trim().into()).collect())
+}
+
+/// Those values now. One that cannot be read says why, so that the file gets corrected.
+fn shown(s: &mut Session) -> Vec<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let list = s.game.root().map(|r| guide(&r).1).unwrap_or_default();
+    #[cfg(target_arch = "wasm32")]
+    let list: Vec<String> = vec![];
+    list.into_iter().map(|t| {
+        let v = Expr::parse(&t).and_then(|e| e.eval(&mut Cx::new(&mut s.game)));
+        format!("{t} = {}", v.map_or_else(|e| format!("? ({e})"), |v| crate::show::value(&s.game.world, &v)))
+    }).collect()
+}
 
 impl Playtest {
     // ------------------------------------------------------------ from the player
@@ -46,7 +68,8 @@ impl Playtest {
     }
 
     /// What a developer would want to know who looks over the player's shoulder.
-    fn moment(&mut self, s: &Session) -> String {
+    fn moment(&mut self, s: &mut Session) -> String {
+        let shown = shown(s);
         let w = &s.game.world;
         let rate = w.settings.tick_rate as u64;
         let mut o = vec![format!("tick {} ({} into the session), scene {}{}", w.tick, notes::clock(self.t), w.current_scene, if w.paused { ", paused by the game itself" } else { "" })];
@@ -58,6 +81,9 @@ impl Playtest {
             o.push(format!("the player points at: {} ({}) {}", t.path, t.kind, t.values.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")));
         } else if let Some(u) = &self.under {
             o.push(format!("under the mouse: {u}"));
+        }
+        if !shown.is_empty() {
+            o.push(format!("values: {}", shown.join("; ")));
         }
         o.push(format!("input, last 10 s: {}", input_summary(&s.game, 10 * rate)));
         let since = w.tick.saturating_sub(10 * rate);
@@ -218,6 +244,10 @@ impl Playtest {
             let page = std::fs::read_to_string(super::folder(&root).join(last).join("notes.md")).unwrap_or_default();
             let open: Vec<&str> = page.lines().filter(|l| l.starts_with("- [ ]")).take(20).collect();
             notes = format!("\nThe playtest before this one ({last}; `playtest` op=report reads it): {}\n{}\n", commands::summary(&root, last), open.join("\n"));
+        }
+        let (about, _) = guide(&root);
+        if !about.is_empty() {
+            notes += &format!("\nAbout this game, from its talk.md:\n{about}\n");
         }
         let c = Config { root: &root, program: self.o.program.clone(), model: &self.o.model, resume: self.link.claude.session.as_deref(), notes };
         match ClaudeProcess::start(&c) {
