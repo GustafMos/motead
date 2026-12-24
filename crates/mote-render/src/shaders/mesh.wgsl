@@ -44,6 +44,8 @@ struct Surface {
     normal: vec3<f32>,
     emission: vec3<f32>,
     occlusion: f32,
+    /// Part of the reflections that is left, 1 unless changed. Thin leaves seen against the light need less.
+    specular: f32,
     /// How far it thins out like mist, 0 to 1, so that one sees what is behind. Only the foremost layer is left as a
     /// trace over it. For things that hide what `Camera3D.reveal` names; costs nothing where it is 0.
     veil: f32,
@@ -189,6 +191,7 @@ fn surface_of(v: Varying, front: bool) -> Surface {
     s.roughness = v.roughness * orm.g;
     s.emission = v.emission.rgb * sample_material(emission_tex, uv, v.world, gn).rgb;
     s.occlusion = sample_material(occlusion_tex, uv, v.world, gn).r * v.shade;
+    s.specular = 1.0;
     s.veil = 0.0;
     s.normal = gn;
     if mat.b.x > 0.5 {
@@ -270,6 +273,7 @@ fn shaded(v: Varying, s: Surface) -> vec4<f32> {
         sh.diffuse = c * (1.0 - metallic);
         sh.f0 = mix(vec3<f32>(0.04), s.albedo, metallic);
         sh.a2 = r * r * r * r;
+        sh.shine = clamp(s.specular, 0.0, 1.0);
         var ao = clamp(s.occlusion, 0.0, 1.0);
         if g.env.z > 0.5 {
             ao = min(ao, textureSampleLevel(ssao_tex, env_smp, v.pos.xy * g.viewport.zw, 0.0).r);
@@ -281,7 +285,9 @@ fn shaded(v: Varying, s: Surface) -> vec4<f32> {
         // Additive: fog dims it instead of tinting it.
         return vec4<f32>(c * (1.0 - fog_amount(v.world)), 0.0);
     }
-    return vec4<f32>(mix(c, g.fog.rgb * alpha, fog_amount(v.world)), select(alpha, edge, soft));
+    if g.haze.x > 2.5 { return vec4<f32>((s.normal * 0.5 + 0.5) * alpha, select(alpha, edge, soft)); }
+    if g.haze.x > 1.5 { return vec4<f32>(s.albedo * alpha, select(alpha, edge, soft)); }
+    return vec4<f32>(fogged(c, v.world, alpha), select(alpha, edge, soft));
 }
 
 /// Shadow maps, only for materials with holes.

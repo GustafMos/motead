@@ -15,11 +15,12 @@ struct Globals {
     env: vec4<f32>,          // sky energy, last mip level, ssao, sky kind (0 color, 1 gradient, 2 physical)
     fog: vec4<f32>,          // color, density
     fog_height: vec4<f32>,   // height, thickness, shadow distance, texel of the shadow atlas
-    sky_top: vec4<f32>,
-    sky_horizon: vec4<f32>,
-    ground: vec4<f32>,
+    sky_top: vec4<f32>,      // color, clouds
+    sky_horizon: vec4<f32>,  // color, stars
+    ground: vec4<f32>,       // color, disc of the sun
     counts: vec4<u32>,       // suns, then light grid x, y, z
     grid: vec4<f32>,         // depth slice = log2(depth) * x + y; z 1: alpha says how many samples of a pixel are covered; w: Camera3D.reveal_light
+    haze: vec4<f32>,         // x: fog takes the color of the sky, 2 shows colors, 3 normals
     origin: vec4<f32>,       // all other positions count from here
     wind: vec4<f32>,         // metres per second along x and z, cloud shadows, wetness
     suns: array<Sun, 4>,
@@ -138,6 +139,8 @@ struct Shading {
     f0: vec3<f32>,
     a2: f32,        // roughness to the fourth
     k: f32,
+    /// Part of the reflections that is left.
+    shine: f32,
 }
 
 /// Diffuse and specular of one light, for light of strength 1 from `l`. A white matte surface
@@ -152,7 +155,7 @@ fn brdf(s: Shading, l: vec3<f32>) -> vec3<f32> {
     let d = nh * nh * (s.a2 - 1.0) + 1.0;
     // GGX with the height correlated Smith term; pi cancels against the light's unit.
     let spec = s.a2 / (d * d) * 0.5 / (nl * sqrt(nv * nv * (1.0 - s.a2) + s.a2) + nv * sqrt(nl * nl * (1.0 - s.a2) + s.a2));
-    let f = s.f0 + (1.0 - s.f0) * pow(1.0 - lh, 5.0);
+    let f = (s.f0 + (1.0 - s.f0) * pow(1.0 - lh, 5.0)) * s.shine;
     return (s.diffuse * (1.0 - f) + f * min(spec, 200.0)) * nl;
 }
 
@@ -211,7 +214,7 @@ fn ambient_light(s: Shading, roughness: f32, occlusion: f32) -> vec3<f32> {
     let r = roughness * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
     let a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
     let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
-    let single = s.f0 * ab.x + ab.y;
+    let single = (s.f0 * ab.x + ab.y) * s.shine;
     // Rough metals lose light to bounces between facets; give it back.
     let spec = single * (1.0 + s.f0 * (1.0 / max(ab.x + ab.y, 1e-3) - 1.0));
     var diffuse = g.ambient.rgb;
@@ -325,6 +328,49 @@ fn fog_amount(p: vec3<f32>) -> f32 {
         thickness += g.fog_height.y * dist * mean;
     }
     return 1.0 - exp(-thickness);
+}
+/// The air just above the horizon in a direction: the sky there, brighter towards the sun.
+fn air(d: vec3<f32>) -> vec3<f32> {
+    let c = g.sky_horizon.rgb;
+    let shown = g.ground.w * f32(min(g.counts.x, 1u));
+    if shown <= 0.0 { return c; }
+    let flat_ = normalize(vec3<f32>(d.x, 0.0, d.z) + vec3<f32>(1e-5, 0.0, 0.0));
+    return sunned(c, flat_, dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)), shown);
+}
+/// The colour of the first sun without its strength. Seen itself, a low one is redder than what it lights.
+fn sun_hue() -> vec3<f32> {
+    let c = g.suns[0].color.rgb;
+    return c / max(max(c.r, c.g), max(c.b, 1e-4));
+}
+/// 1 when the first sun stands at the horizon, 0 when it is high.
+fn sun_low() -> f32 { return 1.0 - smoothstep(0.08, 0.42, g.suns[0].dir.y); }
+/// The sky `c` with the light of the first sun in its haze.
+fn sunned(c: vec3<f32>, d: vec3<f32>, bright: f32, shown: f32) -> vec3<f32> {
+    // Where it is on fire, the blue is gone: added to it, orange would only give a pale violet.
+    let burnt = sun_low() * min(shown, 1.0) * exp(-max(d.y, 0.0) * 3.0) * (0.35 + 0.65 * pow(0.5 + 0.5 * dot(d, g.suns[0].dir.xyz), 2.0));
+    return c * (1.0 - burnt * vec3<f32>(0.35, 0.38, 0.8)) + sun_haze(d, bright, shown);
+}
+fn sun_haze(d: vec3<f32>, bright: f32, shown: f32) -> vec3<f32> {
+    let hue = sun_hue();
+    let along = dot(d, g.suns[0].dir.xyz);
+    let toward = max(along, 0.0);
+    let day = hue * (0.35 * pow(toward, 5.0) + 0.9 * pow(toward, 60.0));
+    let low = sun_low();
+    if low <= 0.0 { return bright * shown * day; }
+    // A low sun sets the air along the horizon on fire: gold around it, then orange, and a last rose far to the sides.
+    let up = max(d.y, 0.0);
+    let gold = hue * vec3<f32>(1.0, 0.68, 0.3) * (1.1 * pow(toward, 9.0) + 2.4 * pow(toward, 90.0)) * exp(-up * 1.6);
+    let orange = hue * vec3<f32>(1.0, 0.52, 0.14) * 1.5 * pow(0.5 + 0.5 * along, 4.0) * exp(-up * 6.5);
+    let rose = hue * vec3<f32>(1.0, 0.62, 0.3) * 0.12 * exp(-up * 9.0);
+    return bright * shown * mix(day, gold + orange + rose, low);
+}
+/// A light at a point behind the fog that lies before it.
+fn fogged(c: vec3<f32>, p: vec3<f32>, alpha: f32) -> vec3<f32> {
+    let f = fog_amount(p);
+    if g.haze.x <= 0.0 || g.haze.x > 1.5 { return mix(c, g.fog.rgb * alpha, f); }
+    // Blue light is scattered most, so the air before near hills is blue and that before far ones pale.
+    let much = 1.0 - pow(vec3<f32>(max(1.0 - f, 1e-5)), mix(vec3<f32>(1.0), vec3<f32>(0.8, 1.0, 1.28), g.haze.x));
+    return mix(c, mix(g.fog.rgb, air(p - g.camera.xyz), g.haze.x) * alpha, much);
 }
 fn fog_column(y: f32) -> f32 {
     let h = y - g.fog_height.x;

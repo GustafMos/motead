@@ -633,6 +633,27 @@ fn a_roof_opens_over_what_should_stay_in_sight() {
     }
 }
 
+/// Clouds and stars only show when asked for, and a far thing gets the color of the sky behind it.
+#[test]
+fn the_sky_shows_weather_and_haze_has_its_color() {
+    let scene = |air: &str| format!("[Node3D] Root\n  [WorldEnvironment] E\n    environment = {{\"tonemap\": \"none\", \"sky_top\": \"#2050a0\", \"sky_horizon\": \"#90b0d0\", {air}}}\n  [DirectionalLight3D] S\n    rotation_degrees = [-40, 180, 0]\n  [Camera3D] C\n    position = [0, 2, 0]\n    rotation_degrees = [8, 0, 0]\n    far = 60000\n  [MeshInstance3D] Hill\n    mesh = \"box\"\n    size = [60000, 3000, 10]\n    position = [0, 0, -30000]\n    material = {{\"albedo\": \"#ff0000\", \"unshaded\": true}}\n");
+    let draw = |air: &str| { let mut g = game("", &scene(air)); g.steps(1); let i = g.draw(); assert!(g.problems().is_empty()); i };
+    let plain = draw("\"fog_enabled\": false");
+    let clouds = draw("\"fog_enabled\": false, \"sky_clouds\": 0.6");
+    let differs = |a: &Image, b: &Image| (0..320).step_by(8).filter(|x| (px(a, *x, 20)[0] - px(b, *x, 20)[0]).abs() > 12).count();
+    assert!(differs(&plain, &clouds) > 8, "no clouds");
+    let stars = draw("\"fog_enabled\": false, \"sky_stars\": 1");
+    assert!((0..320).any(|x| (0..60).any(|y| px(&stars, x, y)[0] > px(&plain, x, y)[0] + 20)), "no stars");
+    // The hill of 30 km away stands before the lower part of the sky, in its color although the fog is green.
+    let haze = draw("\"fog_enabled\": true, \"fog_color\": \"#00ff00\", \"fog_density\": 0.0003, \"fog_sky\": 1");
+    let hill = px(&haze, 160, 105);
+    for (have, want) in hill.iter().zip([0x90, 0xb0, 0xd0]) {
+        assert!((have - want).abs() < 12, "{hill:?}");
+    }
+    // And colors can be shown as they are.
+    near(&draw("\"fog_enabled\": true, \"fog_density\": 0.001, \"show\": \"color\""), 160, 105, [255, 0, 0], 2);
+}
+
 /// What thins out leaves a trace of its foremost layer only, over whatever is behind, without speckles.
 #[test]
 fn a_roof_thins_out_like_mist() {

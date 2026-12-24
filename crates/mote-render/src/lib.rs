@@ -80,16 +80,18 @@ pub struct Detail {
     pub msaa: u32,
     pub shadow_resolution: u32,
     pub ssao: bool,
+    /// Times the `detail` of a `LandMesh3D`: how far away hills, trees and grass are drawn finely.
+    pub land: f32,
 }
 
 impl Detail {
     /// From everything to the least that still looks like the game.
     pub const LEVELS: [Detail; 5] = [
-        Detail { scale: 1.0, msaa: 8, shadow_resolution: u32::MAX, ssao: true },
-        Detail { scale: 1.0, msaa: 4, shadow_resolution: 1024, ssao: false },
-        Detail { scale: 0.8, msaa: 4, shadow_resolution: 1024, ssao: false },
-        Detail { scale: 0.65, msaa: 4, shadow_resolution: 512, ssao: false },
-        Detail { scale: 0.5, msaa: 1, shadow_resolution: 512, ssao: false },
+        Detail { scale: 1.0, msaa: 8, shadow_resolution: u32::MAX, ssao: true, land: 1.0 },
+        Detail { scale: 1.0, msaa: 4, shadow_resolution: 1024, ssao: false, land: 1.0 },
+        Detail { scale: 0.8, msaa: 4, shadow_resolution: 1024, ssao: false, land: 0.8 },
+        Detail { scale: 0.65, msaa: 4, shadow_resolution: 512, ssao: false, land: 0.65 },
+        Detail { scale: 0.5, msaa: 1, shadow_resolution: 512, ssao: false, land: 0.5 },
     ];
     /// Pixels up to which a scale above 1 may fill the picture, those of a 4K screen. On such a screen edges are fine.
     const FINEST: f32 = 3840.0 * 2160.0;
@@ -370,7 +372,8 @@ impl Renderer {
         meshes.set_wire(view.debug.wireframe);
 
         // Read the world.
-        let (env, has_env) = scene3d::Env::find(w, sh);
+        let (mut env, has_env) = scene3d::Env::find(w, sh);
+        env.land = self.detail.land;
         let cam = scene3d::Camera::find(w, sh, &vp, view.camera_3d);
         let mut scene = cam.map(|cam| scene3d::collect(w, sh, meshes, text, cam, env.clone(), time));
         let canvas = &mut self.canvas;

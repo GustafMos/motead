@@ -182,6 +182,10 @@ pub struct Env {
     pub top: Vec3,
     pub horizon: Vec3,
     pub ground: Vec3,
+    /// Clouds, sun and stars that are seen in the sky.
+    pub sky_shows: Vec3,
+    /// How much fog takes the color of the sky; above 1 what is shown instead of light: 2 colors, 3 normals.
+    pub fog_sky: f32,
     /// Even light from everywhere, instead of the sky's.
     pub ambient: Option<Vec3>,
     pub ambient_energy: f32,
@@ -196,6 +200,8 @@ pub struct Env {
     pub bloom_threshold: f32,
     pub vignette: f32,
     pub ssao: f32,
+    /// `Detail::land` of the renderer.
+    pub land: f32,
     pub contrast: f32,
     pub saturation: f32,
     pub shadow_tint: Vec3,
@@ -241,6 +247,8 @@ impl Env {
             top: color("sky_top"),
             horizon: color("sky_horizon"),
             ground: color("ground_color"),
+            fog_sky: match option("show", &["light", "color", "normals"]) { 0 => num("fog_sky").clamp(0.0, 1.0), k => k as f32 + 1.0 },
+            sky_shows: Vec3::new(num("sky_clouds"), num("sky_sun"), num("sky_stars")).clamp(Vec3::ZERO, Vec3::ONE),
             ambient: (ambient != Vec3::ZERO).then_some(ambient),
             ambient_energy: num("ambient_energy"),
             fog_color: color("fog_color"),
@@ -252,6 +260,7 @@ impl Env {
             bloom_threshold: num("bloom_threshold").max(0.0),
             vignette: num("vignette").clamp(0.0, 1.0),
             ssao: num("ssao_intensity").clamp(0.0, 1.0),
+            land: 1.0,
             contrast: num("contrast").max(0.0),
             saturation: num("saturation").max(0.0),
             shadow_tint: tint("shadow_tint"),
@@ -606,7 +615,7 @@ impl Walk<'_> {
             let view = Frustum::new(self.s.cam.view_proj);
             // Shadows of what stands just outside still fall into the picture.
             const SHADOW: f32 = 60.0;
-            for m in self.w.made(id, self.s.cam.eye()) {
+            for m in self.w.made(id, self.s.cam.eye(), self.s.env.land) {
                 let Ok(mesh) = m.mesh.downcast::<mote_model::Mesh>() else { continue };
                 let at = x * Mat4::from_scale_rotation_translation(Vec3::splat(m.at.scale), mote_core::glam::Quat::from_rotation_y(m.at.yaw), m.at.position);
                 let radius = mesh.min.distance(mesh.max) / 2.0 * m.at.scale;

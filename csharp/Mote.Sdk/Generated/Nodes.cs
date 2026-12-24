@@ -1131,11 +1131,11 @@ public partial class CrowdInstance3D : MeshInstance3D
 public partial class LandMesh3D : GeometryInstance3D
 {
     internal override ushort TypeId => 41;
-    /// <summary><c>ground</c>, <c>water</c>, <c>houses</c> (with bridges and rails), <c>near_houses</c> (the recipe's own meshes for those close by), <c>trees</c> (with bushes), <c>branches</c> (what is under the leaves of those that shed them: show it only while they are bare), <c>bare_trees</c> (instead of <c>trees</c> when all leaves have fallen), <c>plants</c> (grass, flowers, crops) or <c>rocks</c>. Default "ground".</summary>
+    /// <summary><c>ground</c>, <c>water</c>, <c>houses</c> (with bridges and rails), <c>near_houses</c> (the recipe's own meshes for those close by), <c>trees</c> (with bushes), <c>branches</c> (what is under the leaves of those that shed them: show it only while they are bare), <c>bare_trees</c> (instead of <c>trees</c> when all leaves have fallen), <c>plants</c> (grass, flowers, crops), <c>turf</c> (fine grass within 24 m, for a camera near the ground; left out on slow computers) or <c>rocks</c>. Default "ground".</summary>
     public PartEnum Part { get => (PartEnum)Prop.Enum(this, 17, __Part); set => Prop.Set(this, 17, __Part[(int)value]); }
     /// <summary>Values of <see cref="Part"/>.</summary>
-    public enum PartEnum { Ground, Water, Houses, NearHouses, Trees, Branches, BareTrees, Plants, Rocks }
-    static readonly string[] __Part = { "ground", "water", "houses", "near_houses", "trees", "branches", "bare_trees", "plants", "rocks" };
+    public enum PartEnum { Ground, Water, Houses, NearHouses, Trees, Branches, BareTrees, Plants, Turf, Rocks }
+    static readonly string[] __Part = { "ground", "water", "houses", "near_houses", "trees", "branches", "bare_trees", "plants", "turf", "rocks" };
     /// <summary>How fine things are far away; 2 looks twice as far with the same detail. Range 0.2..8. Default 1.</summary>
     public float Detail { get => Prop.Float(this, 18); set => Prop.Set(this, 18, value); }
 }

@@ -161,7 +161,7 @@ pub trait Module {
     fn placed(&self, _w: &World, _node: NodeId, _alpha: f32, _out: &mut Vec<crate::draw::Placed>) {}
     /// Meshes of its own that `node` shows to a camera at `eye`. What is drawn never changes the game:
     /// a module may keep what it made for this, but nothing else may depend on it.
-    fn made(&self, _w: &World, _node: NodeId, _eye: glam::Vec3, _out: &mut Vec<crate::draw::Made>) {}
+    fn made(&self, _w: &World, _node: NodeId, _eye: glam::Vec3, _fine: f32, _out: &mut Vec<crate::draw::Made>) {}
     /// Raise when `save` writes something else than before. Saved games of another format get
     /// `reset` instead of `load`.
     fn format(&self) -> u32 {
@@ -438,10 +438,10 @@ impl World {
         out
     }
     /// Meshes that modules made for a node; see [`Module::made`].
-    pub fn made(&self, node: NodeId, eye: glam::Vec3) -> Vec<crate::draw::Made> {
+    pub fn made(&self, node: NodeId, eye: glam::Vec3, fine: f32) -> Vec<crate::draw::Made> {
         let mut out = vec![];
         for m in self.modules.iter().flatten() {
-            m.made(self, node, eye, &mut out);
+            m.made(self, node, eye, fine, &mut out);
         }
         out
     }

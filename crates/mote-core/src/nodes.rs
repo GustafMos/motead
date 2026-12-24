@@ -674,7 +674,7 @@ CrowdInstance3D: MeshInstance3D {
 "Draws one part of the landscape that `land.open` made, out to the horizon: fine near the camera, coarser far away. Its shader gets measures of the place instead of colors, see LAND.md."
 LandMesh3D: GeometryInstance3D {
     props {
-        "`ground`, `water`, `houses` (with bridges and rails), `near_houses` (the recipe's own meshes for those close by), `trees` (with bushes), `branches` (what is under the leaves of those that shed them: show it only while they are bare), `bare_trees` (instead of `trees` when all leaves have fallen), `plants` (grass, flowers, crops) or `rocks`." part: Str = "ground", Enum(&["ground", "water", "houses", "near_houses", "trees", "branches", "bare_trees", "plants", "rocks"]);
+        "`ground`, `water`, `houses` (with bridges and rails), `near_houses` (the recipe's own meshes for those close by), `trees` (with bushes), `branches` (what is under the leaves of those that shed them: show it only while they are bare), `bare_trees` (instead of `trees` when all leaves have fallen), `plants` (grass, flowers, crops), `turf` (fine grass within 24 m, for a camera near the ground; left out on slow computers) or `rocks`." part: Str = "ground", Enum(&["ground", "water", "houses", "near_houses", "trees", "branches", "bare_trees", "plants", "turf", "rocks"]);
         "How fine things are far away; 2 looks twice as far with the same detail." detail: Float = 1.0, Range(0.2, 8.0);
     }
 }
