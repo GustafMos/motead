@@ -225,6 +225,8 @@ fn plist(job: &Job) -> String {
         ("CFBundleExecutable", esc(&job.slug)), ("CFBundleIdentifier", esc(&s.id)), ("CFBundleName", esc(&s.name)), ("CFBundleDisplayName", esc(&s.name)),
         ("CFBundleShortVersionString", esc(&version.join("."))), ("CFBundleVersion", esc(&version.join("."))), ("CFBundlePackageType", "APPL".into()),
         ("CFBundleInfoDictionaryVersion", "6.0".into()), ("CFBundleIconFile", "icon".into()), ("LSMinimumSystemVersion", "12.0".into()), ("LSApplicationCategoryType", "public.app-category.games".into()),
+        // macOS shows this when a game looks for others in the same house.
+        ("NSLocalNetworkUsageDescription", "To play with others in the same network.".into()),
     ];
     let rows: String = rows.iter().map(|(k, v)| format!("  <key>{k}</key><string>{v}</string>\n")).collect();
     format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n{rows}  <key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n")

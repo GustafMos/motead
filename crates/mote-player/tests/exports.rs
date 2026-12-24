@@ -77,7 +77,8 @@ fn a_release_plays_like_the_project() {
     assert!(pack.contains("art/hero.png") && !pack.contains("Player.cs") && !pack.contains("tiles.txt"));
     // Nothing of the workshop is delivered.
     let program = std::fs::read(out.join("Coin-Run")).unwrap();
-    for word in ["live.json", "Bearer ", "notes.md", "tools/call", "shelf.json", "EditGhost"] {
+    // (`Bearer ` alone says nothing: the library that connects players has it too.)
+    for word in ["live.json", "requests from web pages are refused", "notes.md", "tools/call", "shelf.json", "EditGhost"] {
         assert!(!program.windows(word.len()).any(|w| w == word.as_bytes()), "the release contains `{word}`");
     }
 

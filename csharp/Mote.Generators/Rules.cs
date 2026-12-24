@@ -28,5 +28,10 @@ internal static class Rules
         Maths = Rule("MOTE106", Warning, "{0} differs in the last digits between systems, which breaks replays from another computer; use Mathf.{1}"),
         Console = Rule("MOTE107", Warning, "{0} is not shown in the game log; use GD.Print"),
         Files = Rule("MOTE108", Warning, "{0} does not work in browsers and on consoles; read project files with GD.LoadText or GD.LoadJson"),
-        Lambda = Rule("MOTE110", Warning, "This handler of {0} has no name that a snapshot can store, so saved games and hot reload lose the connection; use a method of a script: `{0} += On{0}`");
+        Lambda = Rule("MOTE110", Warning, "This handler of {0} has no name that a snapshot can store, so saved games and hot reload lose the connection; use a method of a script: `{0} += On{0}`"),
+        Order = Rule("MOTE120", Error, "{0} cannot be an order: {1}"),
+        ReadsLocal = Rule("MOTE121", Warning, "{0} differs between the computers of a shared game, but {1} runs on all of them, so their games would part. Send the value with an order, or mark the method [Local] if it only shows something."),
+        WritesShared = Rule("MOTE122", Warning, "{0} belongs to the game that all players share, but {1} runs on one computer only, so their games would part. Change it in a method marked [Order] and call that with Send, or mark {0} [Local]."),
+        SendsShared = Rule("MOTE123", Warning, "{0} would be sent once by every computer, because {1} runs on all of them; call the method itself"),
+        ReadsPlayer = Rule("MOTE124", Warning, "{0} means something else for each player, but {1} runs by itself, with no player to go by. Go through all players, or do it in an order.");
 }

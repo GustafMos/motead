@@ -7,7 +7,7 @@ namespace Mote.Interop;
 /// <summary>Numbers shared with the engine; documented in mote-script/src/ops.rs.</summary>
 internal static class Abi
 {
-    public const uint Version = 1;
+    public const uint Version = 2;
     public const ulong RegistryHash = 0x993532f7b035ce6c;
 }
 
@@ -97,6 +97,12 @@ internal static class ScriptOp
     public const int Load = 11;
     /// <summary>() -&gt; value: list of texts naming each pending <c>await</c></summary>
     public const int Waiting = 12;
+    /// <summary>(bytes). Saved without defaults left out, from another computer that shares the game: fields marked [Local] stay.</summary>
+    public const int LoadShared = 14;
+    /// <summary>(count u32, nodes) -&gt; count u32, { name str, fingerprint u64 }</summary>
+    public const int Shared = 15;
+    /// <summary>(node, seat u8, method str, values). Run a method marked [Order].</summary>
+    public const int Order = 16;
     /// <summary>(abi u32, registry hash u64). First call; checks that both sides fit.</summary>
     public const int Init = 13;
 }

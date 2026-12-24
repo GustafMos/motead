@@ -149,6 +149,10 @@ impl Ui {
                 let off = FLAGS.contains(&name) && matches!(text(2), "false" | "0");
                 return merge(self, w, "attributes", name, Some(if off { Value::Nil } else { a[2].clone() }));
             }
+            "copy" => {
+                self.pointers.clipboard = text(0).into();
+                self.pointers.copied = Some(text(0).into());
+            }
             "get_value" => {
                 return self.now(w, id, |_, _, doc, dom| {
                     let el = &dom.els[select(doc, dom, text(0))?[0]];

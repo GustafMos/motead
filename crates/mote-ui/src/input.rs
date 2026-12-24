@@ -24,7 +24,7 @@ pub struct Pointers {
     repeat: Option<(String, u64)>,
     /// Element activated by a key that is still down.
     accept: Option<(NodeId, String)>,
-    clipboard: String,
+    pub(crate) clipboard: String,
     #[serde(skip)]
     pub copied: Option<String>,
 }

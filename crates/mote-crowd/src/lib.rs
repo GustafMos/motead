@@ -47,7 +47,7 @@ impl Module for Crowd {
         "crowd"
     }
     fn tick(&mut self, w: &mut World, phase: Phase, dt: f64) {
-        if phase == Phase::Physics && !self.agents.is_empty() && !w.paused {
+        if phase == Phase::Physics && !self.agents.is_empty() && !w.still() {
             agents::tick(&mut self.agents, &self.grid, &mut self.fields, &mut self.near, dt as f32);
             self.far_fresh = false;
         }
@@ -86,6 +86,9 @@ impl Module for Crowd {
     }
     fn global(&mut self, _w: &mut World, func: &str, args: Args) -> CallResult {
         self.call(func, args)
+    }
+    fn shared(&self) -> bool {
+        true
     }
     fn save(&self) -> Vec<u8> {
         bincode::serialize(&(&self.agents, self.grid.save(), &self.agents.flights)).expect("plain data")

@@ -42,4 +42,7 @@ Cargo fetches these when the engine is built; they are not in this repository.
 - **In releases for developers** (`mote export --dev`): also the C# compiler, `Microsoft.CodeAnalysis` (MIT), from NuGet.
 - **Only in the tools:** `cargo metadata` lists the rest with their licences. All are free to use in commercial work.
 
+[iroh](https://github.com/n0-computer/iroh) by n0 (MIT or Apache-2.0) connects players over the internet. Its public relays are used
+only by games that ask for `internet: true`, and only until they name their own ([docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)).
+
 `symphonia` (MPL-2.0) is used unchanged; who changes its files has to publish those files.

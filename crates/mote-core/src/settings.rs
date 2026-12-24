@@ -41,6 +41,8 @@ pub struct Settings {
     pub make: BTreeMap<String, Make>,
     /// Saving by itself.
     pub save: Save,
+    /// Playing together.
+    pub net: Net,
     /// Steam: achievements, leaderboards, friends. Off without an `app_id`.
     pub steam: Steam,
     /// Bindings by action: `jump = ["key:Space", "pad:south", "mouse:right", "axis:left_y-"]`. `api topic=input` lists
@@ -82,6 +84,15 @@ pub struct Save {
     pub autosave: f64,
     /// Scenes that are not saved by themselves, such as the main menu.
     pub exclude: Vec<String>,
+}
+
+/// Playing together, see MULTIPLAYER.md.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Net {
+    /// Address of an own server that helps players to find each other over the internet, such as
+    /// `https://relay.example.com`. Empty uses the free public ones of the makers of iroh.
+    pub relay: String,
 }
 
 /// The game on Steam; `docs/STEAM.md`. Needs Valve's library, which every developer gets from Valve.
@@ -247,6 +258,7 @@ impl Default for Settings {
             models: Models::default(),
             make: BTreeMap::new(),
             save: Save::default(),
+            net: Net::default(),
             steam: Steam::default(),
             input: BTreeMap::new(),
             deadzone: 0.2,

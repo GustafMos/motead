@@ -11,6 +11,7 @@ members = [
     "crates/mote-kit",
     "crates/mote-packs",
     "crates/mote-link",
+    "crates/mote-net",
     "crates/mote-import",
     "crates/mote-render",
     "crates/mote-audio",
