@@ -2,9 +2,11 @@
 //! tells what may stand in one cell beside what is there. The same question gives the same answer on every
 //! system: the seed comes from the caller. See `docs/COLLAPSE.md`.
 
+mod net;
 mod set;
 mod solve;
 
+pub use net::Net;
 pub use set::{opposite, At, Set, Tile, STEPS};
 pub use solve::{Ask, Choice, Placed, Stuck};
 
