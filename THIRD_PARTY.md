@@ -21,6 +21,11 @@ The [Universal Animation Library](https://quaternius.itch.io/universal-animation
 [Universal Animation Library 2](https://quaternius.itch.io/universal-animation-library-2) by
 [Quaternius](https://quaternius.com), CC0 1.0. Users get them from the author.
 
+## Methods, written anew here
+
+- [WaveFunctionCollapse](https://github.com/mxgmn/WaveFunctionCollapse) by Maxim Gumin (2016): the idea behind
+  `crates/mote-collapse`. None of its code or pictures are used.
+
 ## Libraries
 
 Cargo fetches these when the engine is built; they are not in this repository.
