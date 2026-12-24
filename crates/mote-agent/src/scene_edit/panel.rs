@@ -178,7 +178,7 @@ fn rows(w: &World, id: NodeId, every: bool) -> Vec<Row> {
     }
     let base = mote_core::registry::registry().find("Node").map_or(0, |t| t.props.len());
     for (i, p) in ty.props.iter().enumerate() {
-        let hidden = matches!(p.hint, Hint::State | Hint::Virtual) || FIRST.contains(&p.name) || i < base && !every;
+        let hidden = matches!(p.hint, Hint::State | Hint::Virtual) || FIRST.contains(&p.name) || p.name == "quaternion" || i < base && !every;
         // What the scene sets, and what people turn most often.
         let told = n.props[i] != ty.defaults[i] || p.name.contains("color") || p.name.contains("energy") || p.name.ends_with("range");
         if !hidden && (every || told) {

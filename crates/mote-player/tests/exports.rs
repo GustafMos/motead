@@ -4,10 +4,15 @@
 
 mod common;
 use common::*;
+use mote_agent::server::Client;
 use mote_core::input::InputEvent;
 use mote_player::export::*;
+use serde_json::json;
 use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader};
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 fn ready() -> bool {
     if mote_script::project::dotnet_root().is_none() {
@@ -72,7 +77,7 @@ fn a_release_plays_like_the_project() {
     assert!(pack.contains("art/hero.png") && !pack.contains("Player.cs") && !pack.contains("tiles.txt"));
     // Nothing of the workshop is delivered.
     let program = std::fs::read(out.join("Coin-Run")).unwrap();
-    for word in ["live.json", "Bearer ", "notes.md", "tools/call"] {
+    for word in ["live.json", "Bearer ", "notes.md", "tools/call", "shelf.json", "EditGhost"] {
         assert!(!program.windows(word.len()).any(|w| w == word.as_bytes()), "the release contains `{word}`");
     }
 
@@ -133,6 +138,7 @@ fn a_windows_release_plays_like_the_project() {
     let r = export(&root, "windows", &out, &ExportOptions { archive: true, ..Default::default() }).unwrap();
     assert!(r.files.keys().eq(["Fall.exe", "game.pack", "licenses.txt"]) && r.archive.unwrap().ends_with("Fall-0.1.0-windows.zip"));
     let exe = std::fs::read(out.join("Fall.exe")).unwrap();
+    assert!(!exe.windows(9).any(|w| w == b"libstdc++"), "a library of the compiler would have to come along");
     let wide = |t: &str| t.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
     for part in [wide("ProductName"), wide("dev.mote.fall"), b"\x89PNG\r\n".to_vec()] {
         assert!(exe.windows(part.len()).any(|w| w == part), "{} is missing", String::from_utf8_lossy(&part));
@@ -155,10 +161,82 @@ fn a_windows_release_brings_dotnet_for_its_scripts() {
         assert!(has(f), "{f} is missing");
     }
     // What is only for debuggers stays out; Microsoft's own licence covers one of these.
-    for f in ["Microsoft.DiaSymReader.Native.amd64.dll", "mscordbi.dll", "createdump.exe", ".pdb", "Mote.Sdk.xml"] {
+    for f in ["compiler/", "project/", "Microsoft.DiaSymReader.Native.amd64.dll", "mscordbi.dll", "createdump.exe", ".pdb", "Mote.Sdk.xml"] {
         assert!(!has(f), "{f} is in the release");
     }
     println!("{:#?}", verify(&out, &recording(&root), Some(&root), Some(&root.join("dist/windows.png"))).unwrap());
+}
+
+/// `mote play` for another computer: the project lies open beside the program, its scripts compile again without the SDK,
+/// and what was changed is kept outside.
+#[test]
+fn a_release_for_developers_can_be_changed_while_it_runs() {
+    if !ready() {
+        return;
+    }
+    let root = game("coins", "dev/coins");
+    let out = root.join("dist/linux");
+    let r = export(&root, "linux", &out, &ExportOptions { dev: true, ..Default::default() }).unwrap();
+    for f in ["project/scripts/Player.cs", "project/mote.toml", "project/art/hero.png", "compiler/Mote.Compiler.dll", "compiler/Mote.Generators.dll", "scripts/delivered"] {
+        assert!(r.files.contains_key(f), "{f} is missing");
+    }
+    assert!(!r.files.keys().any(|f| f.ends_with("tiles.txt") || f.ends_with(".pack")));
+    let replay = recording(&root);
+    assert_eq!(verify(&out, &replay, Some(&root), None).unwrap().hashes, replay.hashes);
+
+    let (home, keep) = (root.join("home"), root.join("keep"));
+    std::fs::create_dir_all(&home).unwrap();
+    let mut screen = Command::new("Xvfb").args(["-displayfd", "1", "-screen", "0", "800x600x24", "-nolisten", "tcp"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(screen.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let _screen = Stop(screen);
+    let log = std::fs::File::create(root.join("player.log")).unwrap();
+    // Neither .NET nor the engine can be found from here.
+    let mut c = Command::new(out.join("Coin-Run"));
+    c.env_clear().env("DISPLAY", format!(":{}", line.trim())).env("HOME", &home).env("MOTE_KEEP", &keep).env("PATH", "").stdout(Stdio::null()).stderr(log);
+    let mut player = Stop(c.spawn().unwrap());
+    let project = out.join("project");
+    let start = Instant::now();
+    let mut client = loop {
+        if let Some(c) = Client::connect(&project) {
+            break c;
+        }
+        let ended = player.0.try_wait().unwrap();
+        assert!(ended.is_none() && start.elapsed() < Duration::from_secs(120), "{}", std::fs::read_to_string(root.join("player.log")).unwrap());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let mut ask = |cmd: &str, params| client.call(cmd, &params).map(|r| r.show()).unwrap_or_else(|e| e.unwrap_or_default());
+    let mut until = |cmd: &str, params: serde_json::Value, want: &str| {
+        let start = Instant::now();
+        loop {
+            let a = ask(cmd, params.clone());
+            if a.contains(want) {
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(60), "{cmd} {params}: {a}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let file = project.join("scripts/Player.cs");
+    let old = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, old.replace("Speed = 150;", "Speed = 150;\n    [Export] public int Added = 77;")).unwrap();
+    until("eval", json!({"exprs": ["Player.Added"]}), "77");
+    // A mistake is told with its place, and the game goes on.
+    std::fs::write(&file, old.replace("MoveAndSlide", "MoveAndSlid")).unwrap();
+    until("status", json!({}), "scripts/Player.cs:19:9: CS0103");
+    until("eval", json!({"exprs": ["Player.Added"]}), "77");
+    // As it was: the scripts that came along are used again.
+    std::fs::write(&file, &old).unwrap();
+    until("eval", json!({"exprs": ["Player.Added"]}), "no");
+    std::fs::write(&file, old.replace("Speed = 150;", "Speed = 151;")).unwrap();
+    let copy = keep.join("changed/1.2.0/scripts/Player.cs");
+    let start = Instant::now();
+    while !std::fs::read_to_string(&copy).is_ok_and(|t| t.contains("Speed = 151;")) {
+        assert!(start.elapsed() < Duration::from_secs(20), "{} is missing", copy.display());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(std::fs::read_dir(keep.join("changed/1.2.0")).unwrap().count(), 1, "only what was changed");
+    assert!(!project.join(".mote/saves").exists() && !project.join("playtests").exists());
 }
 
 /// The talk of a page on claude.ai, with a stand-in for what claude.ai offers.

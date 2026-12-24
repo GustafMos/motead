@@ -1085,6 +1085,8 @@ public partial class MeshInstance3D : GeometryInstance3D
     public string MeshFile { get => Prop.Str(this, 20); set => Prop.Set(this, 20, value); }
     /// <summary>Vertices of a <c>custom</c> mesh: {positions, normals, uvs, colors, indices}. A map or the path of a file, as in the <c>mesh</c> resource. Reading gives a copy. Default {}.</summary>
     public Variant Custom { get => Prop.Variant(this, 21); set => Prop.Set(this, 21, value); }
+    /// <summary>Holes torn into the mesh, in its own space: <c>[{"at": [0, 1, -3], "normal": [0, 0, -1], "size": [2.5, 2], "depth": 0.4, "seed": 1}]</c>. See BREAKING.md. Reading gives a copy; assign it again to change it. Default [].</summary>
+    public List<Variant> Cuts { get => Prop.Variant(this, 22).ToList<Variant>(); set => Prop.Set(this, 22, Variant.FromList(value)); }
 }
 
 /// <summary>Draws one mesh many times.</summary>
@@ -1092,33 +1094,33 @@ public partial class MultiMeshInstance3D : MeshInstance3D
 {
     internal override ushort TypeId => 39;
     /// <summary>Placements as [[x, y, z], ...] or [[x, y, z, turn_degrees, scale], ...]. Reading gives a copy; assign it again to change it. Default [].</summary>
-    public List<Variant> Instances { get => Prop.Variant(this, 22).ToList<Variant>(); set => Prop.Set(this, 22, Variant.FromList(value)); }
+    public List<Variant> Instances { get => Prop.Variant(this, 23).ToList<Variant>(); set => Prop.Set(this, 23, Variant.FromList(value)); }
     /// <summary>Color of each instance. Reading gives a copy; assign it again to change it. Default [].</summary>
-    public List<Color> InstanceColors { get => Prop.Variant(this, 23).ToList<Color>(); set => Prop.Set(this, 23, Variant.FromList(value)); }
+    public List<Color> InstanceColors { get => Prop.Variant(this, 24).ToList<Color>(); set => Prop.Set(this, 24, Variant.FromList(value)); }
 }
 
 /// <summary>Draws units of the crowd, see <c>crowd.add</c>: with a rigged <c>model</c> that walks, or with the mesh, which stands on y = 0 and looks along -z. The material's shader gets <c>custom</c>: metres walked, speed, pose and seed of the unit. In a BoneAttachment3D under another one it is held by the units of that one.</summary>
 public partial class CrowdInstance3D : MeshInstance3D
 {
     internal override ushort TypeId => 40;
-    /// <summary>Set of bits; units whose <c>look</c> shares one are drawn. Default 1.</summary>
-    public int Look { get => Prop.Int(this, 22); set => Prop.Set(this, 22, value); }
+    /// <summary>Set of 64 bits; units whose <c>look</c> shares one are drawn. In C# write <c>1L &lt;&lt; n</c>. Default 1.</summary>
+    public long Look { get => Prop.Long(this, 23); set => Prop.Set(this, 23, value); }
     /// <summary>Rigged model to draw instead of the mesh. File: glb, gltf. Default "".</summary>
-    public string Model { get => Prop.Str(this, 23); set => Prop.Set(this, 23, value); }
+    public string Model { get => Prop.Str(this, 24); set => Prop.Set(this, 24, value); }
     /// <summary>A simpler version of <c>model</c> with the same bones, drawn for units that are small in the picture. File: glb, gltf. Default "".</summary>
-    public string FarModel { get => Prop.Str(this, 24); set => Prop.Set(this, 24, value); }
+    public string FarModel { get => Prop.Str(this, 25); set => Prop.Set(this, 25, value); }
     /// <summary>Height in pixels under which a unit is drawn with <c>far_model</c>. Range 0..4096. Default 90.</summary>
-    public float FarPixels { get => Prop.Float(this, 25); set => Prop.Set(this, 25, value); }
+    public float FarPixels { get => Prop.Float(this, 26); set => Prop.Set(this, 26, value); }
     /// <summary>Moves of the model by pose: <c>{"0": {"stand": "Idle", "walk": "Walk", "run": "Run"}, "1": "Aim"}</c>. A list of moves is spread over the units. A move can also be <c>{"move": "Walk", "speed": 1.3, "rate": 1, "loop": true}</c>; <c>speed</c> is what fits the feet, in metres per second, and is found out for people. Without pose 0 the usual names are looked for. Reading gives a copy; assign it again to change it. Default {}.</summary>
-    public Dictionary<string, Variant> Moves { get => Prop.Variant(this, 26).AsDictionary(); set => Prop.Set(this, 26, value); }
+    public Dictionary<string, Variant> Moves { get => Prop.Variant(this, 27).AsDictionary(); set => Prop.Set(this, 27, value); }
     /// <summary>Seconds of cross-fade between moves. Range 0..2. Default 0.2.</summary>
-    public double BlendTime { get => Prop.Double(this, 27); set => Prop.Set(this, 27, value); }
+    public double BlendTime { get => Prop.Double(this, 28); set => Prop.Set(this, 28, value); }
     /// <summary>Names of the materials of the model that take the color of the unit, separated by commas; empty for all. Default "".</summary>
-    public string Tint { get => Prop.Str(this, 28); set => Prop.Set(this, 28, value); }
+    public string Tint { get => Prop.Str(this, 29); set => Prop.Set(this, 29, value); }
     /// <summary>Degrees to turn the model by. People turn the right way by themselves, other models should look along +z. Default 0.</summary>
-    public float ModelTurn { get => Prop.Float(this, 29); set => Prop.Set(this, 29, value); }
+    public float ModelTurn { get => Prop.Float(this, 30); set => Prop.Set(this, 30, value); }
     /// <summary>Factor for the size of the model. Range 0.0001..10000. Default 1.</summary>
-    public float ModelScale { get => Prop.Float(this, 30); set => Prop.Set(this, 30, value); }
+    public float ModelScale { get => Prop.Float(this, 31); set => Prop.Set(this, 31, value); }
 }
 
 /// <summary>Draws one part of the landscape that <c>land.open</c> made, out to the horizon: fine near the camera, coarser far away. Its shader gets measures of the place instead of colors, see LAND.md.</summary>
@@ -1242,41 +1244,71 @@ public partial class Particles3D : GeometryInstance3D
     public int Amount { get => Prop.Int(this, 18); set => Prop.Set(this, 18, value); }
     /// <summary>Seconds a particle lives. Range 0.01..600. Default 1.</summary>
     public double Lifetime { get => Prop.Double(this, 19); set => Prop.Set(this, 19, value); }
+    /// <summary>Random part of the lifetime, 0..1. Range 0..1. Default 0.</summary>
+    public float LifetimeRandomness { get => Prop.Float(this, 20); set => Prop.Set(this, 20, value); }
     /// <summary>Emit once, then stop. Default false.</summary>
-    public bool OneShot { get => Prop.Bool(this, 20); set => Prop.Set(this, 20, value); }
+    public bool OneShot { get => Prop.Bool(this, 21); set => Prop.Set(this, 21, value); }
     /// <summary>0 emits evenly, 1 emits everything at once. Range 0..1. Default 0.</summary>
-    public float Explosiveness { get => Prop.Float(this, 21); set => Prop.Set(this, 21, value); }
+    public float Explosiveness { get => Prop.Float(this, 22); set => Prop.Set(this, 22, value); }
     /// <summary>Image; empty draws soft dots. File: png, jpg, jpeg, webp, svg. Default "".</summary>
-    public string Texture { get => Prop.Str(this, 22); set => Prop.Set(this, 22, value); }
+    public string Texture { get => Prop.Str(this, 23); set => Prop.Set(this, 23, value); }
     /// <summary>Emission area. Default "point".</summary>
-    public EmissionShapeEnum EmissionShape { get => (EmissionShapeEnum)Prop.Enum(this, 23, __EmissionShape); set => Prop.Set(this, 23, __EmissionShape[(int)value]); }
+    public EmissionShapeEnum EmissionShape { get => (EmissionShapeEnum)Prop.Enum(this, 24, __EmissionShape); set => Prop.Set(this, 24, __EmissionShape[(int)value]); }
     /// <summary>Values of <see cref="EmissionShape"/>.</summary>
-    public enum EmissionShapeEnum { Point, Sphere, Box }
-    static readonly string[] __EmissionShape = { "point", "sphere", "box" };
+    public enum EmissionShapeEnum { Point, Sphere, Box, Ring }
+    static readonly string[] __EmissionShape = { "point", "sphere", "box", "ring" };
     /// <summary>Half size of the area. Default [1,1,1].</summary>
-    public Vector3 EmissionExtents { get => Prop.Vec3(this, 24); set => Prop.Set(this, 24, value); }
+    public Vector3 EmissionExtents { get => Prop.Vec3(this, 25); set => Prop.Set(this, 25, value); }
     /// <summary>Main direction. Default [0,1,0].</summary>
-    public Vector3 Direction { get => Prop.Vec3(this, 25); set => Prop.Set(this, 25, value); }
+    public Vector3 Direction { get => Prop.Vec3(this, 26); set => Prop.Set(this, 26, value); }
     /// <summary>Spread around the direction in degrees. Range 0..180. Default 45.</summary>
-    public float Spread { get => Prop.Float(this, 26); set => Prop.Set(this, 26, value); }
+    public float Spread { get => Prop.Float(this, 27); set => Prop.Set(this, 27, value); }
     /// <summary>Slowest and fastest start speed. Default [1,2].</summary>
-    public Vector2 InitialVelocity { get => Prop.Vec2(this, 27); set => Prop.Set(this, 27, value); }
+    public Vector2 InitialVelocity { get => Prop.Vec2(this, 28); set => Prop.Set(this, 28, value); }
     /// <summary>Acceleration. Default [0,-9.8,0].</summary>
-    public Vector3 Gravity { get => Prop.Vec3(this, 28); set => Prop.Set(this, 28, value); }
+    public Vector3 Gravity { get => Prop.Vec3(this, 29); set => Prop.Set(this, 29, value); }
     /// <summary>Slow down per second. Default 0.</summary>
-    public float Damping { get => Prop.Float(this, 29); set => Prop.Set(this, 29, value); }
+    public float Damping { get => Prop.Float(this, 30); set => Prop.Set(this, 30, value); }
+    /// <summary>1 lets everything fly away from the middle of the area instead of along <c>direction</c>, values between mix both. Range 0..1. Default 0.</summary>
+    public float Outward { get => Prop.Float(this, 31); set => Prop.Set(this, 31, value); }
+    /// <summary>Slowest and fastest spin of the picture in degrees per second. Default [0,0].</summary>
+    public Vector2 AngularVelocity { get => Prop.Vec2(this, 32); set => Prop.Set(this, 32, value); }
+    /// <summary>Start with the picture turned by chance. Default false.</summary>
+    public bool RandomTurn { get => Prop.Bool(this, 33); set => Prop.Set(this, 33, value); }
+    /// <summary>Draws a particle this many seconds of its flight long, for sparks and splashes. Range 0..10. Default 0.</summary>
+    public float Stretch { get => Prop.Float(this, 34); set => Prop.Set(this, 34, value); }
     /// <summary>Smallest and largest size in metres. Default [0.1,0.2].</summary>
-    public Vector2 ParticleSize { get => Prop.Vec2(this, 30); set => Prop.Set(this, 30, value); }
+    public Vector2 ParticleSize { get => Prop.Vec2(this, 35); set => Prop.Set(this, 35, value); }
     /// <summary>Size factor at the end of life. Default 1.</summary>
-    public float ScaleEnd { get => Prop.Float(this, 31); set => Prop.Set(this, 31, value); }
+    public float ScaleEnd { get => Prop.Float(this, 36); set => Prop.Set(this, 36, value); }
+    /// <summary>How the size gets there: 1 evenly, 0.3 nearly at once and then slowly, as smoke does. Range 0.05..10. Default 1.</summary>
+    public float ScaleCurve { get => Prop.Float(this, 37); set => Prop.Set(this, 37, value); }
     /// <summary>Colors over life, evenly spaced. Reading gives a copy; assign it again to change it. Default ["#ffffff","#ffffff00"].</summary>
-    public List<Color> Colors { get => Prop.Variant(this, 32).ToList<Color>(); set => Prop.Set(this, 32, Variant.FromList(value)); }
+    public List<Color> Colors { get => Prop.Variant(this, 38).ToList<Color>(); set => Prop.Set(this, 38, Variant.FromList(value)); }
     /// <summary>Add light instead of covering. Default false.</summary>
-    public bool Additive { get => Prop.Bool(this, 33); set => Prop.Set(this, 33, value); }
+    public bool Additive { get => Prop.Bool(this, 39); set => Prop.Set(this, 39, value); }
+    /// <summary>Take light and shadow from the scene, as a cloud does. For smoke and dust. Default false.</summary>
+    public bool Shaded { get => Prop.Bool(this, 40); set => Prop.Set(this, 40, value); }
+    /// <summary>Metres over which it fades where it meets something solid, instead of ending in a line. 0 is off. Range 0..100. Default 0.</summary>
+    public float Softness { get => Prop.Float(this, 41); set => Prop.Set(this, 41, value); }
+    /// <summary>Columns of a sheet of pictures. Range 1..64. Default 1.</summary>
+    public int Hframes { get => Prop.Int(this, 42); set => Prop.Set(this, 42, value); }
+    /// <summary>Rows of a sheet of pictures. Range 1..64. Default 1.</summary>
+    public int Vframes { get => Prop.Int(this, 43); set => Prop.Set(this, 43, value); }
+    /// <summary>Go through the sheet during the life of a particle. Without it each one keeps a picture chosen by chance. Default false.</summary>
+    public bool Animated { get => Prop.Bool(this, 44); set => Prop.Set(this, 44, value); }
+    /// <summary>Bounce off a floor at the height of the node. <c>damping</c> has no effect then. Default false.</summary>
+    public bool CollideFloor { get => Prop.Bool(this, 45); set => Prop.Set(this, 45, value); }
+    /// <summary>Way up out of that floor, for slopes. Default [0,1,0].</summary>
+    public Vector3 FloorNormal { get => Prop.Vec3(this, 46); set => Prop.Set(this, 46, value); }
+    /// <summary>Speed that a bounce leaves. Range 0..1. Default 0.3.</summary>
+    public float Bounce { get => Prop.Float(this, 47); set => Prop.Set(this, 47, value); }
+    /// <summary>Same number, same particles. 0 takes one from the node. Default 0.</summary>
+    public int Seed { get => Prop.Int(this, 48); set => Prop.Set(this, 48, value); }
     /// <summary>Counts up at each restart. Kept by the engine.</summary>
-    public int RestartCount { get => Prop.Int(this, 34); set => Prop.Set(this, 34, value); }
+    public int RestartCount { get => Prop.Int(this, 49); set => Prop.Set(this, 49, value); }
     /// <summary>Game time of the last restart in seconds. Kept by the engine.</summary>
-    public double StartTime { get => Prop.Double(this, 35); set => Prop.Set(this, 35, value); }
+    public double StartTime { get => Prop.Double(this, 50); set => Prop.Set(this, 50, value); }
     /// <summary>Emit from the start.</summary>
     public void Restart() { using var c = new Call(this, "restart"u8, 0); c.Run(); }
     /// <summary>For the engine.</summary>
@@ -1293,10 +1325,58 @@ public partial class Particles3D : GeometryInstance3D
     }
 }
 
+/// <summary>Throws pieces that fly, tumble, bounce on a floor at the height of the node, and stay where they come to rest: bricks, planks, splinters, shell cases. Draws the mesh of the node for each. Where every piece is follows from the properties and the time alone, so thousands cost no game time, and saving, rewind and replay need nothing. Pieces touch nothing but the floor.</summary>
+public partial class Debris3D : MeshInstance3D
+{
+    internal override ushort TypeId => 47;
+    /// <summary>Number of pieces. Range 1..5000. Default 24.</summary>
+    public int Amount { get => Prop.Int(this, 23); set => Prop.Set(this, 23, value); }
+    /// <summary>Same number, same flight. 0 takes one from the node. Default 0.</summary>
+    public int Seed { get => Prop.Int(this, 24); set => Prop.Set(this, 24, value); }
+    /// <summary>Where they start: anywhere within this half size. Default [0.3,0.3,0.3].</summary>
+    public Vector3 EmissionExtents { get => Prop.Vec3(this, 25); set => Prop.Set(this, 25, value); }
+    /// <summary>Main direction. Default [0,1,0].</summary>
+    public Vector3 Direction { get => Prop.Vec3(this, 26); set => Prop.Set(this, 26, value); }
+    /// <summary>Spread around the direction in degrees. Range 0..180. Default 45.</summary>
+    public float Spread { get => Prop.Float(this, 27); set => Prop.Set(this, 27, value); }
+    /// <summary>1 lets everything fly away from the middle of the area instead of along <c>direction</c>, values between mix both. Range 0..1. Default 0.</summary>
+    public float Outward { get => Prop.Float(this, 28); set => Prop.Set(this, 28, value); }
+    /// <summary>Slowest and fastest start speed. Default [3,9].</summary>
+    public Vector2 InitialVelocity { get => Prop.Vec2(this, 29); set => Prop.Set(this, 29, value); }
+    /// <summary>Seconds within which they set off. Range 0..60. Default 0.</summary>
+    public float Delay { get => Prop.Float(this, 30); set => Prop.Set(this, 30, value); }
+    /// <summary>Downward acceleration. Range 0.1..1000. Default 9.8.</summary>
+    public float Gravity { get => Prop.Float(this, 31); set => Prop.Set(this, 31, value); }
+    /// <summary>Slowest and fastest tumbling in degrees per second. Default [90,720].</summary>
+    public Vector2 AngularVelocity { get => Prop.Vec2(this, 32); set => Prop.Set(this, 32, value); }
+    /// <summary>Smallest and largest factor on the size of the mesh. Default [0.5,1.2].</summary>
+    public Vector2 PieceScale { get => Prop.Vec2(this, 33); set => Prop.Set(this, 33, value); }
+    /// <summary>How much width, height and depth of a piece differ from the mesh, by chance. Range 0..0.9. Default 0.3.</summary>
+    public float Unevenness { get => Prop.Float(this, 34); set => Prop.Set(this, 34, value); }
+    /// <summary>Speed that a bounce leaves. Range 0..0.9. Default 0.3.</summary>
+    public float Bounce { get => Prop.Float(this, 35); set => Prop.Set(this, 35, value); }
+    /// <summary>Way up out of the floor, for slopes. Default [0,1,0].</summary>
+    public Vector3 FloorNormal { get => Prop.Vec3(this, 36); set => Prop.Set(this, 36, value); }
+    /// <summary>How far above the node they start. Default 0.</summary>
+    public float StartHeight { get => Prop.Float(this, 37); set => Prop.Set(this, 37, value); }
+    /// <summary>Colors that the pieces take by chance. Reading gives a copy; assign it again to change it. Default [].</summary>
+    public List<Color> Colors { get => Prop.Variant(this, 38).ToList<Color>(); set => Prop.Set(this, 38, Variant.FromList(value)); }
+    /// <summary>Seconds until they have shrunk away; 0 lets them lie there for good. Range 0..1000000. Default 0.</summary>
+    public double Lifetime { get => Prop.Double(this, 39); set => Prop.Set(this, 39, value); }
+    /// <summary>Counts up at each restart. Kept by the engine.</summary>
+    public int RestartCount { get => Prop.Int(this, 40); set => Prop.Set(this, 40, value); }
+    /// <summary>Game time of the last restart in seconds. Kept by the engine.</summary>
+    public double StartTime { get => Prop.Double(this, 41); set => Prop.Set(this, 41, value); }
+    /// <summary>Throw them again.</summary>
+    public void Restart() { using var c = new Call(this, "restart"u8, 0); c.Run(); }
+    /// <summary>For the engine.</summary>
+    protected internal override string? __Handler(Delegate d) => (d is Action a ? a == Restart ? "restart" : null : null) ?? base.__Handler(d);
+}
+
 /// <summary>Decides what is visible in 3D. Looks along -z.</summary>
 public partial class Camera3D : Node3D
 {
-    internal override ushort TypeId => 47;
+    internal override ushort TypeId => 48;
     /// <summary>Use this camera. The last current one in the tree wins. Default true.</summary>
     public bool Current { get => Prop.Bool(this, 13); set => Prop.Set(this, 13, value); }
     /// <summary>Projection. Default "perspective".</summary>
@@ -1331,7 +1411,7 @@ public partial class Camera3D : Node3D
 /// <summary>Pulls its children towards it when something is in the way. For third person cameras.</summary>
 public partial class SpringArm3D : Node3D
 {
-    internal override ushort TypeId => 48;
+    internal override ushort TypeId => 49;
     /// <summary>Wanted length along +z. Default 3.</summary>
     public float SpringLength { get => Prop.Float(this, 13); set => Prop.Set(this, 13, value); }
     /// <summary>Radius of the test sphere. Default 0.2.</summary>
@@ -1345,7 +1425,7 @@ public partial class SpringArm3D : Node3D
 /// <summary>Base of 3D lights.</summary>
 public partial class Light3D : Node3D
 {
-    internal override ushort TypeId => 49;
+    internal override ushort TypeId => 50;
     /// <summary>Color. Default "#ffffff".</summary>
     public Color LightColor { get => Prop.Color(this, 13); set => Prop.Set(this, 13, value); }
     /// <summary>Strength. Range 0..1000. Default 1.</summary>
@@ -1357,7 +1437,7 @@ public partial class Light3D : Node3D
 /// <summary>Sun light, shining along -z.</summary>
 public partial class DirectionalLight3D : Light3D
 {
-    internal override ushort TypeId => 50;
+    internal override ushort TypeId => 51;
     /// <summary>Distance covered by shadows. Default 80.</summary>
     public float ShadowMaxDistance { get => Prop.Float(this, 16); set => Prop.Set(this, 16, value); }
 }
@@ -1365,7 +1445,7 @@ public partial class DirectionalLight3D : Light3D
 /// <summary>Light in all directions.</summary>
 public partial class OmniLight3D : Light3D
 {
-    internal override ushort TypeId => 51;
+    internal override ushort TypeId => 52;
     /// <summary>Reach in metres. Range 0.01..10000. Default 5.</summary>
     public float OmniRange { get => Prop.Float(this, 16); set => Prop.Set(this, 16, value); }
 }
@@ -1373,7 +1453,7 @@ public partial class OmniLight3D : Light3D
 /// <summary>Cone of light along -z.</summary>
 public partial class SpotLight3D : Light3D
 {
-    internal override ushort TypeId => 52;
+    internal override ushort TypeId => 53;
     /// <summary>Reach in metres. Range 0.01..10000. Default 10.</summary>
     public float SpotRange { get => Prop.Float(this, 16); set => Prop.Set(this, 16, value); }
     /// <summary>Half angle in degrees. Range 0.1..89. Default 45.</summary>
@@ -1385,7 +1465,7 @@ public partial class SpotLight3D : Light3D
 /// <summary>Sky, ambient light, fog and screen effects. In a 2D scene bloom, vignette, contrast and saturation work on layers up to 0.</summary>
 public partial class WorldEnvironment : Node
 {
-    internal override ushort TypeId => 53;
+    internal override ushort TypeId => 54;
     /// <summary>Settings, inline or a <c>.env</c> file. See the <c>environment</c> resource. A map or the path of a file, as in the <c>environment</c> resource. Reading gives a copy. Default {}.</summary>
     public Variant Environment { get => Prop.Variant(this, 6); set => Prop.Set(this, 6, value); }
 }
@@ -1393,7 +1473,7 @@ public partial class WorldEnvironment : Node
 /// <summary>Base of 3D physics objects. Give it <c>CollisionShape3D</c> children.</summary>
 public partial class CollisionObject3D : Node3D
 {
-    internal override ushort TypeId => 54;
+    internal override ushort TypeId => 55;
     /// <summary>Layers this object is on. Bit 0 is layer 1. Default 1.</summary>
     public uint CollisionLayer { get => (uint)Prop.Int(this, 13); set => Prop.Set(this, 13, value); }
     /// <summary>Layers this object looks at. Bit 0 is layer 1. Default 1.</summary>
@@ -1423,7 +1503,7 @@ public partial class CollisionObject3D : Node3D
 /// <summary>Solid object that does not move.</summary>
 public partial class StaticBody3D : CollisionObject3D
 {
-    internal override ushort TypeId => 55;
+    internal override ushort TypeId => 56;
     /// <summary>Friction. Range 0..10. Default 1.</summary>
     public float Friction { get => Prop.Float(this, 16); set => Prop.Set(this, 16, value); }
     /// <summary>Bounce. Range 0..1. Default 0.</summary>
@@ -1435,13 +1515,13 @@ public partial class StaticBody3D : CollisionObject3D
 /// <summary>Solid object moved by script, tween or animation. Pushes and carries others.</summary>
 public partial class AnimatableBody3D : StaticBody3D
 {
-    internal override ushort TypeId => 56;
+    internal override ushort TypeId => 57;
 }
 
 /// <summary>Moved by forces, gravity and collisions.</summary>
 public partial class RigidBody3D : CollisionObject3D
 {
-    internal override ushort TypeId => 57;
+    internal override ushort TypeId => 58;
     /// <summary>Mass in kilograms. Range 0.001..1000000000. Default 1.</summary>
     public float Mass { get => Prop.Float(this, 16); set => Prop.Set(this, 16, value); }
     /// <summary>Factor on gravity. Default 1.</summary>
@@ -1495,7 +1575,7 @@ public partial class RigidBody3D : CollisionObject3D
 /// <summary>Character moved by script with <c>move_and_slide</c>. Rigid bodies stop it like walls; push them with <c>apply_impulse</c> on the colliders in <c>slide_collisions</c>.</summary>
 public partial class CharacterBody3D : CollisionObject3D
 {
-    internal override ushort TypeId => 58;
+    internal override ushort TypeId => 59;
     /// <summary>Velocity in metres per second, used and updated by <c>move_and_slide</c>. Default [0,0,0].</summary>
     public Vector3 Velocity { get => Prop.Vec3(this, 16); set => Prop.Set(this, 16, value); }
     /// <summary><c>grounded</c> knows floors and walls; <c>floating</c> is for flying and swimming. Default "grounded".</summary>
@@ -1530,7 +1610,7 @@ public partial class CharacterBody3D : CollisionObject3D
 /// <summary>Detects bodies and areas inside it.</summary>
 public partial class Area3D : CollisionObject3D
 {
-    internal override ushort TypeId => 59;
+    internal override ushort TypeId => 60;
     /// <summary>Detect. Default true.</summary>
     public bool Monitoring { get => Prop.Bool(this, 16); set => Prop.Set(this, 16, value); }
     /// <summary>Can be detected by other areas. Default true.</summary>
@@ -1575,7 +1655,7 @@ public partial class Area3D : CollisionObject3D
 /// <summary>Shape of the physics object above it.</summary>
 public partial class CollisionShape3D : Node3D
 {
-    internal override ushort TypeId => 60;
+    internal override ushort TypeId => 61;
     /// <summary>Shape. <c>mesh</c> is the exact triangles and only suits static bodies; <c>convex</c> is its hull. Default "box".</summary>
     public ShapeEnum Shape { get => (ShapeEnum)Prop.Enum(this, 13, __Shape); set => Prop.Set(this, 13, __Shape[(int)value]); }
     /// <summary>Values of <see cref="Shape"/>.</summary>
@@ -1598,7 +1678,7 @@ public partial class CollisionShape3D : Node3D
 /// <summary>Looks along a line every tick.</summary>
 public partial class RayCast3D : Node3D
 {
-    internal override ushort TypeId => 61;
+    internal override ushort TypeId => 62;
     /// <summary>Cast. Default true.</summary>
     public bool Enabled { get => Prop.Bool(this, 13); set => Prop.Set(this, 13, value); }
     /// <summary>End of the ray in local space. Default [0,-1,0].</summary>
@@ -1626,7 +1706,7 @@ public partial class RayCast3D : Node3D
 /// <summary>Joins two 3D bodies at the position of this node. A <c>spring</c> is held at this position by <c>node_a</c> and pulls the origin of <c>node_b</c>.</summary>
 public partial class Joint3D : Node3D
 {
-    internal override ushort TypeId => 62;
+    internal override ushort TypeId => 63;
     /// <summary><c>pin</c> is a ball joint, <c>hinge</c> turns around local z, <c>slider</c> moves along local x, <c>spring</c> pulls, <c>fixed</c> is rigid. Default "pin".</summary>
     public KindEnum Kind { get => (KindEnum)Prop.Enum(this, 13, __Kind); set => Prop.Set(this, 13, __Kind[(int)value]); }
     /// <summary>Values of <see cref="Kind"/>.</summary>
@@ -1655,7 +1735,7 @@ public partial class Joint3D : Node3D
 /// <summary>Finds a way around obstacles on the ground (x and z).</summary>
 public partial class NavigationAgent3D : Node3D
 {
-    internal override ushort TypeId => 63;
+    internal override ushort TypeId => 64;
     /// <summary>Goal in the world. Default [0,0,0].</summary>
     public Vector3 TargetPosition { get => Prop.Vec3(this, 13); set => Prop.Set(this, 13, value); }
     /// <summary>Distance from obstacles. Range 0..1000. Default 0.5.</summary>
@@ -1699,7 +1779,7 @@ public partial class NavigationAgent3D : Node3D
 /// <summary>A sound at a 3D position.</summary>
 public partial class AudioStreamPlayer3D : Node3D
 {
-    internal override ushort TypeId => 64;
+    internal override ushort TypeId => 65;
     /// <summary>Sound file. File: ogg, wav, mp3, flac. Default "".</summary>
     public string Stream { get => Prop.Str(this, 13); set => Prop.Set(this, 13, value); }
     /// <summary>Synthesised sound used when <c>stream</c> is empty. A map or the path of a file, as in the <c>synth</c> resource. Reading gives a copy. Default {}.</summary>
@@ -1749,7 +1829,7 @@ public partial class AudioStreamPlayer3D : Node3D
 /// <summary>A user interface written in HTML and styled with CSS, drawn over the game.</summary>
 public partial class UILayer : Node
 {
-    internal override ushort TypeId => 65;
+    internal override ushort TypeId => 66;
     /// <summary>Markup file. See docs/UI_CSS.md for the supported HTML and CSS. File: html. Default "".</summary>
     public string Document { get => Prop.Str(this, 6); set => Prop.Set(this, 6, value); }
     /// <summary>Style files, applied in order after the document's own. Reading gives a copy; assign it again to change it. Default [].</summary>

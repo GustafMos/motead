@@ -115,7 +115,7 @@ pub fn export(root: &Path, target: &str, out: &Path, options: &ExportOptions) ->
     prepare_out(root, out)?;
     let mut job = Job { root, out, slug: slug(&settings.name), settings, options, notes: vec![] };
     if target == "web" { bundle::web(&mut job, has_scripts)? } else { bundle::desktop(&mut job, target, has_scripts)? }
-    std::fs::write(out.join(licenses::FILE), licenses::text(root, &job.settings, has_scripts)).map_err(|e| format!("{}: {e}", out.display()))?;
+    std::fs::write(out.join(licenses::FILE), licenses::text(root, &job.settings, has_scripts, has_scripts && options.dev && target != "web")).map_err(|e| format!("{}: {e}", out.display()))?;
 
     let mut report = Report { target: target.into(), dir: out.into(), notes: job.notes, ..Default::default() };
     list(out, "", &mut report.files);

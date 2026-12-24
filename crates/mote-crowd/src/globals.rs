@@ -1,7 +1,7 @@
 //! `crowd.*`: how scripts and tools use the crowd. Positions are `Vec3` as everywhere in 3D; the
 //! height is that of the ground where it has one, and otherwise only carried along for drawing.
 
-use crate::agents::{Agent, Goal, Id, MAX_RADIUS};
+use crate::agents::{state, Agent, Flight, Goal, Id, MAX_RADIUS};
 use crate::grid::{blocks_sight, breakable, walkable, way, Cell, SOLID, WATER};
 use crate::Crowd;
 use mote_core::glam::{DVec2, Vec2, Vec3, Vec3Swizzles};
@@ -10,7 +10,7 @@ use mote_core::world::{Args, CallResult, GlobalDef};
 use mote_core::Value;
 
 pub static GLOBALS: &[GlobalDef] = &[
-    GlobalDef { name: "crowd.add", sig: "(position: Vec3, team: Int = 0, speed: Float = 1.5, radius: Float = 0.3, look: Int = 1, color: Color = \"#ffffff\", seed: Float = 0, scale: Float = 1) -> Int", doc: "New unit; returns its id. `team` is 0..31. `look` is a set of bits: every `CrowdInstance3D` whose `look` shares a bit draws the unit. `seed` only reaches the shader." },
+    GlobalDef { name: "crowd.add", sig: "(position: Vec3, team: Int = 0, speed: Float = 1.5, radius: Float = 0.3, look: Int = 1, color: Color = \"#ffffff\", seed: Float = 0, scale: Float = 1) -> Int", doc: "New unit; returns its id. `team` is 0..31. `look` is a set of 64 bits, in C# `1L << n`: every `CrowdInstance3D` whose `look` shares a bit draws the unit. `seed` only reaches the shader." },
     GlobalDef { name: "crowd.remove", sig: "(id: Int) -> Bool", doc: "Remove a unit; false when it is gone already." },
     GlobalDef { name: "crowd.clear", sig: "()", doc: "Remove all units and all ground." },
     GlobalDef { name: "crowd.move_to", sig: "(id: Int, target: Vec3, anchor: Vec3 = [0, 0, 0], shared: Bool = false, breaks: Bool = false, near: Float = 0.25)", doc: "Walk to a place. Units that go to places close together should get the same `anchor` with `shared`, so they use one path. `breaks` plans through walls and fences; the unit then stops at them, see `states`." },
@@ -18,15 +18,17 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "crowd.stop", sig: "(id: Int)", doc: "Drop the order and stand still." },
     GlobalDef { name: "crowd.face", sig: "(id: Int, point: Vec3)", doc: "Turn a standing unit towards a point, by the usual turning speed. Call it each tick." },
     GlobalDef { name: "crowd.place", sig: "(id: Int, position: Vec3)", doc: "Put a unit somewhere at once." },
+    GlobalDef { name: "crowd.throw", sig: "(id: Int, velocity: Vec3)", doc: "Throw a unit, also a ghost, through the air, by a blast for example. Walls stop it. Until it lies still it follows no orders and `states` has bit 16." },
     GlobalDef { name: "crowd.set_speed", sig: "(id: Int, speed: Float)", doc: "Walking speed in metres per second." },
     GlobalDef { name: "crowd.set_team", sig: "(id: Int, team: Int)", doc: "Change sides." },
     GlobalDef { name: "crowd.set_opens", sig: "(id: Int, opens: Bool)", doc: "Let a unit through gates." },
     GlobalDef { name: "crowd.set_ghost", sig: "(id: Int, ghost: Bool)", doc: "A ghost stays where it is and nobody walks around it, such as a body on the ground." },
     GlobalDef { name: "crowd.set_look", sig: "(id: Int, look: Int, color: Color, pose: Float = 0)", doc: "Change how a unit is drawn. `look` 0 hides it. `pose` chooses the move of a `CrowdInstance3D` with a model, and reaches the shader. A pose set in the tick when the unit was added counts as old: who is added lying does not fall first." },
     GlobalDef { name: "crowd.set_pose", sig: "(id: Int, pose: Float, again: Bool = false)", doc: "Change only the pose. `again` starts its move anew when the unit already has it." },
+    GlobalDef { name: "crowd.set_scale", sig: "(id: Int, scale: Float)", doc: "Size a unit is drawn in, 1 as made. The room it takes on the ground stays." },
     GlobalDef { name: "crowd.position", sig: "(id: Int) -> Vec3", doc: "Where a unit is." },
     GlobalDef { name: "crowd.positions", sig: "(ids: List) -> List", doc: "Where many units are, in the same order. Much faster than asking for each." },
-    GlobalDef { name: "crowd.states", sig: "(ids: List) -> List", doc: "What many units are doing, as bits: 1 moving, 2 arrived, 4 there is no way, 8 stopped by a wall or fence that can be broken." },
+    GlobalDef { name: "crowd.states", sig: "(ids: List) -> List", doc: "What many units are doing, as bits: 1 moving, 2 arrived, 4 there is no way, 8 stopped by a wall or fence that can be broken, 16 thrown through the air." },
     GlobalDef { name: "crowd.wall_of", sig: "(id: Int) -> Vec3", doc: "Middle of the wall cell that stops the unit." },
     GlobalDef { name: "crowd.nearest", sig: "(ids: List, teams: Int, radius: Float, sight: Bool = true) -> List", doc: "For each unit the nearest other one of some teams within a radius, or 0. `teams` is a set of bits, 1 << team. With `sight`, walls hide." },
     GlobalDef { name: "crowd.near", sig: "(point: Vec3, radius: Float, teams: Int = -1, limit: Int = 64) -> List", doc: "Units around a point, nearest first." },
@@ -130,7 +132,21 @@ impl Crowd {
                 let height = self.grid.height(flat(p)).unwrap_or(p.y);
                 let u = self.agent(func, &a[0])?;
                 (u.at, u.before, u.height, u.height_before, u.velocity, u.way) = (flat(p), flat(p), height, height, Vec2::ZERO, DVec2::NAN);
+                u.state &= !state::THROWN;
+                let id = u.id;
+                self.agents.flights.retain(|f| f.id != id);
                 self.far_fresh = false;
+            }
+            "crowd.throw" => {
+                let v = finite(1)?;
+                let u = self.agent(func, &a[0])?;
+                (u.state, u.velocity, u.way) = (u.state | state::THROWN, Vec2::ZERO, DVec2::NAN);
+                let id = u.id;
+                match self.agents.flights.iter_mut().find(|f| f.id == id) {
+                    // Two blasts at once throw farther than one.
+                    Some(f) => (f.velocity, f.rise) = (f.velocity + v.xz(), f.rise + v.y),
+                    None => self.agents.flights.push(Flight { id, velocity: v.xz(), rise: v.y, up: 0.0, up_before: 0.0 }),
+                }
             }
             "crowd.set_speed" => self.agent(func, &a[0])?.speed = a[1].as_f32().max(0.0),
             "crowd.set_team" => {
@@ -150,6 +166,13 @@ impl Crowd {
                 let u = self.agent(func, &a[0])?;
                 (u.look, u.color) = (a[1].as_i64(), a[2].as_vec4());
                 u.set_pose(a[3].as_f32(), false, tick);
+            }
+            "crowd.set_scale" => {
+                let scale = a[1].as_f32();
+                if !(scale > 0.0 && scale.is_finite()) {
+                    return Err(format!("{func}: scale must be above 0, got {scale}"));
+                }
+                self.agent(func, &a[0])?.scale = scale;
             }
             "crowd.set_pose" => {
                 let tick = self.agents.tick;

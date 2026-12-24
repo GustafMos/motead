@@ -90,6 +90,8 @@ impl Loft {
     pub fn low(&self) -> Vec3 { self.lo }
     /// The lowest point of a form that lies along the body.
     pub fn bottom(&self) -> f32 { self.rings.iter().map(|r| r.at.y - r.down).fold(f32::MAX, f32::min) }
+    /// How far it reaches to the side above a height.
+    pub fn side(&self, above: f32) -> f32 { self.rings.iter().filter(|r| r.at.y > above).map(|r| r.at.x.abs() + r.wide).fold(0.0, f32::max) }
     pub fn high(&self) -> Vec3 { self.hi }
 
     /// Distance to the box around it: never more than the real one.
