@@ -215,7 +215,7 @@ impl Playtest {
         let me = self.store.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let mut notes = String::new();
         if let Some(last) = commands::sessions(&root).iter().rev().find(|n| **n != me) {
-            let page = std::fs::read_to_string(root.join("playtests").join(last).join("notes.md")).unwrap_or_default();
+            let page = std::fs::read_to_string(super::folder(&root).join(last).join("notes.md")).unwrap_or_default();
             let open: Vec<&str> = page.lines().filter(|l| l.starts_with("- [ ]")).take(20).collect();
             notes = format!("\nThe playtest before this one ({last}; `playtest` op=report reads it): {}\n{}\n", commands::summary(&root, last), open.join("\n"));
         }
