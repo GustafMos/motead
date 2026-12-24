@@ -29,6 +29,7 @@ pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
             // Snapshots cost time that a release does not spend.
             o.rewind_memory = 0;
         } else {
+            o.snapshot_share = 0.005;
             o.store = match delivered(what) {
                 // The same saved games as a release for players.
                 Some(dir) => mote_runtime::Storage(std::rc::Rc::new(mote_runtime::FileStore::new(dir.join("saves")))),
