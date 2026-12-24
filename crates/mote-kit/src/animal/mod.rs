@@ -227,7 +227,7 @@ pub fn build(k: &Animal) -> Result<Scene, Bad> {
             }
         }
     }
-    if kind.of == Species::Cat && k.triangles >= 4000 {
+    if matches!(kind.of, Species::Cat | Species::Hare) && k.triangles >= 4000 {
         // Whiskers: five long hairs on each side, to be seen from both sides.
         let uv = vec2(0.125 + 0.875 * (0.25 + 0.75 * 0.35 / fur::KINDS as f32), foot + 0.0625);
         let long = 0.20 * if k.age == Age::Young { 0.8 } else { 1.0 };

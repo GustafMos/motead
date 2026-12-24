@@ -55,6 +55,7 @@ const BREEDS: &[Breed] = &[
     // The two giants of the old forests.
     Breed { name: "bison", of: Species::Bison, tall: 1.78, coats: &["bison"], build: |b| { (b.fur, b.brush, b.beard, b.head, b.muzzle, b.snout) = (0.80, 0.45, 1.5, 1.10, 0.84, 1.06) } },
     Breed { name: "bear", of: Species::Bear, tall: 1.08, coats: &["brown-bear", "brown-bear", "dark-bear"], build: |b| { (b.fur, b.brush, b.bone, b.legs, b.belly, b.snout, b.muzzle, b.head) = (0.85, 0.25, 1.14, 0.94, 0.30, 1.16, 0.93, 1.06) } },
+    Breed { name: "hare", of: Species::Hare, tall: 0.25, coats: &["hare"], build: |b| { (b.fur, b.brush, b.head) = (0.62, 0.40, 1.62) } },
     // Wild animals with hoofs.
     Breed { name: "stag", of: Species::Deer, tall: 1.25, coats: &["red-deer"], build: |b| { (b.fur, b.neck, b.bulk, b.bone, b.brush, b.head) = (0.62, 1.14, 1.06, 1.12, 0.3, 1.12) } },
     Breed { name: "hind", of: Species::Deer, tall: 1.10, coats: &["red-deer"], build: |b| { (b.fur, b.brush, b.head) = (0.45, 0.3, 1.06) } },
@@ -63,7 +64,7 @@ const BREEDS: &[Breed] = &[
 ];
 
 const COATS: [&str; 22] = ["bay", "dark-bay", "chestnut", "black", "haflinger", "dapple", "grey", "dun", "pinto", "saddle", "wolf", "black-tan", "red", "russet", "patched", "white", "three", "brindle", "tabby", "tuxedo", "ginger", "calico"];
-const MORE: [&str; 19] = ["blue", "pointed", "fox", "fleck", "braun", "silver", "pink", "pied", "blond", "red-wool", "boar", "wool", "black-wool", "chamois", "red-deer", "roe", "bison", "brown-bear", "dark-bear"];
+const MORE: [&str; 20] = ["blue", "pointed", "fox", "fleck", "braun", "silver", "pink", "pied", "blond", "red-wool", "boar", "wool", "black-wool", "chamois", "red-deer", "roe", "bison", "brown-bear", "dark-bear", "hare"];
 
 fn coat(name: &str, of: Species, rng: &mut Rng) -> Coat {
     let horse = of == Species::Horse;
@@ -108,14 +109,16 @@ fn coat(name: &str, of: Species, rng: &mut Rng) -> Coat {
         "bison" => (Bison, of3("#5e4732", "#2a1f18", "#7c6144")),
         "brown-bear" => (Bear, of3("#6a4a31", "#35261c", "#a08058")),
         "dark-bear" => (Bear, of3("#47342a", "#241b16", "#7d6149")),
+        "hare" => (Hare, of3("#735a41", "#2b231d", "#a8977c")),
         "pointed" => (Points, of3("#cdbb9f", "#3e2f27", "#ddd0ba")),
         _ => (Plain, of3("#231f1d", "#141110", "#37302b")),
     };
     let mane = match name { "haflinger" => rgb("#978769"), "chestnut" => if rng.chance(0.3) { rgb("#8a7758") } else { rgb("#5f3a24") }, "grey" => rgb("#8b8576"), "dapple" => rgb("#8d8a86"), "pinto" => rgb("#a89e8a"), _ => rgb("#1b1614") };
-    let mane = match of { Species::Horse | Species::Dog | Species::Cat | Species::Bear => mane, Species::Bison => rgb("#665c50"), Species::Cow => rgb("#b3a588"), Species::Goat => rgb("#6b5f50"), Species::Sheep => rgb("#8f8064"), Species::Deer => rgb("#86694a"), Species::Pig => rgb("#d8ccb0") };
+    let mane = match of { Species::Horse | Species::Dog | Species::Cat | Species::Bear | Species::Hare => mane, Species::Bison => rgb("#665c50"), Species::Cow => rgb("#b3a588"), Species::Goat => rgb("#6b5f50"), Species::Sheep => rgb("#8f8064"), Species::Deer => rgb("#86694a"), Species::Pig => rgb("#d8ccb0") };
     let iris = match of {
         Species::Horse => rgb("#3a2314"),
         Species::Dog if matches!(name, "wolf" | "fox") => rgb("#8f6a2c"),
+        Species::Hare => rgb("#8a6030"),
         Species::Goat | Species::Sheep => rgb("#94793f"),
         Species::Cow | Species::Pig | Species::Deer | Species::Bison | Species::Bear => rgb("#33200f"),
         Species::Dog => rgb(["#3f2512", "#4d2f17", "#5c3b1c"][rng.below(3)]),
@@ -130,7 +133,7 @@ fn coat(name: &str, of: Species, rng: &mut Rng) -> Coat {
             for s in &mut c.socks { if rng.chance(0.4) { *s = rng.range(0.10, 0.27) } }
         }
         if name == "pinto" { c.socks = [0.35; 4] }
-    } else if of.hoofed() || matches!(name, "wolf" | "fox") || of == Species::Bear {
+    } else if of.hoofed() || matches!(name, "wolf" | "fox") || matches!(of, Species::Bear | Species::Hare) {
     } else {
         c.white = match name { "tuxedo" => rng.range(0.4, 0.8), "three" => 0.62, "tabby" | "ginger" | "blue" => if rng.chance(0.45) { rng.range(0.25, 0.6) } else { 0.0 }, "black" | "red" | "brindle" => if rng.chance(0.5) { rng.range(0.15, 0.45) } else { 0.0 }, _ => 0.0 };
         if name == "three" { c.blaze = 0.55 }
@@ -169,7 +172,7 @@ pub fn choose(k: &Animal, rng: &mut Rng) -> Result<Kind, Bad> {
     let mut tall = breed.tall * (1.0 + rng.about(0.03));
     match k.age {
         Age::Young => {
-            let (legs, head, muzzle, bulk, size) = match breed.of { Species::Cow | Species::Bison => (1.16, 1.10, 0.82, 0.78, 0.60), Species::Bear => (0.90, 1.26, 0.82, 1.02, 0.44), Species::Pig => (0.95, 1.16, 0.80, 0.86, 0.36), Species::Sheep | Species::Goat => (1.20, 1.14, 0.80, 0.72, 0.52), Species::Deer => (1.15, 1.14, 0.80, 0.78, 0.55), Species::Horse => (1.22, 1.06, 0.80, 0.80, 0.66), Species::Dog => (0.84, 1.28, 0.80, 1.14, 0.46), Species::Cat => (0.84, 1.42, 0.84, 1.08, 0.50) };
+            let (legs, head, muzzle, bulk, size) = match breed.of { Species::Cow | Species::Bison => (1.16, 1.10, 0.82, 0.78, 0.60), Species::Bear => (0.90, 1.26, 0.82, 1.02, 0.44), Species::Hare => (0.92, 1.18, 0.84, 1.0, 0.50), Species::Pig => (0.95, 1.16, 0.80, 0.86, 0.36), Species::Sheep | Species::Goat => (1.20, 1.14, 0.80, 0.72, 0.52), Species::Deer => (1.15, 1.14, 0.80, 0.78, 0.55), Species::Horse => (1.22, 1.06, 0.80, 0.80, 0.66), Species::Dog => (0.84, 1.28, 0.80, 1.14, 0.46), Species::Cat => (0.84, 1.42, 0.84, 1.08, 0.50) };
             b.legs *= legs; b.head *= head; b.muzzle *= muzzle; b.bulk *= bulk; tall *= size;
             b.eyes *= if breed.of == Species::Cat { 1.10 } else { 1.22 }; b.snout *= 0.92; b.udder = 0.0; b.beard = 0.0; b.neck *= 0.9; b.tail *= 0.72; b.feather = 0.0;
             b.bone *= if breed.of.hoofed() { 1.02 } else { 1.18 };

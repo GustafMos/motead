@@ -200,7 +200,7 @@ fn animals_bring_their_moves_and_differ() {
     }
     assert!(!names(r#"{"kind": "animal", "species": "horse", "triangles": 500, "texture": 128}"#).contains(&"Sit".to_string()));
     // Farm and wild animals, also young ones and those that have died.
-    for of in ["cow", "pig", "sheep", "goat", "deer"] {
+    for of in ["cow", "pig", "sheep", "goat", "deer", "hare"] {
         for more in ["", r#", "age": "young""#, r#", "dead": true"#] {
             let has = names(&format!(r#"{{"kind": "animal", "species": "{of}", "triangles": 500, "texture": 128{more}}}"#));
             assert!(has.contains(&"Eat".to_string()) && !has.contains(&"Sit".to_string()), "{of}{more}");

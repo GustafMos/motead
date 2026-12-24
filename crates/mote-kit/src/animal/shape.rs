@@ -47,15 +47,15 @@ impl Default for Build {
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Species { Horse, Dog, Cat, Cow, Pig, Sheep, Goat, Deer, Bison, Bear }
+pub enum Species { Horse, Dog, Cat, Cow, Pig, Sheep, Goat, Deer, Bison, Bear, Hare }
 
 impl Species {
     #[cfg(test)]
-    pub const ALL: [Species; 10] = [Species::Horse, Species::Dog, Species::Cat, Species::Cow, Species::Pig, Species::Sheep, Species::Goat, Species::Deer, Species::Bison, Species::Bear];
+    pub const ALL: [Species; 11] = [Species::Horse, Species::Dog, Species::Cat, Species::Cow, Species::Pig, Species::Sheep, Species::Goat, Species::Deer, Species::Bison, Species::Bear, Species::Hare];
     /// Walks on hoofs: the legs of a horse and its ways of moving.
-    pub fn hoofed(self) -> bool { !matches!(self, Species::Dog | Species::Cat | Species::Bear) }
+    pub fn hoofed(self) -> bool { !matches!(self, Species::Dog | Species::Cat | Species::Bear | Species::Hare) }
     fn plan(self) -> &'static Plan {
-        match self { Species::Horse => &HORSE, Species::Dog => &DOG, Species::Cat => &CAT, Species::Cow => &plans::COW, Species::Pig => &plans::PIG, Species::Sheep => &plans::SHEEP, Species::Goat => &plans::GOAT, Species::Deer => &plans::DEER, Species::Bison => &plans::BISON, Species::Bear => &plans::BEAR }
+        match self { Species::Horse => &HORSE, Species::Dog => &DOG, Species::Cat => &CAT, Species::Cow => &plans::COW, Species::Pig => &plans::PIG, Species::Sheep => &plans::SHEEP, Species::Goat => &plans::GOAT, Species::Deer => &plans::DEER, Species::Bison => &plans::BISON, Species::Bear => &plans::BEAR, Species::Hare => &plans::HARE }
     }
     /// How far along the head the bare nose begins.
     pub fn bare(self) -> f32 { self.plan().bare }
@@ -424,7 +424,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
         let last = ear_line[i - 1];
         ear_line.push(last + way * long * if i == 1 { 0.32 } else { 0.2 });
     }
-    let width: &[f32] = if species == Species::Bear { &[0.80, 0.98, 1.05, 1.02, 0.84, 0.46] } else if cattle || species == Species::Deer { &[0.55, 0.80, 1.0, 1.0, 0.78, 0.22] } else if hoofed && species != Species::Pig { &[0.66, 0.90, 1.0, 0.84, 0.50, 0.10] } else if b.droop > 0.5 { &[0.8, 0.85, 0.95, 1.0, 0.85, 0.35] } else { &[0.92, 0.98, 0.84, 0.62, 0.37, 0.06] };
+    let width: &[f32] = if species == Species::Hare { &[0.42, 0.68, 0.96, 1.0, 0.84, 0.34] } else if species == Species::Bear { &[0.80, 0.98, 1.05, 1.02, 0.84, 0.46] } else if cattle || species == Species::Deer { &[0.55, 0.80, 1.0, 1.0, 0.78, 0.22] } else if hoofed && species != Species::Pig { &[0.66, 0.90, 1.0, 0.84, 0.50, 0.10] } else if b.droop > 0.5 { &[0.8, 0.85, 0.95, 1.0, 0.85, 0.35] } else { &[0.92, 0.98, 0.84, 0.62, 0.37, 0.06] };
     let across = |i: usize| { let along = (ear_line[(i + 1).min(5)] - ear_line[i.max(1) - 1]).normalize(); along.cross(open_to).normalize() };
     let thick = (0.0065 * b.head).max(0.006);
     let leaf: Vec<Ring> = ear_line.iter().zip(width).map(|(&at, w)| Ring { at, up: thick, down: thick, wide: (wide * w).max(thick), egg: 0.0 }).collect();
@@ -548,7 +548,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
     let mut points: Vec<Vec3> = places.to_vec();
     points.push(if horse { vec3(0.0, y(0.25), line[m].z) } else { line[m] });
     chains.push(Chain { part: Part::Tail, bones: tail_bones, points });
-    Shape { body, bones, chains, eye, head, crest, tail: line, open: shut, back: withers, nose: p.skull[0][p.skull[0].len() - 1][0], flesh: match species { Species::Cat => 0.045, Species::Horse | Species::Dog => 0.022, _ => 0.040 }, fold: if matches!(species, Species::Horse | Species::Dog | Species::Cat) { 0.05 } else { 0.10 }, sleek: horse || matches!(species, Species::Cow | Species::Deer | Species::Goat), beard: b.beard, hang, cape: species == Species::Bison, claws: species == Species::Bear, fore: tip(p.fore), hind: tip(p.hind) }
+    Shape { body, bones, chains, eye, head, crest, tail: line, open: shut, back: withers, nose: p.skull[0][p.skull[0].len() - 1][0], flesh: match species { Species::Cat | Species::Hare => 0.045, Species::Horse | Species::Dog => 0.022, _ => 0.040 }, fold: if matches!(species, Species::Horse | Species::Dog | Species::Cat | Species::Hare) { 0.05 } else { 0.10 }, sleek: horse || matches!(species, Species::Cow | Species::Deer | Species::Goat), beard: b.beard, hang, cape: species == Species::Bison, claws: species == Species::Bear, fore: tip(p.fore), hind: tip(p.hind) }
 }
 
 impl Shape {
