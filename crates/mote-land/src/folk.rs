@@ -570,7 +570,7 @@ impl Folk {
                 let p = DVec2::new(rng.range(-1.0, 1.0) as f64, rng.range(-1.0, 1.0) as f64) * (land.half() - 100.0);
                 let i = land.relief.index(p);
                 // Few climb to the peaks, and nobody stands in the water.
-                if land.relief.height[i] < 1.5 || !land.relief.water[i].is_nan() || rng.f() * 1500.0 < land.relief.height[i] {
+                if land.relief.height[i] < 1.5 || land.relief.border_at(i) != 0 || land.relief.is_wall(p) || !land.relief.water[i].is_nan() || rng.f() * 1500.0 < land.relief.height[i] {
                     continue;
                 }
                 p

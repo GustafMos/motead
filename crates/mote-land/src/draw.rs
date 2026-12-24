@@ -7,7 +7,7 @@
 //! | Part | `uv` | `color` | `custom.x` |
 //! |---|---|---|---|
 //! | ground | metres to the edge of the road, kind of road (0 track, 1 road, 2 rails) or below 0 wet; far away how much of the point is road and water | stony up to 0.5 and paved up to 1, woods, crop, edge of the field at 0.5 | metres between points |
-//! | water | depth, metres from the bank | | metres between points |
+//! | water | depth, metres from the bank | direction it runs along x and z, 0.5 for none; how fast | metres between points |
 //! | houses | metres along and above the floor | color, kind of surface | |
 //! | trees, with bushes | across and along the leaf or stem | color, kind of surface | |
 //! | plants, rocks | see `plants.rs` | | `custom.y`: metres from which they are left out |
@@ -25,7 +25,7 @@ use std::sync::Arc;
 const CELLS: usize = 32;
 /// Metres along the smallest and the largest tile.
 const LEAF: i32 = 64;
-const ROOT: i32 = 32768;
+const ROOT: i32 = 65536;
 /// Largest tile with single trees, with trees at all, and with houses.
 const TREES_NEAR: i32 = 128;
 const TREES: i32 = 512;
@@ -107,7 +107,7 @@ impl View {
         match id {
             None => self.woods.clear(),
             Some(id) => {
-                let c = [(id >> 18) as i32 - 512, (id >> 8 & 0x3ff) as i32 - 512].map(|c| c * CHUNK);
+                let c = [(id >> 18 & 0x3ff) as i32 - 512, (id >> 8 & 0x3ff) as i32 - 512].map(|c| c * CHUNK);
                 self.woods.retain(|(size, x, z), _| c[0] + CHUNK <= x * size || c[1] + CHUNK <= z * size || c[0] >= (x + 1) * size || c[1] >= (z + 1) * size);
             }
         }
@@ -294,7 +294,22 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>) -> Tile {
             // again, so there the shader gets metres from the middle, and the width in hundreds.
             let near = points.iter().map(|p| s.road[*p]).fold(f32::MAX, f32::min);
             let across = points.iter().any(|p| s.road_side[*p] > 0.0) && points.iter().any(|p| s.road_side[*p] <= 0.0);
-            if fine && near < step as f32 * 0.5 && across && points.iter().all(|p| s.road_of[*p] == s.road_of[points[0]]) {
+            let one = points.iter().all(|p| s.road_of[*p] == s.road_of[points[0]]);
+            if fine && near < step as f32 * 0.5 && !one {
+                // Where roads meet, a square belongs to the one that is nearest.
+                let best = points.into_iter().min_by(|a, b| s.road[*a].total_cmp(&s.road[*b])).unwrap_or(points[0]);
+                let off = points.map(|p| land.off_road(s.road_of[best], corner + DVec2::new((p % s.n) as f64 - 1.0, (p / s.n) as f64 - 1.0) * step));
+                if let [Some(o0), Some(o1), Some(o2), Some(o3)] = off {
+                    let off = [o0, o1, o2, o3];
+                    let across = off.iter().any(|o| o.0 > 0.0) && off.iter().any(|o| o.0 <= 0.0);
+                    for (q, o) in q.iter_mut().zip(off) {
+                        let mut copy = v[*q as usize];
+                        copy.uv = [if across { (o.1 * 10.0).round() * 100.0 + o.0.clamp(-40.0, 40.0) } else { o.0.abs() - o.1 }, s.road_kind[best]];
+                        *q = v.len() as u32;
+                        v.push(copy);
+                    }
+                }
+            } else if fine && near < step as f32 * 0.5 && across && one && s.road_of[points[0]] < 1 << 31 {
                 for (q, p) in q.iter_mut().zip(points) {
                     let mut copy = v[*q as usize];
                     copy.uv[0] = (s.road_half[p] * 10.0).round() * 100.0 + s.road_side[p].clamp(-40.0, 40.0);
@@ -350,7 +365,9 @@ fn water(s: &Surface, step: f64) -> Option<Arc<Mesh>> {
                     let i = at(x, z);
                     let y = level(i).unwrap_or(any);
                     let bank = if y > 0.4 { -s.river[i] } else { (y - s.height[i]) * 3.0 };
-                    v.push(vertex(Vec3::new(x as f32 * step as f32, y, z as f32 * step as f32), Vec3::Y, Vec2::new((y - s.height[i]).clamp(-20.0, 60.0), bank), [255; 4]));
+                    // Which way it runs, from 0 over 0.5 to 1, and how fast.
+                    let (f, fast) = (s.flow[i].normalize_or_zero() * 0.5 + 0.5, if y > 0.4 { s.flow[i].length() } else { 0.0 });
+                    v.push(vertex(Vec3::new(x as f32 * step as f32, y, z as f32 * step as f32), Vec3::Y, Vec2::new((y - s.height[i]).clamp(-20.0, 60.0), bank), [byte(f.x), byte(f.y), byte(fast), 255]));
                 }
                 *k
             });
@@ -398,8 +415,165 @@ impl Build {
         let up = |v: Vec3| m + v + Vec3::Y * high;
         self.quad([up(c[3]), up(c[2]), up(c[1]), up(c[0])], [Vec2::new(-1.0, -1.0), Vec2::new(1.0, -1.0), Vec2::ONE, Vec2::new(-1.0, 1.0)], top, [1.0; 4]);
     }
+    /// A length of wall between two points on the ground, each with the height of its foot; `up` metres high there.
+    fn slab(&mut self, [(p, yp), (q, yq)]: [(Vec3, f32); 2], side: Vec3, below: f32, up: f32, color: [u8; 4], top: [u8; 4]) {
+        let y = |v: Vec3, y: f32| v + Vec3::Y * y;
+        let far = p.distance(q);
+        let foot = |foot: f32| if below == 0.0 { foot } else { below };
+        for (a, b, s) in [((p, yp), (q, yq), side), ((q, yq), (p, yp), -side)] {
+            let uv = [Vec2::new(0.0, foot(a.1)), Vec2::new(far, foot(b.1)), Vec2::new(far, b.1 + up), Vec2::new(0.0, a.1 + up)];
+            self.quad([y(a.0 + s, foot(a.1)), y(b.0 + s, foot(b.1)), y(b.0 + s, b.1 + up), y(a.0 + s, a.1 + up)], uv, color, [0.6, 0.6, 1.0, 1.0]);
+        }
+        self.quad([y(p + side, yp + up), y(q + side, yq + up), y(q - side, yq + up), y(p - side, yp + up)], [Vec2::ZERO, Vec2::new(far, 0.0), Vec2::new(far, 1.0), Vec2::new(0.0, 1.0)], top, [1.0; 4]);
+    }
     fn done(self) -> Option<Arc<Mesh>> {
         (!self.idx.is_empty()).then(|| Arc::new(Mesh::new(self.v, self.idx)))
+    }
+}
+
+/// Walls across the land with towers beside their gates, and what warns of mines.
+fn walls_and_signs(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
+    const PIECE: f64 = 8.0;
+    let size = k.0 as f64;
+    // Concrete, poured in a hurry.
+    let stone = |t: f32| paint("#a7a396", t, kind::FLAT);
+    let wood = |t: f32| paint("#6d5a45", t, kind::METAL);
+    let at = |p: DVec2, y: f32| Vec3::new((p.x - corner.x) as f32, y, (p.y - corner.y) as f32);
+    // An iron path: pins in the rock with a cable between them, up to where it was torn off.
+    for c in land.network.climbs.iter().filter(|_| k.0 <= 512) {
+        let way = &land.network.roads[c.road].points;
+        let iron = paint("#4a4540", 0.8, kind::METAL);
+        let side = |i: usize| { let d = (way[(i + 1).min(way.len() - 1)].at - way[i - 1].at).normalize_or(DVec2::X).perp(); let d = if land.relief.base(way[i].at + d * 8.0) > land.relief.base(way[i].at - d * 8.0) { d } else { -d }; at(way[i].at + d * 1.9, way[i].y + 1.1) };
+        for i in (c.iron + 3..way.len() - 1).filter(|i| way[*i].at.cmpge(corner).all() && way[*i].at.cmplt(corner + size).all()) {
+            let (p, q) = (side(i), side(i + 1));
+            b.block(p.with_y(0.0), Vec3::X * 0.05, Vec3::Z * 0.05, p.y - 1.6, p.y + 0.1, iron, iron);
+            if i + 2 < way.len() {
+                for (y, wide) in [(0.0, Vec3::Y * 0.05), (0.0, (q - p).cross(Vec3::Y).normalize_or(Vec3::X) * 0.05)] {
+                    let y = Vec3::Y * y;
+                    for w in [wide, -wide] {
+                        b.quad([p - w + y, q - w + y, q + w + y, p + w + y], [Vec2::ZERO; 4], iron, [1.0; 4]);
+                    }
+                }
+            }
+        }
+    }
+    for w in &land.relief.lines {
+        let mines = w.kind == crate::recipe::BarrierKind::Mines;
+        if mines && k.0 > 256 {
+            continue;
+        }
+        let near = |z: f64| z > corner.y - w.half - 20.0 && z < corner.y + size + w.half + 20.0;
+        for i in 0..(size / PIECE) as i64 {
+            let x = corner.x + (i as f64) * PIECE;
+            let (p, q) = (DVec2::new(x, w.z(x)), DVec2::new(x + PIECE, w.z(x + PIECE)));
+            if !near(p.y) || land.edge((p + q) / 2.0) != "" {
+                continue;
+            }
+            let inside = |p: DVec2| p.y >= corner.y && p.y < corner.y + size;
+            let own = crate::noise::hash(land.seed ^ 0x7c0, (x / PIECE) as i64, w.half as i64);
+            if mines {
+                for side in [-1.0, 1.0] {
+                    let m = p + DVec2::Y * side * w.half;
+                    // A road goes through here.
+                    if !inside(m) || land.mines(m - DVec2::Y * side * 30.0) <= 0.0 {
+                        continue;
+                    }
+                    let y = land.height(m);
+                    b.block(at(m, 0.0), Vec3::X * 0.06, Vec3::Z * 0.06, y - 0.4, y + 1.25, wood(0.7), wood(0.9));
+                    if own % 3 == 0 {
+                        // A board that points to the danger.
+                        let red = paint("#a8382c", 1.0, kind::METAL);
+                        b.block(at(m, 0.0) + Vec3::Z * 0.09 * -side as f32, Vec3::X * 0.34, Vec3::Z * 0.03, y + 0.75, y + 1.3, red, red);
+                    }
+                }
+                continue;
+            }
+            let m = (p + q) / 2.0;
+            if !inside(m) {
+                continue;
+            }
+            let gap = land.network.gaps.iter().find(|g| g.0.distance(m) < g.1 as f64 + PIECE * 0.75);
+            let (dir, y) = (q - p, land.height(p).min(land.height(q)));
+            if dir.length() > PIECE * 6.0 || y < 0.8 || land.relief.rivers_at(m).any(|(w, d, _)| d < w[0].half + 1.0) {
+                continue;
+            }
+            let (along, across) = (Vec3::new(dir.x as f32, 0.0, dir.y as f32) / 2.0, Vec3::new(-dir.y as f32, 0.0, dir.x as f32).normalize() * 0.35);
+            if let Some(g) = gap {
+                // Whole up to the very edge of the way through.
+                for j in 0..8 {
+                    let e = p.lerp(q, (j as f64 + 0.5) / 8.0);
+                    let off = e.distance(g.0) - g.1 as f64;
+                    if off < 0.0 {
+                        continue;
+                    }
+                    // Torn down in steps beside a breach.
+                    let whole = if g.2 { 1.0 } else { (0.25 + off as f32 / 4.0 + (own >> j & 3) as f32 * 0.07).min(1.0) };
+                    let y = land.height(e);
+                    b.block(at(e, 0.0), along / 8.0, across, y - 1.5, y + 3.5 * whole, stone(0.85), stone(1.0));
+                }
+            }
+            match gap {
+                None => {
+                    // Its top follows the ground, so that each piece meets the next.
+                    let ends = [p, q].map(|e| (at(e, 0.0), land.height(e)));
+                    let tone = 0.86 + (own % 32) as f32 / 260.0;
+                    b.slab(ends, across, y - 1.5, 3.5, stone(tone), stone(1.0));
+                    b.slab(ends.map(|e| (e.0, e.1 + 3.5)), across * 1.6, 0.0, 0.2, stone(0.72), stone(0.95));
+                    // Seams between the casts, and wire along the top.
+                    b.block(at(p, 0.0), along.normalize() * 0.14, across * 1.25, y - 1.5, ends[0].1 + 3.45, stone(0.68), stone(0.7));
+                    if k.0 <= 256 {
+                        for j in 0..2 {
+                            let e = p.lerp(q, 0.25 + j as f64 * 0.5);
+                            let y = (ends[0].1 + (ends[1].1 - ends[0].1) * (0.25 + j as f32 * 0.5)) + 3.7;
+                            b.block(at(e, 0.0), Vec3::X * 0.04, Vec3::Z * 0.04, y, y + 0.55, paint("#4a4540", 0.8, kind::METAL), paint("#4a4540", 0.8, kind::METAL));
+                        }
+                        for up in [3.95, 4.2] {
+                            b.slab(ends.map(|e| (e.0, e.1 + up)), across.normalize() * 0.018, 0.0, 0.03, paint("#5b5650", 0.8, kind::METAL), paint("#5b5650", 0.8, kind::METAL));
+                        }
+                    }
+                }
+                Some(g) if g.2 => {
+                    // Posts of the gate, and a watchman's box.
+                    for e in [p, q].into_iter().filter_map(|e| { let far = e.distance(g.0); (far > g.1 as f64 && far <= g.1 as f64 + PIECE).then(|| g.0 + (e - g.0) * ((g.1 as f64 + 0.3) / far)) }) {
+                        let y = land.height(e);
+                        b.block(at(e, 0.0), Vec3::X * 0.7, Vec3::Z * 0.7, y - 1.0, y + 4.6, stone(0.75), stone(1.0));
+                        b.block(at(e, 0.0), Vec3::X * 0.85, Vec3::Z * 0.85, y + 4.6, y + 4.85, stone(0.9), stone(1.0));
+                    }
+                    // The barrier: its pole is up for ever, and beside it stands the guards' box.
+                    if g.0.x >= p.x && g.0.x < q.x {
+                        let (d, out) = (along.normalize(), across.normalize());
+                        let post = at(g.0, 0.0) + d * (g.1 - 0.9) + out * 1.6;
+                        let y = land.height(g.0 + dir.normalize_or(DVec2::X) * (g.1 as f64 - 0.9));
+                        b.block(post, d * 0.16, out * 0.16, y - 0.5, y + 1.3, wood(0.8), wood(0.9));
+                        for j in 0..10 {
+                            let t = j as f32 * 0.55;
+                            let paint = paint(if j % 2 == 0 { "#b03a2c" } else { "#d8d2c2" }, 0.9, kind::METAL);
+                            b.block(post - d * t * 0.34, d * 0.09, out * 0.07, y + 1.0 + t * 0.94, y + 1.55 + t * 0.94, paint, paint);
+                        }
+                        let hut = post + d * 3.4 + out * 1.6;
+                        b.block(hut, d * 1.1, out * 1.1, y - 1.0, y + 2.5, wood(0.95), wood(0.6));
+                        b.block(hut, d * 1.4, out * 1.4, y + 2.5, y + 2.7, wood(0.6), wood(0.7));
+                        b.block(hut - d * 1.12, out * 0.5, d * 0.03, y + 1.1, y + 1.9, paint("#1c1f20", 1.0, kind::METAL), wood(0.6));
+                    }
+                }
+                Some(g) => {
+                    for j in 0..5u64 {
+                        let h = own >> (j * 11);
+                        let r = g.0 + DVec2::new((h & 31) as f64 / 31.0 - 0.5, (h >> 5 & 31) as f64 / 31.0 - 0.5) * DVec2::new(g.1 as f64 * 2.4, 6.0);
+                        let y = land.height(r);
+                        let s = 0.25 + (h >> 7 & 7) as f32 * 0.07;
+                        b.block(at(r, 0.0), Vec3::new(s * 1.3, 0.0, s * 0.5), Vec3::new(-s * 0.4, 0.0, s), y - 0.3, y + s * 0.8, stone(0.8), stone(0.95));
+                    }
+                }
+            }
+            // A watchtower now and then.
+            if own % 61 == 0 && gap.is_none() {
+                let t = m + DVec2::new(-dir.y, dir.x).normalize_or(DVec2::Y) * 3.4;
+                let y = land.height(t);
+                b.block(at(t, 0.0), Vec3::X * 1.3, Vec3::Z * 1.3, y - 1.0, y + 7.0, stone(0.8), stone(0.8));
+                b.block(at(t, 0.0), Vec3::X * 1.8, Vec3::Z * 1.8, y + 7.0, y + 9.2, stone(0.95), wood(0.7));
+            }
+        }
     }
 }
 
@@ -447,6 +621,31 @@ fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>) -> Option<
         let (p, q) = (w.points[j as usize], w.points[j as usize + 1]);
         if (p.free || q.free) && inside((p.at + q.at) / 2.0) {
             deck(&mut b, p.at, q.at, (p.y, q.y), w.kind.half() + 0.4, false);
+        }
+    }
+    walls_and_signs(land, &mut b, k, corner);
+    for w in &land.network.broken {
+        let along = Vec3::new(w.along.x as f32, 0.0, w.along.y as f32);
+        let side = Vec3::new(-along.z, 0.0, along.x);
+        for p in w.piers.iter().filter(|p| inside(p.0)) {
+            // Broken off unevenly.
+            let (h, m) = (crate::noise::hash(land.seed ^ 0x7d0, p.0.x as i64, p.0.y as i64), local(p.0, 0.0));
+            for i in 0..3u64 {
+                let up = p.1 + (h >> (i * 6) & 63) as f32 / 28.0 - 1.0;
+                b.block(m + side * (i as f32 - 1.0) * 2.1, side * 1.06, along * (0.8 + (h >> (i * 5) & 7) as f32 * 0.04), p.1 - 12.0, up, stone(0.8), stone(0.65));
+            }
+        }
+        // Pieces of the deck lie where it broke off.
+        for i in 0..9u64 {
+            let h = crate::noise::hash(land.seed ^ 0x7e0 ^ i, w.end.x as i64, w.end.y as i64);
+            let f = |s: u32| (h >> s & 255) as f32 / 255.0;
+            let q = w.end + w.along * (f(0) as f64 * 9.0 - 5.0) + w.along.perp() * (f(8) as f64 * 10.0 - 5.0);
+            if !inside(q) {
+                continue;
+            }
+            let Some(level) = land.relief.rivers_at(q).filter(|r| r.1 < r.0[0].half + 4.0).map(|r| r.0[0].level).reduce(f32::max) else { continue };
+            let turn = Vec3::new(f(16) - 0.5, 0.0, f(24) - 0.5).normalize_or(Vec3::X);
+            b.block(local(q, 0.0), turn * (0.5 + f(32) * 1.3), Vec3::new(-turn.z, 0.0, turn.x) * (0.3 + f(40) * 0.8), level - 3.0, level + f(48) * 0.9 - 0.15, stone(0.7), stone(0.85));
         }
     }
     for i in land.near_rails.within(corner, corner + size) {
