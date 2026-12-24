@@ -112,6 +112,54 @@ impl Field<'_> {
 /// Blossoms of a neighbourhood: mostly one color, some of another.
 const BLOSSOMS: [[&str; 3]; 5] = [["#f4f1e6", "#f2d64b", "#f4f1e6"], ["#f0cf3a", "#f0cf3a", "#e8edf4"], ["#8a63b8", "#c987c4", "#f4f1e6"], ["#d8402c", "#d8402c", "#5b7fd0"], ["#5f86d8", "#f4f1e6", "#e9a0c0"]];
 
+/// Fine grass between the tufts of `plants`, for a camera so near the ground that one sees the earth between them.
+pub(crate) fn turf(land: &Land, corner: DVec2, size: f64, mown: &[(DVec2, f64)]) -> Build {
+    let seed = land.seed;
+    let step = 2.0;
+    let s = &land.surface(corner - step, step, (size / step) as usize + 3, crate::ground::For::Sight);
+    let mut f = Field { b: Build::default(), s, corner };
+    let houses: Vec<_> = land.near_houses.within(corner, corner + size).into_iter().map(|i| land.houses[i as usize]).collect();
+    let works = land.built();
+    let built = |p: DVec2| mown.iter().any(|m| m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.4) || works.has_floor(p, 0.4);
+    let ways = land.ways(corner, corner + size, true);
+    const CELL: f64 = 0.25;
+    let many = (size / CELL) as i64;
+    let first = (corner / CELL).floor();
+    for k in 0..many * many {
+        let (x, z) = (first.x as i64 + k % many, first.y as i64 + k / many);
+        let mut rng = Rng::new(seed ^ 341, x, z);
+        let at = (DVec2::new(x as f64, z as f64) + DVec2::new(rng.f() as f64, rng.f() as f64)) * CELL;
+        let y = s.value(&s.height, at);
+        let (river, paved) = (s.value(&s.river, at), s.value(&s.paved, at));
+        if river < 0.3 || y < 1.4 || y > 1900.0 || s.value(&s.crop, at) > 0.0 && s.value(&s.hedge, at) > 0.0 {
+            continue;
+        }
+        let road = s.value(&s.road, at);
+        let road = if road < 6.0 { ways.at(at).map_or(road, |w| w.edge) } else { road };
+        let patch = noise(seed ^ 322, at.x / 23.0, at.y / 23.0) * 0.5 + 0.5;
+        let bare = smoothstep(0.55, 0.9, s.slope(at)).max(paved * 2.2).max(smoothstep(1500.0, 1850.0, y)).max(s.value(&s.stony, at) * smoothstep(0.6, 0.3, patch));
+        // Thin beside roads and in the shade of woods, with small gaps everywhere.
+        let gaps = 0.62 + 0.5 * noise(seed ^ 342, at.x / 1.7, at.y / 1.7);
+        let want = gaps * (1.0 - bare) * smoothstep(0.1, 1.6, road) * lerp(1.0, 0.3, smoothstep(0.1, 0.35, s.value(&s.woods, at)));
+        if rng.f() > want || built(at) {
+            continue;
+        }
+        let own = rng.next() as u32;
+        let tall = lerp(0.6, 1.15, smoothstep(0.35, 0.8, patch)) * lerp(0.6, 1.0, smoothstep(0.5, 4.0, road));
+        let high = tall * rng.range(0.16, 0.42);
+        let tone = rng.range(0.42, 0.6);
+        let bloom = noise(seed ^ 323, at.x / 37.0, at.y / 37.0);
+        let color = if rng.f() < smoothstep(-0.2, 0.4, bloom) * 0.09 {
+            let sorts = &BLOSSOMS[(noise(seed ^ 324, at.x / 160.0, at.y / 160.0) * 2.4 + 2.5).clamp(0.0, 4.99) as usize];
+            ink(sorts[rng.below(3)], rng.range(0.85, 1.1), sort::FLOWER)
+        } else {
+            colored(Vec3::new(tone * rng.range(0.92, 1.15), tone, tone * 0.9), sort::GRASS)
+        };
+        f.card(at, rng.range(0.0, 6.28), rng.range(0.4, 0.75), high, rng.range(-0.5, 0.5), color, own);
+    }
+    f.b
+}
+
 /// The low plants of a square with this corner.
 pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &[(DVec2, f64)]) -> Build {
     let seed = land.seed;
@@ -264,7 +312,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
 
 /// Bushes: along fields and rivers, at the edge of the woods, and nearly everywhere in the stony south.
 /// They are made of the same leaves as trees. `full` for close by.
-pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: bool, b: &mut Build) {
+pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: bool, mown: &[(DVec2, f64)], b: &mut Build) {
     const CELL: f64 = 3.2;
     let (seed, built) = (land.seed, land.built());
     let many = (size / CELL) as i64;
@@ -293,6 +341,10 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
             continue;
         }
         let r = rng.range(0.6, 1.35) * if road < 2.6 { 0.72 } else { 1.0 } * if row > 0.3 { 1.25 } else { 1.0 };
+        // Its leaves would hang over what stands there.
+        if mown.iter().any(|m| m.0.distance(at) < m.1 + r as f64) {
+            continue;
+        }
         let high = r * rng.range(1.0, 1.6);
         let base = Vec3::new((at.x - corner.x) as f32, y - 0.15, (at.y - corner.y) as f32);
         let color = colors[rng.below(colors.len())];

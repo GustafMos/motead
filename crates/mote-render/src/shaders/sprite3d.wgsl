@@ -132,14 +132,14 @@ fn fs_main(v: Out) -> @location(0) vec4<f32> {
         s.n = v.normal * select(-1.0, 1.0, dot(v.normal, s.v) > 0.0);
         s.diffuse = rgb;
         s.f0 = vec3<f32>(0.04);
+        s.shine = 1.0;
         s.a2 = 0.8;
         rgb = direct_light(s, v.world, s.n, v.pos.xy, view_depth(v.world)) + ambient_light(s, 0.95, 1.0);
     }
-    let fog = fog_amount(v.world);
     if (v.info.x & 4u) != 0u {
-        return vec4<f32>(rgb * alpha * (1.0 - fog), 0.0);
+        return vec4<f32>(rgb * alpha * (1.0 - fog_amount(v.world)), 0.0);
     }
-    return vec4<f32>(mix(rgb, g.fog.rgb, fog) * alpha, alpha);
+    return vec4<f32>(fogged(rgb, v.world, 1.0) * alpha, alpha);
 }
 
 @fragment

@@ -111,6 +111,10 @@ A light with `shadow_enabled` is stopped by occluders:
   and `grain`, as of film. All of them cost next to nothing. Finer edges cost more: `msaa` and `scale_3d` above 1. The
   latter stops at the pixels of a 4K screen, and is the first thing `Renderer::detail` takes away.
 - The sky lights the scene and shows in reflections. `physical` follows the first sun.
+- A `gradient` sky can show weather: `sky_clouds` (0.3 a fine day, 1 a closed ceiling), `sky_sun` (the disc and glow of the first
+  sun, or a moon when that is weak) and `sky_stars`. For a wide view set `fog_sky` to 1: haze then has the color of the
+  sky behind it, warm near a low sun, and turns near hills bluer before far ones get pale. A clear day is a `fog_density` around 0.0001.
+- `show` in the environment draws `color` or `normals` instead of light, for making pictures of models.
 - `ssao_intensity` darkens ambient light in corners, not direct light.
 - `blend` and `add` materials are sorted by their centers and cast no shadows.
 - A `BoneAttachment3D` directly under a `Model3D` follows the bone `bone_name`, and what is under it
@@ -141,7 +145,7 @@ On a model of a file, `"keep": true` leaves its colors and images as they are an
 
 Colors are linear here. `SurfaceIn`: `world_position`, `local_position`, `normal`, `view`, `uv`,
 `color`, `screen_uv`, `depth`, `time`. `Surface`: `albedo`, `alpha`, `metallic`, `roughness`, `normal`,
-`emission`, `occlusion`. Helpers: `noise3`, `fbm3`, `hash3`. Displaced meshes are culled by their
+`emission`, `occlusion`, `specular`. Helpers: `noise3`, `fbm3`, `hash3`. Displaced meshes are culled by their
 original bounds, and their normals stay.
 
 `displace` works in the mesh's own space. `place_in_world(position)` tells where a point stands in the world,

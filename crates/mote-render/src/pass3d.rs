@@ -682,7 +682,7 @@ impl Pass3d {
             suns[i] = [rgb(x.dir, (i == 0 && x.shadow.is_some()) as u32 as f32), rgb(x.color, 0.0)];
         }
         let range = grid_range(c);
-        let sky = |c: Vec3| rgb(e.untonemap(c), 0.0);
+        let sky = |c: Vec3, shows: f32| rgb(e.untonemap(c), shows);
         Globals {
             view_proj: c.view_proj.to_cols_array_2d(),
             view: c.view.to_cols_array_2d(),
@@ -694,11 +694,11 @@ impl Pass3d {
             env: [e.ambient_energy, (ENV_LEVELS - 1) as f32, (e.ssao > 0.0) as u32 as f32, e.sky as f32],
             fog: rgb(e.untonemap(e.fog_color), e.fog_density),
             fog_height: [e.fog_height - c.origin.y, e.fog_height_density, plan.distance, plan.texel],
-            sky_top: sky(if e.sky == 0 { e.color } else { e.top }),
-            sky_horizon: sky(e.horizon),
-            ground: sky(e.ground),
+            sky_top: sky(if e.sky == 0 { e.color } else { e.top }, e.sky_shows.x),
+            sky_horizon: sky(e.horizon, e.sky_shows.z),
+            ground: sky(e.ground, e.sky_shows.y),
             counts: [s.suns.len() as u32, GRID[0], GRID[1], GRID[2]],
-            grid: [range.0, range.1, soft as u32 as f32, 0.0],
+            grid: [range.0, range.1, soft as u32 as f32, e.fog_sky],
             origin: rgb(c.origin, 1.0),
             wind: [e.wind.x, e.wind.y, e.clouds, e.wetness],
             suns,

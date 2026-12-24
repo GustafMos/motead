@@ -40,7 +40,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.places", sig: "(kind: Str = \"\") -> List", doc: "Towns, villages and farms as maps: name, kind, position, radius, people. `kind` is a name of the recipe's `places`." },
     GlobalDef { name: "land.houses", sig: "(point: Vec3, radius: Float) -> List", doc: "Houses as maps: id, kind, style (kind of the recipe, which can be a variety of another), position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls." },
     GlobalDef { name: "land.show_house", sig: "(id: Int, visible: Bool = true)", doc: "Leave a house out of the picture near the camera, because the game shows its rooms or a model instead." },
-    GlobalDef { name: "land.mow", sig: "(point: Vec3, radius: Float)", doc: "No grass, flowers or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point." },
+    GlobalDef { name: "land.mow", sig: "(point: Vec3, radius: Float)", doc: "No grass, flowers, bushes or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point." },
     GlobalDef { name: "land.build", sig: "(works: List)", doc: "What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with `kind`: \"road\" or \"track\" with `points` along its middle and `width`, or `widths` at the points (towards 0 it fades into the ground); roads that meet become one surface, also with those of the land; \"floor\" with `position`, `size` and `turn` in degrees, level ground for a house at the height of the position; \"clear\" with the same, where no trees, boulders and crops are; \"paved\" too, set with stones as in a town. Part of saves." },
     GlobalDef { name: "land.road_near", sig: "(point: Vec3, radius: Float) -> Map", doc: "The nearest place on the middle of a road or street of the land itself, not of what was built: `position`, `along` (its direction), `width`, `kind` (\"road\" or \"track\"). Empty when there is none so near." },
     GlobalDef { name: "land.trees", sig: "(point: Vec3, radius: Float) -> List", doc: "Trees as maps: id, kind, position, size. Felled ones are left out." },
@@ -534,7 +534,7 @@ impl Module for Lands {
             out.push(Placed { position: Vec3::new(at.x as f32, y, at.y as f32), yaw, scale: look.scale, color: look.color, custom: [walked, speed, k.pose, look.seed], id: -1 - p as i64, pose_age: f32::INFINITY });
         });
     }
-    fn made(&self, w: &World, node: NodeId, eye: Vec3, out: &mut Vec<Made>) {
+    fn made(&self, w: &World, node: NodeId, eye: Vec3, fine: f32, out: &mut Vec<Made>) {
         let n = w.node(node);
         let Some(land) = self.land.as_ref().filter(|_| n.is(LandMesh3D::ID)) else { return };
         let part = n.str(LandMesh3D::part);
@@ -544,7 +544,7 @@ impl Module for Lands {
                 w.load_resource(path, "mesh").and_then(|v| mote_model::Mesh::from_value(&v)).ok()
             });
         }
-        view.draw(land, &self.felled, &self.hidden, part, n.f32(LandMesh3D::detail), eye, out);
+        view.draw(land, &self.felled, &self.hidden, part, n.f32(LandMesh3D::detail) * fine, eye, out);
     }
     fn save(&self) -> Vec<u8> {
         if self.path.is_empty() {

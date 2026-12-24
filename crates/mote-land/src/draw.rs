@@ -15,11 +15,11 @@
 use crate::ground::{For, Land, Surface, TreeAt, CHUNK};
 use crate::noise::{lerp, smoothstep, Rng};
 use crate::ways::{Ways, RISES};
-use crate::plants::{bushes, plants, stones};
+use crate::plants::{bushes, plants, stones, turf};
 use mote_core::draw::{Made, Placed};
 use mote_core::glam::{DVec2, Vec2, Vec3, Vec4};
 use mote_model::{Mesh, Vertex};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 /// Squares along a side of a tile.
@@ -32,6 +32,8 @@ const ROOT: i32 = 65536;
 /// Largest tile with single trees, with trees at all, and with houses.
 const TREES_NEAR: i32 = 128;
 const TREES: i32 = 512;
+/// Largest tile with cards of whole groves instead.
+const GROVES: i32 = 4096;
 const HOUSES: i32 = 2048;
 /// Largest tile in which single houses can be left out.
 const HIDING: i32 = 256;
@@ -41,6 +43,10 @@ const MODELS: f32 = 130.0;
 const ROCKS: i32 = 256;
 /// Metres from the camera to the last grass.
 const GRASS: f32 = 290.0;
+/// Squares of fine grass, metres to the last of it, and how many are made in one picture while others are there.
+const TURF: i32 = 8;
+const TURF_REACH: f32 = 24.0;
+const TURF_MOST: usize = 4;
 /// Above this distance between points, roads and rivers are given as shares.
 const FINE: f64 = 4.0;
 /// Within so many metres of the camera, at detail 1, no picture shows the land less finely than it should. It waits instead, which happens after a jump.
@@ -119,7 +125,7 @@ struct Now {
 }
 impl Now {
     fn make(&self, land: &Land, (k, trees): Job) -> Piece {
-        if trees { Piece::Woods(woods(land, &self.felled, k)) } else { Piece::Tile(tile(land, k, &self.hidden, &self.mown)) }
+        if trees { Piece::Woods(woods(land, &self.felled, &self.mown, k)) } else { Piece::Tile(tile(land, k, &self.hidden, &self.mown)) }
     }
 }
 #[derive(Default)]
@@ -184,6 +190,9 @@ pub struct View {
     stale: BTreeSet<Key>,
     tiles: HashMap<Key, (u64, Tile)>,
     woods: HashMap<Key, (u64, Woods)>,
+    /// Fine grass close by and the land it was made for, by square.
+    turf: BTreeMap<(i32, i32), Option<Arc<Mesh>>>,
+    turf_of: u64,
     /// Full and simple shapes of trees, by kind, for each of `Dress::PARTS`.
     shapes: Vec<[[Arc<Mesh>; 2]; 3]>,
     /// Meshes of houses close by, by kind; none for kinds without.
@@ -248,6 +257,8 @@ impl View {
         self.stamp += 1;
         let size = LEAF as f64;
         self.stale.extend(self.tiles.keys().filter(|k| k.0 == LEAF && { let corner = DVec2::new(k.1 as f64, k.2 as f64) * size; at.clamp(corner, corner + size).distance(at) <= radius }));
+        // Bushes are made with the trees.
+        self.woods.retain(|k, _| k.0 > TREES_NEAR || { let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64; at.clamp(corner, corner + k.0 as f64).distance(at) > radius + 2.0 });
         self.chosen_for = None;
     }
 
@@ -269,7 +280,7 @@ impl View {
         }
         for (k, (frame, t)) in &mut self.woods {
             if touched(k, 4.0) && shown(k, *frame) {
-                *t = woods(land, felled, *k);
+                *t = woods(land, felled, &self.mown, *k);
             }
         }
         // Squares that are not in the picture can wait until they are.
@@ -286,6 +297,9 @@ impl View {
 
     pub fn draw(&mut self, land: &Arc<Land>, felled: &BTreeSet<i64>, hidden: &BTreeSet<u32>, part: &str, detail: f32, eye: Vec3, out: &mut Vec<Made>) {
         self.hide(land, hidden);
+        if part == "turf" {
+            return self.turf(land, detail, eye, out);
+        }
         self.choose(land, felled, part, detail, eye);
         let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, 0.0, 0.0], id: 0, pose_age: f32::INFINITY } };
         let close = |k: &Key, t: &Tile| k.0 == LEAF && t.away(*k, eye) < MODELS * detail;
@@ -325,13 +339,46 @@ impl View {
         if self.shapes.is_empty() {
             self.shapes = land.recipe.trees.iter().enumerate().flat_map(|(i, t)| (0..SHAPES).map(move |s| Dress::PARTS.map(|(_, dress)| [true, false].map(|full| Arc::new(tree(t, (i * 31 + s) as u64, full, dress)))))).collect();
         }
-        for k in self.chosen.iter().filter(|k| k.0 <= TREES) {
+        for k in self.chosen.iter().filter(|k| k.0 <= GROVES) {
             let Some(w) = self.woods.get(k) else { continue };
             if part != "branches" {
                 out.extend(w.1.all.iter().map(|m| made(m, *k)));
             }
             let far = (k.0 != LEAF) as usize;
             out.extend(w.1.single.iter().map(|(s, at)| (&self.shapes[*s][dress][far], at)).filter(|(m, _)| !m.indices.is_empty()).map(|(m, at)| Made { mesh: m.clone(), at: *at }));
+        }
+    }
+
+    /// Fine grass right around the camera. A slow computer goes without it.
+    fn turf(&mut self, land: &Arc<Land>, detail: f32, eye: Vec3, out: &mut Vec<Made>) {
+        if detail < 0.7 {
+            return self.turf.clear();
+        }
+        if self.turf_of != self.stamp {
+            self.turf.clear();
+            self.turf_of = self.stamp;
+        }
+        let size = TURF as f32;
+        let middle = (eye.x / size, eye.z / size);
+        let away = |k: &(i32, i32)| Vec2::new((k.0 as f32 + 0.5) * size - eye.x, (k.1 as f32 + 0.5) * size - eye.z).abs().map(|v| (v - size / 2.0).max(0.0)).length();
+        let round = (TURF_REACH / size).ceil() as i32;
+        let (x, z) = (middle.0.floor() as i32, middle.1.floor() as i32);
+        let mut near: Vec<_> = (z - round..=z + round).flat_map(|z| (x - round..=x + round).map(move |x| (x, z))).filter(|k| away(k) < TURF_REACH).collect();
+        near.sort_by(|a, b| away(a).total_cmp(&away(b)));
+        self.turf.retain(|k, _| away(k) < TURF_REACH * 2.0);
+        let mut most = if near.iter().any(|k| self.turf.contains_key(k)) { TURF_MOST } else { usize::MAX };
+        for k in near {
+            if !self.turf.contains_key(&k) {
+                if most == 0 {
+                    continue;
+                }
+                most -= 1;
+                let corner = DVec2::new(k.0 as f64, k.1 as f64) * TURF as f64;
+                self.turf.insert(k, turf(land, corner, TURF as f64, &self.mown).done());
+            }
+            let Some(mesh) = &self.turf[&k] else { continue };
+            let at = Placed { position: Vec3::new((k.0 * TURF) as f32, 0.0, (k.1 * TURF) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [0.0, TURF_REACH, 0.0, 0.0], id: 0, pose_age: f32::INFINITY };
+            out.push(Made { mesh: mesh.clone(), at });
         }
     }
 
@@ -466,7 +513,7 @@ impl View {
             for trees in [false, true] {
                 let there = match trees {
                     false => self.tiles.get_mut(&b).map(|t| t.0 = self.frame).is_some(),
-                    true => b.0 > TREES || self.woods.get_mut(&b).map(|t| t.0 = self.frame).is_some(),
+                    true => b.0 > GROVES || self.woods.get_mut(&b).map(|t| t.0 = self.frame).is_some(),
                 };
                 if !there {
                     lists[(far > NEAR * detail) as usize].push((away(b, heights, eye), (b, trees)));
@@ -480,7 +527,7 @@ impl View {
     fn visit(&mut self, k: Key, eye: Vec3, detail: f32) {
         if k.0 > LEAF && self.tiles[&k].1.away(k, eye) < k.0 as f32 * 1.5 * detail {
             let below = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, z)| (k.0 / 2, k.1 * 2 + x, k.2 * 2 + z));
-            if below.iter().all(|b| self.has((*b, false)) && (b.0 > TREES || self.has((*b, true)))) {
+            if below.iter().all(|b| self.has((*b, false)) && (b.0 > GROVES || self.has((*b, true)))) {
                 below.into_iter().for_each(|b| self.visit(b, eye, detail));
                 return;
             }
@@ -1344,8 +1391,72 @@ pub(crate) fn tree(t: &crate::recipe::Tree, seed: u64, full: bool, dress: Dress)
     Mesh::new(b.v, b.idx)
 }
 
-fn woods(land: &Land, felled: &BTreeSet<i64>, k: Key) -> Woods {
+/// A picture of a tree shows so much more than its width and height, because leaves stand out.
+pub const AROUND: Vec2 = Vec2::new(1.35, 1.12);
+/// Metres that one picture of a grove is high and wide; four of them make a row without an end.
+const GROVE: f32 = 20.0;
+
+/// Two upright cards across each other, with a part of a row of pictures. The whole part of uv says which picture: x the
+/// side it is seen from, y the row. The normal is that of the card, because the picture has its own.
+fn cards(b: &mut Build, foot: Vec3, turn: f32, half: f32, high: f32, (from, to): (f32, f32), row: usize, color: [u8; 4], step: f32) {
+    let (s, c) = libm::sincosf(turn);
+    for (i, side) in [Vec3::new(c, 0.0, s), Vec3::new(-s, 0.0, c)].into_iter().enumerate() {
+        let (side_, up, more) = (side * half, Vec3::Y * high, i as f32 * step);
+        let uv = |x: f32, y: f32| Vec2::new(x + more, row as f32 + y);
+        // Just inside the picture, so that rounding never reaches the next.
+        b.quad_with([Vec3::new(-side.z, 0.0, side.x); 4], [foot - side_, foot + side_, foot + side_ + up, foot - side_ + up], [uv(from + 0.002, 0.002), uv(to - 0.002, 0.002), uv(to - 0.002, 0.998), uv(from + 0.002, 0.998)], color, [1.0; 4]);
+    }
+}
+/// The color of a card: how light it is, up to 1.25, and in blue whether it keeps its leaves in winter.
+fn tinted(tone: f32, pointed: bool, evergreen: bool) -> [u8; 4] {
+    [byte(tone * 0.8), byte(tone * 0.8), 255 * evergreen as u8, byte(if pointed { kind::FAR_POINTED } else { kind::FAR_ROUND })]
+}
+/// Woods so far away that no tree is seen alone: a card for many of them, wherever the ground knows of woods.
+fn groves(land: &Land, k: Key, corner: DVec2) -> Woods {
+    let apart = k.0 as f32 * 0.018 + 6.0;
+    let many = (k.0 as f32 / apart).ceil() as i32;
+    let apart = k.0 as f32 / many as f32;
+    let s = land.surface(corner, k.0 as f64 / 64.0, 65, For::Sight);
+    let trees = &land.recipe.trees;
+    let mut b = Build::default();
+    for i in 0..many * many {
+        let (x, z) = (i % many, i / many);
+        let mut rng = Rng::new(land.seed ^ 311, (k.1 * many + x) as i64, (k.2 * many + z) as i64);
+        let q = Vec2::new(x as f32 + rng.range(0.05, 0.95), z as f32 + rng.range(0.05, 0.95)) * apart;
+        let at = corner + q.as_dvec2();
+        let woods = s.value(&s.woods, at);
+        // Where fields meet and in meadows stand rows and single groups.
+        let open = if s.value(&s.hedge, at).abs() < apart * 0.2 && s.value(&s.crop, at) > 0.0 { 0.3 } else if s.value(&s.crop, at) > 0.0 { 0.0 } else { 0.07 };
+        let y = s.value(&s.height, at);
+        if rng.f() > (woods * 1.15).max(open) || y < 0.8 || s.value(&s.paved, at) > 0.3 || s.value(&s.river, at) < 12.0 {
+            continue;
+        }
+        let m = crate::relief::mix(&land.recipe, land.seed, at);
+        let band = &land.recipe.bands[if rng.f() < m.2 { m.1 } else { m.0 }];
+        if y > band.treeline + 40.0 {
+            continue;
+        }
+        let total: f32 = band.trees.iter().map(|t| t.1).sum();
+        let pointed: f32 = band.trees.iter().filter(|t| trees[land.recipe.tree(&t.0)].pointed).map(|t| t.1).sum();
+        if total <= 0.0 {
+            continue;
+        }
+        let dark = rng.f() * 0.4 + crate::noise::noise(land.seed ^ 302, at.x / 130.0, at.y / 130.0) * 0.3 + 0.45 < pointed / total;
+        let dense = woods > 0.35;
+        let (high, wide) = (GROVE * rng.range(0.75, 1.1), if dense { apart * rng.range(1.5, 2.1) } else { apart.min(30.0) * rng.range(0.5, 0.9) });
+        let from = rng.range(0.0, 4.0);
+        let tone = rng.range(0.78, 1.1);
+        let color = tinted(tone, dark, dark);
+        cards(&mut b, Vec3::new(q.x, y - 1.0, q.y), rng.range(0.0, 3.2), wide / 2.0, high, (from, from + wide / GROVE), trees.len() + !dark as usize, color, 1.7);
+    }
+    Woods { all: b.done(), single: vec![] }
+}
+
+fn woods(land: &Land, felled: &BTreeSet<i64>, mown: &[(DVec2, f64)], k: Key) -> Woods {
     let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
+    if k.0 > TREES {
+        return groves(land, k, corner);
+    }
     let mut found: Vec<TreeAt> = vec![];
     let chunks = (k.0 / CHUNK).max(1);
     let first = [k.1, k.2].map(|i| (i * k.0).div_euclid(CHUNK));
@@ -1367,7 +1478,7 @@ fn woods(land: &Land, felled: &BTreeSet<i64>, k: Key) -> Woods {
         }).collect();
         let mut b = Build::default();
         let s = land.surface(corner - 2.0, k.0 as f64 / 32.0, 35, For::Sight);
-        bushes(land, &s, corner, k.0 as f64, k.0 == LEAF, &mut b);
+        bushes(land, &s, corner, k.0 as f64, k.0 == LEAF, mown, &mut b);
         return Woods { all: b.done(), single };
     }
     let mut b = Build::default();
@@ -1375,16 +1486,43 @@ fn woods(land: &Land, felled: &BTreeSet<i64>, k: Key) -> Woods {
     for t in found.iter().filter(|t| (t.id ^ t.id >> 8) % thin == 0) {
         let r = &land.recipe.trees[t.kind];
         let tone = 0.8 + (t.id * 7919 % 97) as f32 / 97.0 * 0.4;
-        let color = paint(&r.color, tone, if r.pointed { kind::FAR_POINTED } else { kind::FAR_ROUND });
-        let p = Vec3::new((t.at.x - corner.x) as f32, t.y, (t.at.y - corner.y) as f32);
+        let color = tinted(tone, r.pointed, r.evergreen);
+        let p = Vec3::new((t.at.x - corner.x) as f32, t.y - 0.1, (t.at.y - corner.y) as f32);
         let grow = t.size * if thin > 1 { 1.2 } else { 1.0 };
-        let (s, c) = libm::sincosf(t.turn.to_radians());
-        for side in [Vec3::new(c, 0.0, s), Vec3::new(-s, 0.0, c)] {
-            let half = side * r.width * 0.5 * grow;
-            let up = Vec3::Y * r.height * grow;
-            let normal = |x: f32, y: f32| (side * x + Vec3::Y * y).normalize();
-            b.quad_with([normal(-0.8, 0.5), normal(0.8, 0.5), normal(0.5, 1.0), normal(-0.5, 1.0)], [p - half - Vec3::Y * 0.3, p + half - Vec3::Y * 0.3, p + half + up, p - half + up], [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y], color, [0.45, 0.45, 1.0, 1.0]);
-        }
+        let view = (t.id % 2 * 2) as f32;
+        cards(&mut b, p, t.turn.to_radians(), r.width * 0.5 * AROUND.x * grow, r.height * AROUND.y * grow, (view, view + 1.0), t.kind, color, 1.0);
     }
     Woods { all: b.done(), single: vec![] }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Far woods stand where the ground knows of woods, on cards that name a picture that exists.
+    #[test]
+    fn far_groves_stand_in_the_woods() {
+        let recipe = r##"{"size": 8000, "bands": [{"name": "hills", "at": 0.5, "height": 300, "relief": 150, "woods": 0.5, "trees": [["spruce", 1], ["beech", 1]], "names": ["Upper"]}],
+            "houses": [{"name": "hut", "width": 9, "depth": 7, "height": 4}], "trees": [{"name": "spruce", "height": 15, "width": 5, "pointed": true, "evergreen": true, "color": "#2f4a2e"}, {"name": "beech", "height": 14, "width": 8, "color": "#4a6a2f"}],
+            "places": [{"kind": "village", "count": 1, "layout": "along", "radius": 100, "people": 10, "apart": 900, "houses": [["hut", 1]]}]}"##;
+        let land = Land::new(crate::recipe::Recipe::parse(recipe).unwrap(), 7);
+        let (k, none) = ((1024, 0, 0), BTreeSet::new());
+        let mesh = woods(&land, &none, &[], k).all.expect("a wood somewhere");
+        let (mut dense, mut kinds) = (0, BTreeSet::new());
+        let cards = mesh.vertices.chunks(8);
+        let many = cards.len();
+        for v in cards {
+            let foot = (Vec3::from(v[0].position) + Vec3::from(v[1].position)) / 2.0;
+            let at = DVec2::new(foot.x as f64, foot.z as f64);
+            dense += (land.surface(at, 1.0, 1, For::Sight).woods[0] > 0.2) as usize;
+            kinds.insert(v[0].uv[1] as usize);
+            assert!(v.iter().all(|v| v.normal[1] == 0.0 && v.uv[1] > 2.0 && v.uv[1] < 4.0));
+            assert_eq!(v[0].color[2] == 255, v[0].uv[1] < 3.0, "needles stay in winter");
+        }
+        assert!(dense * 10 > many * 7, "{dense} of {many} stand in woods");
+        assert_eq!(kinds.len(), 2);
+        // Single trees, nearer, have the rows of their kinds.
+        let mesh = woods(&land, &none, &[], (512, 0, 0)).all.expect("trees");
+        assert!(mesh.vertices.iter().filter(|v| v.normal[1] == 0.0 && v.color[3] > 180).all(|v| v.uv[1] < 2.0));
+    }
 }
