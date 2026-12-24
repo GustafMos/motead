@@ -181,8 +181,8 @@ impl Lands {
                 if let Some(changed) = self.changes.remove(at) {
                     crowd.grid.restore(*at, changed);
                 }
-                // What was changed may come from another season.
-                crowd.grid.swap(*at, g, &[WATER, ICE]);
+                // What was changed may come from another season. Games also block dry ground with water; that stays.
+                crowd.grid.swap(*at, g, |now, new| now == ICE || now == WATER && new == ICE);
             } else {
                 crowd.grid.give(*at, g.clone());
             }
