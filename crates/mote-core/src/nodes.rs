@@ -658,6 +658,7 @@ MultiMeshInstance3D: MeshInstance3D {
 CrowdInstance3D: MeshInstance3D {
     props {
         "Set of 64 bits; units whose `look` shares one are drawn. In C# write `1L << n`." look: Int = 1;
+        "Bits of `look` that are read as a number, for more kinds of bodies than there are bits: when set, only units are drawn whose `look` is the same as this node's within these bits." look_mask: Int = 0;
         "Rigged model to draw instead of the mesh." model: Asset = "", File(MODEL);
         "A simpler version of `model` with the same bones, drawn for units that are small in the picture." far_model: Asset = "", File(MODEL);
         "Height in pixels under which a unit is drawn with `far_model`." far_pixels: Float = 90.0, Range(0.0, 4096.0);

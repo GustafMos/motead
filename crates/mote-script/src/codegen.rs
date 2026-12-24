@@ -29,7 +29,7 @@ const ELEMENTS: &[(&str, &str)] = &[
 /// Times are `double`, as in Godot; other numbers are `float`.
 const DOUBLES: &[&str] = &["wait_time", "time_left", "lifetime", "blend_time", "current_position", "playback_position", "animation_time", "previous_time", "start_time"];
 /// Sets of bits that need all 64; other whole numbers are `int`.
-const LONGS: &[&str] = &["look"];
+const LONGS: &[&str] = &["look", "look_mask"];
 const KEYWORDS: &[&str] = &[
     "base", "bool", "class", "const", "default", "double", "event", "false", "fixed", "float", "for", "if", "in", "int", "is", "lock", "long", "new", "null",
     "object", "operator", "out", "params", "ref", "return", "string", "switch", "this", "true", "using", "void",
