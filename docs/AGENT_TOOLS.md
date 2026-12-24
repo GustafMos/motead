@@ -765,6 +765,8 @@ Input is a list of steps separated by `;` or new lines. Times are ticks, or seco
   screen 1600x720             another window size; only stretch `expand` shows more or less of the game then
   type hello world            text for the focused field
   touch 100,200 10            finger on the screen
+  steam {"name": "Ada", "achievements": {"ACH_1": false}}     play Steam: what the game knows of it from now on
+  steam join {"lobby": "7"}  something that `Steam.Events()` has in this tick; both only where Steam is off
   (jump 2; wait 20) x3        repeat
 Whatever is held at the end of a call is released by the next one, unless that one goes on holding it.
 

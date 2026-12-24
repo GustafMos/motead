@@ -1587,7 +1587,7 @@ impl World {
 
         let scripted = self.scripted_nodes();
         if let Some(h) = self.host.clone() {
-            for e in self.input.events.clone().into_iter().filter(|e| !matches!(e, InputEvent::Screen { .. })) {
+            for e in self.input.events.clone().into_iter().filter(|e| !matches!(e, InputEvent::Screen { .. } | InputEvent::Service { .. })) {
                 h.input(self, &scripted, &e);
             }
             h.callback(self, &scripted, Callback::PhysicsProcess, dt);

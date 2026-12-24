@@ -27,6 +27,8 @@ Input is a list of steps separated by `;` or new lines. Times are ticks, or seco
   screen 1600x720             another window size; only stretch `expand` shows more or less of the game then
   type hello world            text for the focused field
   touch 100,200 10            finger on the screen
+  steam {\"name\": \"Ada\", \"achievements\": {\"ACH_1\": false}}     play Steam: what the game knows of it from now on
+  steam join {\"lobby\": \"7\"}  something that `Steam.Events()` has in this tick; both only where Steam is off
   (jump 2; wait 20) x3        repeat
 Whatever is held at the end of a call is released by the next one, unless that one goes on holding it.";
 
@@ -47,6 +49,8 @@ enum Do {
     Stick(String, Vec2),
     Type(String),
     Touch(Target),
+    /// News as the module `steam` takes them.
+    Steam(serde_json::Value),
 }
 
 #[derive(Clone, Debug)]
@@ -211,6 +215,7 @@ impl Play {
                     }
                 }
             }
+            Do::Steam(news) => ev.push(InputEvent::Service { name: "steam".into(), data: news.clone() }),
             Do::Type(t) => ev.push(InputEvent::Text { text: t.clone() }),
             Do::Touch(t) => {
                 let p = t.find(game, false).map_err(fail)?;
@@ -480,6 +485,7 @@ fn step(w: &World, item: &str) -> Result<Step, String> {
             (Do::Stick(words[1].into(), point(words[2])?.clamp(-Vec2::ONE, Vec2::ONE)), t)
         }
         "type" if !is_action => (Do::Type(body[4..].trim_start().to_string()), 1),
+        "steam" if !is_action && words.len() > 1 => (Do::Steam(steam(body[5..].trim())?), 1),
         "touch" if !is_action => {
             let t = time(&mut words, 2, 3)?;
             need(&words, 2, "touch 100,200 10")?;
@@ -494,6 +500,17 @@ fn step(w: &World, item: &str) -> Result<Step, String> {
         }
     };
     Ok(Step { what, ticks, until, text: item.into() })
+}
+
+/// `{"name": "Ada"}` for facts, `join {"lobby": "7"}` for an event.
+fn steam(text: &str) -> Result<serde_json::Value, String> {
+    let (event, map) = text.split_at(text.find('{').unwrap_or(text.len()));
+    let mut data: serde_json::Value = serde_json::from_str(if map.is_empty() { "{}" } else { map }).map_err(|e| format!("write it as `steam {{\"name\": \"Ada\"}}` or `steam join {{\"lobby\": \"7\"}}`: {e}"))?;
+    if event.is_empty() {
+        return Ok(serde_json::json!({"facts": data}));
+    }
+    data["event"] = event.trim().into();
+    Ok(serde_json::json!({"event": data}))
 }
 
 #[cfg(test)]
@@ -511,5 +528,19 @@ mod tests {
             assert!(e.contains(hint), "{bad}: {e}");
         }
         assert!(step(&w, "screen 1024x768").unwrap_err().contains("expand"));
+    }
+
+    #[test]
+    fn a_play_can_be_steam() {
+        let w = World::new(mote_core::Settings::default(), std::rc::Rc::new(mote_core::MemoryAssets::default()));
+        for (text, news) in [
+            (r#"steam {"name": "A; B", "stats": {"kills": 2}}"#, r#"{"facts": {"name": "A; B", "stats": {"kills": 2}}}"#),
+            (r#"steam join {"lobby": "7"}"#, r#"{"event": {"event": "join", "lobby": "7"}}"#),
+            ("steam lobbies", r#"{"event": {"event": "lobbies"}}"#),
+        ] {
+            let p = Play::parse(&w, text).unwrap();
+            assert!(p.steps.len() == 1 && matches!(&p.steps[0].what, Do::Steam(n) if *n == serde_json::from_str::<serde_json::Value>(news).unwrap()), "{p:?}");
+        }
+        assert!(Play::parse(&w, "steam {name}").unwrap_err().contains("write it as"));
     }
 }

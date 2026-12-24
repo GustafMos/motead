@@ -87,6 +87,32 @@ fn write(dir: &Path, f: &str, from: &str, to: &str) {
     std::fs::write(dir.join(f), old.replace(from, to)).unwrap();
 }
 
+/// Scripts know Steam from their first line on; a recording has that too, and brings it to a computer without Steam.
+#[test]
+fn steam_is_known_at_the_start_and_in_recordings() {
+    if mote_script::project::dotnet_root().is_none() {
+        return eprintln!("skipped: .NET is not installed");
+    }
+    let dir = project("steam");
+    write(&dir, "Player.cs", "float _jumpPower", "public string Who = \"\";\n    public override void _Ready() { Who = Steam.UserName(); Steam.Unlock(\"A\"); }\n    float _jumpPower");
+    let options = Options::default();
+    *options.steam.borrow_mut() = [("name".to_string(), json!("Ada")), ("achievements".to_string(), json!({"A": false}))].into();
+    let mut g = Game::open(&dir, options).unwrap();
+    assert_eq!(get(&g, "Player", "Who").as_str(), "Ada");
+    assert_eq!(g.steam(|s| s.take_orders()).len(), 1, "for Steam");
+    g.step(vec![InputEvent::Service { name: "steam".into(), data: json!({"facts": {"name": "Bo"}}) }]);
+    run(&mut g, 60);
+    let replay = g.export_replay().unwrap();
+    let mut other = Game::open(&dir, Options::default()).unwrap();
+    assert_eq!(get(&other, "Player", "Who").as_str(), "");
+    assert_eq!(other.verify_replay(&replay).unwrap(), Ok(()));
+    assert_eq!((get(&other, "Player", "Who").as_str(), other.steam(|s| s.facts()["name"].clone())), ("Ada", json!("Bo")));
+    // Going back repeats no order.
+    g.seek(10).unwrap();
+    g.seek(50).unwrap();
+    assert!(g.steam(|s| s.take_orders()).is_empty());
+}
+
 #[test]
 fn play_record_rewind_replay_and_reload() {
     if mote_script::project::dotnet_root().is_none() {

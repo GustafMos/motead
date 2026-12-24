@@ -247,6 +247,63 @@ public static partial class Save
     public static void Write(string slot = "quick", string title = "", Dictionary<string, Variant>? data = null) { using var c = new Call("save.write"u8, 3); c.Add(slot); c.Add(title); c.Add(data); c.Run(); }
 }
 
+/// <summary>Functions of <c>steam</c>.</summary>
+public static partial class Steam
+{
+    /// <summary>All achievements of the game by API name, true for those the player has.</summary>
+    public static Dictionary<string, Variant> Achievements() { using var c = new Call("steam.achievements"u8, 0); return c.Map(); }
+    /// <summary>What came from Steam in this tick, as maps with <c>event</c>: "join" (the player accepted an invitation or chose Join Game; <c>lobby</c> is its id), "lobby" (entered <c>lobby</c>, or <c>error</c>), "lobbies" (<c>lobbies</c>: list of maps with id, members, limit, data), "score" (board, score, rank, changed), "scores" (board, scores: list of maps with rank, id, name, score). What failed has <c>error</c>.</summary>
+    public static List<Variant> Events() { using var c = new Call("steam.events"u8, 0); return c.Run().ToList<Variant>(); }
+    /// <summary>Look for public lobbies of this game whose data has these texts. The answer is the event "lobbies".</summary>
+    public static void FindLobbies(Dictionary<string, Variant>? data = null, int limit = 50) { using var c = new Call("steam.find_lobbies"u8, 2); c.Add(data); c.Add(limit); c.Run(); }
+    /// <summary>A number that Steam keeps for the player. It must exist on Steam's partner site and be listed in mote.toml under <c>[steam] stats</c>.</summary>
+    public static float GetStat(string name) { using var c = new Call("steam.get_stat"u8, 1); c.Add(name); return c.Float(); }
+    /// <summary>Open Steam's list of friends to invite into the lobby.</summary>
+    public static void Invite() { using var c = new Call("steam.invite"u8, 0); c.Run(); }
+    /// <summary>The game runs on a Steam Deck.</summary>
+    public static bool IsDeck() { using var c = new Call("steam.is_deck"u8, 0); return c.Bool(); }
+    /// <summary>The game is connected to Steam. False in releases without Steam, in tests and in browsers; everything else here then does nothing and answers with nothing.</summary>
+    public static bool IsOn() { using var c = new Call("steam.is_on"u8, 0); return c.Bool(); }
+    /// <summary>The player has this achievement.</summary>
+    public static bool IsUnlocked(string achievement) { using var c = new Call("steam.is_unlocked"u8, 1); c.Add(achievement); return c.Bool(); }
+    /// <summary>Enter a lobby, for example that of the event "join". The answer is the event "lobby".</summary>
+    public static void JoinLobby(string id) { using var c = new Call("steam.join_lobby"u8, 1); c.Add(id); c.Run(); }
+    /// <summary>Language chosen for the game on Steam, in Steam's words, such as "english", "german" or "schinese".</summary>
+    public static string Language() { using var c = new Call("steam.language"u8, 0); return c.Str(); }
+    /// <summary>Leave the lobby.</summary>
+    public static void LeaveLobby() { using var c = new Call("steam.leave_lobby"u8, 0); c.Run(); }
+    /// <summary>Ask for lines of a leaderboard. <c>of</c> is "all", "friends" (all of them), or "near": then <c>first</c> and <c>last</c> count from the player, as -5 and 5. The answer is the event "scores".</summary>
+    public static void LoadScores(string board, int first = 1, int last = 10, string of = "all") { using var c = new Call("steam.load_scores"u8, 4); c.Add(board); c.Add(first); c.Add(last); c.Add(of); c.Run(); }
+    /// <summary>The lobby the player is in: id, owner, limit, data (texts by key) and members, a list of maps with id and name. Empty without one.</summary>
+    public static Dictionary<string, Variant> Lobby() { using var c = new Call("steam.lobby"u8, 0); return c.Map(); }
+    /// <summary>Take an achievement away again, for testing.</summary>
+    public static void Lock(string achievement) { using var c = new Call("steam.lock"u8, 1); c.Add(achievement); c.Run(); }
+    /// <summary>Open a lobby for this many players and enter it. <c>kind</c>: "private" (only by invitation), "friends" (friends can join) or "public" (<c>find_lobbies</c> finds it). The answer is the event "lobby".</summary>
+    public static void OpenLobby(int players = 4, string kind = "friends") { using var c = new Call("steam.open_lobby"u8, 2); c.Add(players); c.Add(kind); c.Run(); }
+    /// <summary>Open Steam's overlay: Friends, Community, Players, Settings, OfficialGameGroup, Stats, Achievements, or an address that begins with https://.</summary>
+    public static void OpenOverlay(string page = "Friends") { using var c = new Call("steam.open_overlay"u8, 1); c.Add(page); c.Run(); }
+    /// <summary>Steam's overlay covers the game. A game for one player should pause then.</summary>
+    public static bool OverlayOpen() { using var c = new Call("steam.overlay_open"u8, 0); return c.Bool(); }
+    /// <summary>A text that every member sees in <c>steam.lobby</c>. Only the owner can set it.</summary>
+    public static void SetLobbyData(string key, string value) { using var c = new Call("steam.set_lobby_data"u8, 2); c.Add(key); c.Add(value); c.Run(); }
+    /// <summary>Let others join the lobby or not, for example once the game has begun. Only the owner can.</summary>
+    public static void SetLobbyOpen(bool open) { using var c = new Call("steam.set_lobby_open"u8, 1); c.Add(open); c.Run(); }
+    /// <summary>What friends see of the game: <c>steam_display</c> names a line of the texts for rich presence on the partner site, other keys fill its gaps. An empty value removes a key.</summary>
+    public static void SetPresence(string key, string value) { using var c = new Call("steam.set_presence"u8, 2); c.Add(key); c.Add(value); c.Run(); }
+    /// <summary>Change a number that Steam keeps for the player. It is sent once a minute, with the next achievement and at the end.</summary>
+    public static void SetStat(string name, double value) { using var c = new Call("steam.set_stat"u8, 2); c.Add(name); c.Add(value); c.Run(); }
+    /// <summary>Show how far the player is with an achievement, as in 20 of 50. Only a message; it does not unlock.</summary>
+    public static void ShowProgress(string achievement, int now, int goal) { using var c = new Call("steam.show_progress"u8, 3); c.Add(achievement); c.Add(now); c.Add(goal); c.Run(); }
+    /// <summary>Enter a score into a leaderboard of Steam's partner site. The answer is the event "score" with <c>rank</c>.</summary>
+    public static void SubmitScore(string board, int score, bool keepBest = true) { using var c = new Call("steam.submit_score"u8, 3); c.Add(board); c.Add(score); c.Add(keepBest); c.Run(); }
+    /// <summary>Give the player an achievement, by its API name on Steam's partner site. Again does nothing.</summary>
+    public static void Unlock(string achievement) { using var c = new Call("steam.unlock"u8, 1); c.Add(achievement); c.Run(); }
+    /// <summary>The player's 64 bit Steam id as text.</summary>
+    public static string UserId() { using var c = new Call("steam.user_id"u8, 0); return c.Str(); }
+    /// <summary>The player's name on Steam.</summary>
+    public static string UserName() { using var c = new Call("steam.user_name"u8, 0); return c.Str(); }
+}
+
 /// <summary>Functions of <c>user_data</c>.</summary>
 public static partial class UserData
 {

@@ -28,11 +28,11 @@ required-features = ["console"]
 [features]
 default = ["window", "tools", "export"]
 # Desktop window, gamepads, clipboard and sound device.
-window = ["dep:winit", "dep:gilrs", "dep:arboard", "dep:image", "mote-runtime/device"]
+window = ["dep:winit", "dep:gilrs", "dep:arboard", "dep:image", "mote-runtime/device", "mote-steam/client"]
 # Development: agent server, hot reload, playtest; `window.mote` in browsers.
-tools = ["dep:mote-agent"]
+tools = ["dep:mote-agent", "mote-steam/sdk"]
 # Making releases.
-export = ["dep:mote-link", "dep:mote-import", "dep:wasm-bindgen-cli-support", "dep:editpe", "dep:image", "dep:zip", "dep:tar", "dep:flate2"]
+export = ["mote-steam/sdk", "dep:mote-link", "dep:mote-import", "dep:wasm-bindgen-cli-support", "dep:editpe", "dep:image", "dep:zip", "dep:tar", "dep:flate2"]
 # The stand-in for a console port, and scripts linked into it.
 console = ["export"]
 static = ["console", "mote-script/static"]
@@ -44,6 +44,7 @@ mote-render = { path = "../mote-render" }
 mote-script = { path = "../mote-script" }
 mote-model = { path = "../mote-model" }
 mote-audio = { path = "../mote-audio" }
+mote-steam = { path = "../mote-steam" }
 mote-agent = { path = "../mote-agent", optional = true }
 serde = { workspace = true }
 # States and recordings are compared, so numbers must survive being written and read.
