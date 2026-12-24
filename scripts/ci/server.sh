@@ -8,4 +8,4 @@ if cargo tree -p mote-server -e normal | grep -E 'wgpu|winit|cpal|cosmic-text|mo
   echo "The server must not contain picture, interface or sound." >&2
   exit 1
 fi
-MOTE_SERVER="$PWD/target/release/mote-server" cargo test -p mote-runtime --test server -- --ignored
+MOTE_SERVER="${CARGO_TARGET_DIR:-$PWD/target}/release/mote-server" cargo test -p mote-runtime --test server -- --ignored
