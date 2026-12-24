@@ -362,7 +362,9 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> T
             // again, so there the shader gets metres from the middle, and the width in hundreds.
             let near = points.iter().map(|p| s.road[*p]).fold(f32::MAX, f32::min);
             let across = points.iter().any(|p| s.road_side[*p] > 0.0) && points.iter().any(|p| s.road_side[*p] <= 0.0);
-            if fine && near < step as f32 * 0.5 && across && points.iter().all(|p| s.road_of[*p] == s.road_of[points[0]]) {
+            // Past the end of a road there is no middle to cross.
+            let beside = points.iter().all(|p| s.road[*p] - (s.road_side[*p].abs() - s.road_half[*p]) < step as f32 * 0.5);
+            if fine && near < step as f32 * 0.5 && across && beside && points.iter().all(|p| s.road_of[*p] == s.road_of[points[0]]) {
                 for (q, p) in q.iter_mut().zip(points) {
                     let mut copy = v[*q as usize];
                     copy.uv[0] = (s.road_half[p] * 10.0).round() * 100.0 + s.road_side[p].clamp(-40.0, 40.0);

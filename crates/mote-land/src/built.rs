@@ -6,6 +6,7 @@
 use crate::bins::{to_line, Bins};
 use mote_core::glam::{DVec2, Vec3Swizzles};
 use mote_core::Value;
+use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 /// Metres around a floor in which the ground comes back to its own height.
@@ -19,8 +20,8 @@ pub enum Built {
     Way { a: DVec2, b: DVec2, half: f32, road: bool },
     /// Level ground of this height, for a house. `along` is the direction of its width.
     Floor { at: DVec2, half: DVec2, along: DVec2, y: f32 },
-    /// No trees, boulders and crops of the land.
-    Clear { at: DVec2, half: DVec2, along: DVec2 },
+    /// No trees, boulders and crops of the land. `paved` as in a town.
+    Clear { at: DVec2, half: DVec2, along: DVec2, paved: bool },
 }
 
 impl Built {
@@ -38,9 +39,12 @@ impl Built {
                 if !(0.5..=40.0).contains(&width) {
                     return Err(format!("a {kind} needs a `width` of 0.5 to 40 metres"));
                 }
-                Ok(Built::Way { a: place("from")?, b: place("to")?, half: width / 2.0, road: kind == "road" })
+                // Pieces of one line all run the same way, so that they are one road to the shader.
+                let (a, b) = (place("from")?, place("to")?);
+                let (a, b) = if (b.x - a.x, b.y - a.y) < (0.0, 0.0) { (b, a) } else { (a, b) };
+                Ok(Built::Way { a, b, half: width / 2.0, road: kind == "road" })
             }
-            "floor" | "clear" => {
+            "floor" | "clear" | "paved" => {
                 let at = place("position")?;
                 let size = v.field("size").as_vec3();
                 if !size.is_finite() || size.x <= 0.0 || size.z <= 0.0 || size.x.max(size.z) > 200.0 {
@@ -48,9 +52,9 @@ impl Built {
                 }
                 let (s, c) = libm::sincos((v.field("turn").as_f32() as f64).to_radians());
                 let (half, along) = (size.xz().as_dvec2() / 2.0, DVec2::new(c, -s));
-                Ok(if kind == "floor" { Built::Floor { at, half, along, y: v.field("position").as_vec3().y } } else { Built::Clear { at, half, along } })
+                Ok(if kind == "floor" { Built::Floor { at, half, along, y: v.field("position").as_vec3().y } } else { Built::Clear { at, half, along, paved: kind == "paved" } })
             }
-            _ => Err(format!("`kind` is \"road\", \"track\", \"floor\" or \"clear\", not {kind:?}")),
+            _ => Err(format!("`kind` is \"road\", \"track\", \"floor\", \"clear\" or \"paved\", not {kind:?}")),
         }
     }
 
@@ -58,7 +62,7 @@ impl Built {
     pub fn distance(&self, p: DVec2) -> f32 {
         match *self {
             Built::Way { a, b, half, .. } => to_line(p, a, b).0 - half,
-            Built::Floor { at, half, along, .. } | Built::Clear { at, half, along } => {
+            Built::Floor { at, half, along, .. } | Built::Clear { at, half, along, .. } => {
                 let d = p - at;
                 let q = DVec2::new(d.dot(along), d.dot(along.perp())).abs() - half;
                 (q.max(DVec2::ZERO).length() + q.max_element().min(0.0)) as f32
@@ -79,6 +83,8 @@ impl Built {
 pub struct Works {
     pub all: Vec<Built>,
     pub ends: Vec<[f32; 2]>,
+    /// Which road each belongs to: pieces that go straight on share a number.
+    pub(crate) line: Vec<u32>,
     pub(crate) near: Bins,
 }
 impl Works {
@@ -89,7 +95,30 @@ impl Works {
             near.add(lo, hi, i);
         }
         let ends = all.iter().map(|b| if let Built::Way { a, b, .. } = b { [height(*a), height(*b)] } else { [0.0; 2] }).collect();
-        Works { all, ends, near }
+        let mut line: Vec<u32> = (0..all.len() as u32).collect();
+        let mut starts: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        let key = |p: DVec2| ((p.x * 4.0).round() as i64, (p.y * 4.0).round() as i64);
+        let from = |i: usize| if let Built::Way { a, b, half, .. } = all[i] { (a, b, half) } else { (DVec2::ZERO, DVec2::ZERO, 0.0) };
+        let mut order: Vec<usize> = (0..all.len()).filter(|i| matches!(all[*i], Built::Way { .. })).collect();
+        order.sort_by(|i, k| {
+            let (a, b) = (from(*i).0, from(*k).0);
+            a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y))
+        });
+        for i in &order {
+            starts.entry(key(from(*i).0)).or_default().push(*i);
+        }
+        // From one end to the other, so that a number is handed on along the whole line.
+        for i in order {
+            let (a, b, half) = from(i);
+            let way = (b - a).normalize_or_zero();
+            for k in starts.get(&key(b)).into_iter().flatten().filter(|k| **k != i) {
+                let (c, d, wide) = from(*k);
+                if wide == half && (d - c).normalize_or_zero().dot(way) > 0.999 {
+                    line[*k] = line[i];
+                }
+            }
+        }
+        Works { all, ends, line, near }
     }
     /// A floor or cleared ground is this near to a place.
     pub fn is_near(&self, p: DVec2, metres: f32) -> bool {

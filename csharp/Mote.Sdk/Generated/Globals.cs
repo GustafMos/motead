@@ -145,7 +145,7 @@ public static partial class Folk
 /// <summary>Functions of <c>land</c>.</summary>
 public static partial class Land
 {
-    /// <summary>What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with <c>kind</c>: "road" or "track" with <c>from</c>, <c>to</c> and <c>width</c>; "floor" with <c>position</c>, <c>size</c> and <c>turn</c> in degrees, level ground for a house at the height of the position; "clear" with the same, where no trees, boulders and crops are. Part of saves.</summary>
+    /// <summary>What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with <c>kind</c>: "road" or "track" with <c>from</c>, <c>to</c> and <c>width</c>; "floor" with <c>position</c>, <c>size</c> and <c>turn</c> in degrees, level ground for a house at the height of the position; "clear" with the same, where no trees, boulders and crops are; "paved" too, set with stones as in a town. Part of saves.</summary>
     public static void Build(List<Variant> works) { using var c = new Call("land.build"u8, 1); c.Add(works); c.Run(); }
     /// <summary>Height of the ground anywhere, loaded or not.</summary>
     public static float Height(Vector3 point) { using var c = new Call("land.height"u8, 1); c.Add(point); return c.Float(); }

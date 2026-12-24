@@ -308,7 +308,7 @@ impl Land {
                 if d < s.road[i] {
                     s.road[i] = d;
                     s.road_kind[i] = road as u8 as f32;
-                    (s.road_of[i], s.road_half[i], s.road_side[i]) = (u32::MAX - k, half, side(place(i), a, b));
+                    (s.road_of[i], s.road_half[i], s.road_side[i]) = (u32::MAX - self.built.line[*k as usize], half, side(place(i), a, b));
                     let level = lerp(ends[0], ends[1], t);
                     let far = 2.5 + (s.height[i] - level).abs() * 1.5;
                     s.height[i] = lerp(level, s.height[i], smoothstep(0.6, far.min(BANKS as f32 - 1.0), d));
@@ -356,7 +356,10 @@ impl Land {
                         s.hedge[i] = s.hedge[i].min(d - 4.0);
                         s.woods[i] *= smoothstep(1.0, BLEND as f32, d);
                     }
-                    Built::Clear { .. } => {
+                    Built::Clear { paved, .. } => {
+                        if paved {
+                            s.paved[i] = s.paved[i].max(smoothstep(1.6, 0.1, d));
+                        }
                         s.hedge[i] = s.hedge[i].min(d);
                         s.woods[i] *= smoothstep(0.0, 4.0, d);
                     }
