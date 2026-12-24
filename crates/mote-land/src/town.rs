@@ -13,6 +13,8 @@ pub struct Street {
     pub a: DVec2,
     pub b: DVec2,
     pub half: f32,
+    /// Metres of pavement beside it, up to the houses. 0 where none is planned.
+    pub walk: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -178,7 +180,7 @@ impl<'a> Towns<'a> {
             // Some blocks are larger than others.
             if inside(a) && inside(b) && (main || rng.f() > 0.17) {
                 crossings.extend([a, b]);
-                me.push(Street { a, b, half: if main { 4.4 } else { 3.4 } });
+                me.push(Street { a, b, half: if main { 4.4 } else { 3.4 }, walk: 0.0 });
             }
         };
         let mut streets = vec![];
@@ -200,7 +202,7 @@ impl<'a> Towns<'a> {
             for q in w.points.windows(2).filter(|q| q[0].town != q[1].town) {
                 let gate = if q[0].town { q[0].at } else { q[1].at };
                 if let Some(c) = crossings.iter().min_by(|a, b| a.distance(gate).total_cmp(&b.distance(gate))) {
-                    streets.push(Street { a: *c, b: gate, half: w.kind.half() });
+                    streets.push(Street { a: *c, b: gate, half: w.kind.half(), walk: 0.0 });
                 }
             }
         }

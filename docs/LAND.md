@@ -68,8 +68,12 @@ with the church lies beside the main crossing. Keys of the place:
 - `market`: smallest and largest side of the square. `ring`: two boulevards and a wide road around the centre.
 - `tram`: tram lines along the boulevard from north to south and on the ring; rails, poles and wires are drawn.
   `metro`: a line below the other boulevard, of which nothing is drawn.
+- `avenue`, `avenue_corners`: what faces the boulevards and the ring, best of one height. `outer`: closed rows outside of the
+  ring too. `grand`: stand once each in the middle of a side of the boulevards. `pavement`: metres of it beside boulevards; from 5 on there is room for trees.
+- `bends`: how many metres the lanes of the centre bend aside at most. Houses follow in steps of a metre.
 
-`Land.Lines()` gives the lines with their points and stops, `Land.Squares(point, radius)` the squares and parks. What
+`Land.Lines()` gives the lines with their points and stops, `Land.Squares(point, radius)` the squares and parks,
+`Land.Streets(point, radius)` the streets with their widths, for lamps and trees along them. What
 drives, stands or waits there is up to the game.
 
 `"floors": [{"at": [x, z], "size": [w, d], "height": -30}]` keeps flat ground for cellars and tunnels, best where nobody

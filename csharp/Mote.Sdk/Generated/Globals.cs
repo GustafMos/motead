@@ -191,6 +191,8 @@ public static partial class Land
     public static List<Variant> Sketch(Vector3 corner, double metres, int cells) { using var c = new Call("land.sketch"u8, 3); c.Add(corner); c.Add(metres); c.Add(cells); return c.Run().ToList<Variant>(); }
     /// <summary>Open blocks of towns whose middle is that near, as maps: kind ("market" or "park"), position, size.</summary>
     public static List<Variant> Squares(Vector3 point, double radius) { using var c = new Call("land.squares"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
+    /// <summary>Streets of towns that come that near, as maps: from, to, width, pavement (metres of it on both sides up to the houses, 0 where the town plans none). A lane that bends is several short ones.</summary>
+    public static List<Variant> Streets(Vector3 point, double radius) { using var c = new Call("land.streets"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
     /// <summary>Trees as maps: id, kind, position, size. Felled ones are left out.</summary>
     public static List<Variant> Trees(Vector3 point, double radius) { using var c = new Call("land.trees"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
     /// <summary>The units of the crowd around whom the world runs in full detail, so far in metres. The ground there is loaded piece by piece; call again when the list changes.</summary>

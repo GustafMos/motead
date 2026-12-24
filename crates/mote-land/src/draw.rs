@@ -695,6 +695,21 @@ impl Build {
         let up = |v: Vec3| m + v + Vec3::Y * high;
         self.quad([up(c[3]), up(c[2]), up(c[1]), up(c[0])], [Vec2::new(-1.0, -1.0), Vec2::new(1.0, -1.0), Vec2::ONE, Vec2::new(-1.0, 1.0)], top, [1.0; 4]);
     }
+    /// A round body on `m` from pairs of height and radius, from one end to the other.
+    fn lathe(&mut self, m: Vec3, rings: &[(f32, f32)], color: [u8; 4]) {
+        const N: usize = 9;
+        let up = rings.first().map(|r| r.0) < rings.last().map(|r| r.0);
+        let m = m * Vec3::new(1.0, 0.0, 1.0);
+        for w in rings.windows(2) {
+            let (lo, hi) = if up { (w[0], w[1]) } else { (w[1], w[0]) };
+            let slope = (lo.1 - hi.1) / (hi.0 - lo.0).max(0.01);
+            let at = |i: usize, r: (f32, f32)| { let (s, c) = (i as f32 * std::f32::consts::TAU / N as f32).sin_cos(); (m + Vec3::new(s * r.1, r.0, c * r.1), Vec3::new(s, slope, c).normalize()) };
+            for i in 0..N {
+                let c = [at(i, lo), at(i + 1, lo), at(i + 1, hi), at(i, hi)];
+                self.quad_with(c.map(|c| c.1), c.map(|c| c.0), [Vec2::ZERO; 4], color, [1.0; 4]);
+            }
+        }
+    }
     /// A broken piece of stone or concrete, never twice the same: a lump of three uneven rings.
     /// `m` is its middle on the ground, `half` its half sizes along `a`, up and across.
     fn chunk(&mut self, m: Vec3, a: Vec3, half: Vec3, hash: u64, color: [u8; 4], fresh: [u8; 4]) {
@@ -930,7 +945,7 @@ fn tramways(land: &Land, b: &mut Build, corner: DVec2, size: f64, near: bool) {
     let inside = |p: DVec2| p.cmpge(corner).all() && p.cmplt(corner + size).all();
     let local = |p: DVec2, y: f32| Vec3::new((p.x - corner.x) as f32, y, (p.y - corner.y) as f32);
     let ground = |p: DVec2| land.height(p);
-    let (steel, groove, bed) = (paint("#77675a", 1.0, kind::METAL), paint("#17120e", 1.0, kind::METAL), paint("#5a554d", 0.75, kind::STONE));
+    let (worn, steel, groove, bed) = (paint("#8d8478", 1.0, kind::METAL), paint("#533c2e", 1.0, kind::METAL), paint("#17120e", 1.0, kind::METAL), paint("#4a3b2c", 0.8, kind::METAL));
     let wire = paint("#1d1c1b", 1.0, kind::METAL);
     let iron = paint("#2f3a33", 1.0, kind::METAL);
     for (number, l) in land.lines.iter().enumerate().filter(|l| l.1.kind == LineKind::Tram) {
@@ -965,8 +980,9 @@ fn tramways(land: &Land, b: &mut Build, corner: DVec2, size: f64, near: bool) {
                 for rail in [-0.72, 0.72] {
                     let m = track + rail;
                     if near {
-                        strip(m + 0.15, m - 0.15, 0.035, bed);
-                        strip(m + 0.055, m - 0.055, 0.05, steel);
+                        strip(m + 0.2, m - 0.17, 0.03, bed);
+                        strip(m + 0.075, m - 0.075, 0.05, steel);
+                        strip(m + 0.06, m + 0.024, 0.056, worn);
                         strip(m + 0.012, m - 0.02, 0.058, groove);
                     } else {
                         strip(m + 0.11, m - 0.11, 0.07, steel);
@@ -993,9 +1009,18 @@ fn tramways(land: &Land, b: &mut Build, corner: DVec2, size: f64, near: bool) {
                     let foot = way[i].0 + o * s * 6.7;
                     let g = ground(foot);
                     let m = local(foot, 0.0);
-                    b.block(m, Vec3::X * 0.17, Vec3::Z * 0.17, g - 0.3, g + 0.75, iron, iron);
-                    b.block(m, Vec3::X * 0.085, Vec3::Z * 0.085, g + 0.75, y + 0.9, iron, iron);
-                    b.block(m, Vec3::X * 0.13, Vec3::Z * 0.13, y + 0.9, y + 1.05, iron, iron);
+                    // Cast iron: a foot in steps, a slender shaft with rings, a ball on top.
+                    b.lathe(m, &[(g - 0.3, 0.24), (g + 0.2, 0.24), (g + 0.26, 0.19), (g + 0.8, 0.15), (g + 0.84, 0.19), (g + 0.94, 0.19), (g + 0.98, 0.11), (g + 2.6, 0.095), (g + 2.63, 0.13), (g + 2.72, 0.13), (g + 2.75, 0.085), (y + 0.85, 0.065), (y + 0.9, 0.1), (y + 1.0, 0.1), (y + 1.1, 0.03)], iron);
+                    // Every other one carries a lamp over the street, on an arm that bends.
+                    if (k + (s > 0.0) as usize) % 2 == 0 {
+                        let (o3, h) = (Vec3::new(-(o.x * s) as f32, 0.0, -(o.y * s) as f32), g + 4.3);
+                        let arc = |i: usize| { let t = i as f32 / 5.0 * 1.35; m + o3 * (t.sin() * 1.3) + Vec3::Y * (h + (1.0 - t.cos()) * 0.95) };
+                        for i in 0..5 { rod(b, arc(i), arc(i + 1), 0.035, iron); }
+                        let end = arc(5) * Vec3::new(1.0, 0.0, 1.0);
+                        let top = arc(5).y;
+                        b.lathe(end, &[(top + 0.05, 0.03), (top - 0.12, 0.07), (top - 0.2, 0.33), (top - 0.23, 0.34)], paint("#3f5148", 1.0, kind::METAL));
+                        b.lathe(end, &[(top - 0.2, 0.12), (top - 0.34, 0.09), (top - 0.38, 0.01)], paint("#cfc6a4", 1.0, kind::METAL));
+                    }
                 }
                 if !broken(k) {
                     line(b, local(way[i].0 - o * 6.7, y + 0.55), local(way[i].0, y + 0.1), 0.35, wire);
@@ -1026,6 +1051,16 @@ fn tramways(land: &Land, b: &mut Build, corner: DVec2, size: f64, near: bool) {
                 }
             }
         }
+    }
+}
+/// A round bar between two points.
+fn rod(b: &mut Build, p: Vec3, q: Vec3, r: f32, color: [u8; 4]) {
+    let side = (q - p).cross(Vec3::Y).normalize_or(Vec3::X) * r;
+    let up = side.cross(q - p).normalize_or(Vec3::Y) * r;
+    let ring = |i: usize| { let (s, c) = (i as f32 * std::f32::consts::TAU / 5.0).sin_cos(); side * c + up * s };
+    for i in 0..5 {
+        let (u, v) = (ring(i), ring(i + 1));
+        b.quad([p + u, q + u, q + v, p + v], [Vec2::ZERO; 4], color, [1.0; 4]);
     }
 }
 /// A thin wire between two points that hangs through.
