@@ -103,6 +103,13 @@ A light with `shadow_enabled` is stopped by occluders:
   nearest lights with shadows: a spot uses one, an omni six, so 64 spots or 10 omnis. The rest shine
   without shadows. All maps are drawn every frame; prefer spots, and short ranges.
 - `cloud_shadows` in the environment, 0 to 1, lets soft shadows of clouds drift over the land with the wind.
+- `wetness` in the environment, 0 to 1, says how wet rain has made the world. The engine cannot know what is under a
+  roof, so it changes nothing by itself: a shader reads it as `g.wind.w`, darkens and smooths what the rain reaches,
+  and lets puddles grow.
+- The last step of the picture can be graded: `contrast`, `saturation`, `shadow_tint` and `light_tint` (their
+  brightness does not matter, only the color), `vignette`, `sharpness`, which clears fine lines without bright rims,
+  and `grain`, as of film. All of them cost next to nothing. Finer edges cost more: `msaa` and `scale_3d` above 1. The
+  latter stops at the pixels of a 4K screen, and is the first thing `Renderer::detail` takes away.
 - The sky lights the scene and shows in reflections. `physical` follows the first sun.
 - `ssao_intensity` darkens ambient light in corners, not direct light.
 - `blend` and `add` materials are sorted by their centers and cast no shadows.
