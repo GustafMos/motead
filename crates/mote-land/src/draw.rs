@@ -177,6 +177,8 @@ pub struct View {
     hidden: BTreeSet<u32>,
     /// Places without plants: middle and radius.
     mown: Vec<(DVec2, f64)>,
+    /// Tiles that are drawn as they were until new ones are made.
+    stale: BTreeSet<Key>,
     tiles: HashMap<Key, (u64, Tile)>,
     woods: HashMap<Key, (u64, Woods)>,
     /// Full and simple shapes of trees, by kind, for each of `Dress::PARTS`.
@@ -231,8 +233,34 @@ impl View {
         self.mown.push((at, radius));
         self.stamp += 1;
         let size = LEAF as f64;
-        self.tiles.retain(|k, _| k.0 != LEAF || { let corner = DVec2::new(k.1 as f64, k.2 as f64) * size; at.clamp(corner, corner + size).distance(at) > radius });
+        self.stale.extend(self.tiles.keys().filter(|k| k.0 == LEAF && { let corner = DVec2::new(k.1 as f64, k.2 as f64) * size; at.clamp(corner, corner + size).distance(at) <= radius }));
         self.chosen_for = None;
+    }
+
+    /// The land is another one within these boxes. What is drawn there now is made again at once, so that
+    /// nothing coarse is seen in between.
+    pub fn renew(&mut self, land: &Land, felled: &BTreeSet<i64>, areas: &[(DVec2, DVec2)]) {
+        // What threads are making now is of the land before.
+        self.stamp += 1;
+        let touched = |k: &Key, margin: f64| {
+            let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
+            areas.iter().any(|(lo, hi)| lo.cmple(corner + k.0 as f64 + margin).all() && hi.cmpge(corner - margin).all())
+        };
+        let shown = |k: &Key, frame: u64| k.0 <= TREES && frame + 1 >= self.frame;
+        for (k, (frame, t)) in &mut self.tiles {
+            // Normals and plants look a little over the edge.
+            if touched(k, 4.0) && shown(k, *frame) {
+                *t = tile(land, *k, &self.hidden, &self.mown);
+            }
+        }
+        for (k, (frame, t)) in &mut self.woods {
+            if touched(k, 4.0) && shown(k, *frame) {
+                *t = woods(land, felled, *k);
+            }
+        }
+        // Squares that are not in the picture can wait until they are.
+        self.tiles.retain(|k, t| k.0 > TREES || t.0 + 1 >= self.frame || !touched(k, 4.0));
+        self.woods.retain(|k, t| t.0 + 1 >= self.frame || !touched(k, 4.0));
     }
 
     /// Read the meshes of houses close by. Without this call all houses are simple.
@@ -342,6 +370,7 @@ impl View {
         for k in roots {
             self.plan(k, (0.0, 0.0), eye, detail, &mut lists);
         }
+        lists[1].extend(self.stale.iter().filter_map(|k| self.tiles.get(k).filter(|t| t.0 == self.frame).map(|t| (t.1.away(*k, eye), (*k, false)))));
         let [mut at_once, mut later] = lists.map(|mut l| {
             l.sort_by(|a, b| b.0.total_cmp(&a.0));
             l.into_iter().map(|j| j.1).collect::<Vec<Job>>()
@@ -378,7 +407,7 @@ impl View {
             }
         }
         drop(jobs);
-        later.retain(|j| !self.has(*j));
+        later.retain(|j| !self.has(*j) || !j.1 && self.stale.contains(&j.0));
         self.waiting = !later.is_empty();
         self.chosen.clear();
         for k in roots {
@@ -387,6 +416,7 @@ impl View {
         if self.tiles.len() > 900 {
             let old = self.frame.saturating_sub(200);
             self.tiles.retain(|k, t| t.0 >= old || k.0 == ROOT / 2);
+            self.stale.retain(|k| self.tiles.contains_key(k));
             self.woods.retain(|_, t| t.0 >= old);
         }
     }
@@ -399,7 +429,10 @@ impl View {
     }
     fn keep(&mut self, (k, _): Job, piece: Piece) {
         match piece {
-            Piece::Tile(t) => drop(self.tiles.insert(k, (self.frame, t))),
+            Piece::Tile(t) => {
+                self.stale.remove(&k);
+                self.tiles.insert(k, (self.frame, t));
+            }
             Piece::Woods(w) => drop(self.woods.insert(k, (self.frame, w))),
         }
     }
@@ -503,6 +536,8 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> T
             // again, so there the shader gets metres from the middle, and the width in hundreds.
             let near = points.iter().map(|p| s.road[*p]).fold(f32::MAX, f32::min);
             let across = points.iter().any(|p| s.road_side[*p] > 0.0) && points.iter().any(|p| s.road_side[*p] <= 0.0);
+            // Where a road ends, its middle runs on but the road does not: the plain distance closes it there.
+            let goes_on = points.iter().all(|p| (s.road_side[*p].abs() - s.road_half[*p] - s.road[*p]).abs() < 1.0);
             let one = points.iter().all(|p| s.road_of[*p] == s.road_of[points[0]]);
             if fine && near < step as f32 * 0.5 && !one {
                 // Where roads meet, a square belongs to the one that is nearest.
@@ -518,7 +553,7 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> T
                         v.push(copy);
                     }
                 }
-            } else if fine && near < step as f32 * 0.5 && across && one && s.road_of[points[0]] < 1 << 31 {
+            } else if fine && near < step as f32 * 0.5 && across && one && goes_on && s.road_of[points[0]] < 1 << 31 {
                 for (q, p) in q.iter_mut().zip(points) {
                     let mut copy = v[*q as usize];
                     copy.uv[0] = (s.road_half[p] * 10.0).round() * 100.0 + s.road_side[p].clamp(-40.0, 40.0);
