@@ -62,8 +62,23 @@ a heap of bricks, stones and, with `timber`, beams.
 {"kind": "person", "seed": 4, "outfit": "farmer-woman", "age": "old", "scarf": "#7a4a3c"}
 ```
 
-A body of MakeHuman's free shapes, mixed by age, figure, weight and seed, with clothes, hair and hats grown round it. One
-mesh, one skin, colors in the points and no pictures. About two seconds each, so build people before the game runs.
+A body of MakeHuman's free shapes, mixed by age, figure, weight and seed, with clothes grown round it. Three to four
+seconds each, so build people before the game runs.
+
+A person is two meshes on one skeleton, `body` and `head`, always both and always one part each, so that a crowd can
+swap a near model for a far one. The body has its colors in the points and the weave of cloth as a small tiled picture.
+The head is made differently, because a face shows every fault:
+
+- Head and neck, hair, beard and stiff hats are **ordered skins**: a net of rows and columns is laid round the shape
+  from above, like a cloth, and its fields are halved where the shape needs it. Neighbours of different size share
+  their points, so there are no slivers and no points that belong to nothing. These skins are never made simpler
+  afterwards; `triangles` decides how fine their fields are.
+- The face is **painted**, not built: eyes, lashes, brows, lips, cheeks, hair roots, the color under a beard, and for
+  the dead the veins and sores are one picture inside the file, 512 x 1024 from 4,000 triangles up (about 40 KB),
+  128 x 256 below that (about 5 KB) and 64 x 128 below 1,500 (about 2 KB). Its lowest strip holds strands of hair
+  that repeat sideways.
+- The lips are cut along their line, so a mouth can open and no point falls into the slit. Teeth and tongue are
+  there from 4,000 triangles up when `faces` or `dead` asks for them; crowds keep their mouths shut.
 
 | Setting | Values |
 |---|---|
@@ -82,7 +97,7 @@ mesh, one skin, colors in the points and no pictures. About two seconds each, so
 | `without` | `left-arm`, `right-arm`, `left-leg`, `right-leg`: gone, with a bandage. The bones stay, so moves still play |
 | `dirt` | 0 to 1 |
 | `dead` | `true`, or 0 to 1 for how rotten. Babies and children never show blood |
-| `faces` | `true` adds the 52 face shapes of face capture (`jawOpen`, `eyeBlinkLeft` ...) as morph targets |
+| `faces` | `true` adds the 52 face shapes of face capture (`jawOpen`, `eyeBlinkLeft` ...) as morph targets of the mesh `head` |
 | `fingers` | `false` leaves out the bones of the fingers |
 | `triangles` | 300 to 60,000, normally 8,000. For crowds: 2,500 nearby, 1,000 further away, with `fingers` off |
 
@@ -91,8 +106,10 @@ Tried with walking, running, sitting, kneeling, crawling, aiming and the zombie 
 
 To change a person during the game, for example after losing an arm, build both and exchange the model.
 
-Skirts, aprons and coats follow the thighs. Not good yet: a very deep crouch pulls a skirt up, and faces and beards
-are simple from up close. Face shapes move only when an animation inside the file moves them; scripts cannot set them yet.
+Skirts, aprons and coats follow the thighs. Not good yet: a very deep crouch pulls a skirt up. Eyes are painted, so
+`eyeLook...` shapes do not turn them, and a blink squeezes the eye shut instead of drawing a lid over it. Hair
+is one shape with shallow furrows, not single locks, and a full beard ends at a visible edge in front of the ear. Face shapes move only when
+an animation inside the file moves them; scripts cannot set them yet.
 
 ### Where the bodies come from
 

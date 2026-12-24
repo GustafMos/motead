@@ -133,6 +133,9 @@ impl Build {
     /// traits comes from `kin`, so people with the same one look related.
     pub fn face(&mut self, rng: &mut Rng, kin: &mut Rng, much: f32) {
         const HEADS: [&str; 7] = ["head-oval", "head-round", "head-square", "head-rectangular", "head-triangular", "head-invertedtriangular", "head-diamond"];
+        // Heavy jaws are for men; the choice takes the same numbers for both.
+        const SOFT: [&str; 7] = ["head-oval", "head-round", "head-oval", "head-invertedtriangular", "head-round", "head-invertedtriangular", "head-diamond"];
+        let heads = if self.man < 0.5 { &SOFT } else { &HEADS };
         const TRAITS: [&str; 26] = [
             "nose-scale-vert", "nose-scale-horiz", "nose-hump", "nose-curve", "nose-point", "nose-volume", "nose-width1", "nose-width3", "nose-scale-depth", "chin-width", "chin-height", "chin-prominent",
             "chin-prognathism", "chin-bones", "cheek-bones", "cheek-volume", "head-scale-horiz", "head-scale-vert", "mouth-scale-horiz", "mouth-upperlip-volume", "mouth-lowerlip-volume", "mouth-trans",
@@ -148,8 +151,8 @@ impl Build {
                 *v0 = v * if ["trans", "eye", "forehead", "head-scale"].iter().any(|s| p.0.contains(s)) { 0.45 } else { 1.0 };
             }
         }
-        self.more.push((HEADS[kin.below(HEADS.len())].to_string(), kin.range(0.3, 0.8) * much));
-        self.more.push((HEADS[rng.below(HEADS.len())].to_string(), rng.range(0.1, 0.5) * much));
+        self.more.push((heads[kin.below(HEADS.len())].to_string(), kin.range(0.3, 0.8) * much));
+        self.more.push((heads[rng.below(HEADS.len())].to_string(), rng.range(0.1, 0.5) * much));
         for ((less, more), v) in pairs.iter().zip(all) {
             self.more.push((if v < 0.0 { less } else { more }.clone(), (v * much).abs().min(0.9)));
         }
