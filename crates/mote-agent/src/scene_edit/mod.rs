@@ -249,6 +249,9 @@ impl Editor {
             self.bad(self.shelf.problem.clone());
         }
         self.fresh();
+        // The panels are there for a click that comes before the next picture.
+        let data = self.page(s);
+        self.panel.show(data);
     }
 
     fn close(&mut self, s: &mut Session) {
