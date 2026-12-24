@@ -5,6 +5,8 @@ struct Post {
     a: vec4<f32>,        // meaning depends on the pass, see each function
     b: vec4<f32>,
     c: vec4<f32>,
+    d: vec4<f32>,
+    e: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> p: Post;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -119,13 +121,31 @@ fn tonemap(c: vec3<f32>, kind: f32) -> vec3<f32> {
     return to_linear(clamp(out * look, vec3<f32>(0.0), vec3<f32>(1.0)));
 }
 
+fn grainy(at: vec2<f32>, k: f32) -> f32 {
+    let q = fract(vec3<f32>(at.xyx + k * 17.13) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    let r = q + dot(q, q.yzx + 33.33);
+    return fract((r.x + r.y) * r.z) - 0.5;
+}
+
 /// Light values to the picture. a: bloom, vignette, contrast, saturation. b: exposure, curve,
-/// time, 1 when the source is a finished sRGB picture. `other` is the bloom texture.
+/// time, 1 when the source is a finished sRGB picture. c: aspect, 1, sharpness, grain. d, e: tint of shadows and
+/// of light, and the size in pixels. `other` is the bloom texture.
 @fragment
 fn fs_final(v: Out) -> @location(0) vec4<f32> {
     let s = textureSampleLevel(src, smp, v.uv, 0.0);
     let glow = textureSampleLevel(other, smp, v.uv, 0.0).rgb * p.a.x;
     var c = s.rgb;
+    if p.c.z > 0.0 {
+        // Away from the middle of the four neighbours, but never beyond the brightest and darkest of them.
+        let t = max(p.src.xy, 1.0 / vec2<f32>(p.d.w, p.e.w));
+        let n0 = textureSampleLevel(src, smp, v.uv + vec2<f32>(t.x, 0.0), 0.0).rgb;
+        let n1 = textureSampleLevel(src, smp, v.uv - vec2<f32>(t.x, 0.0), 0.0).rgb;
+        let n2 = textureSampleLevel(src, smp, v.uv + vec2<f32>(0.0, t.y), 0.0).rgb;
+        let n3 = textureSampleLevel(src, smp, v.uv - vec2<f32>(0.0, t.y), 0.0).rgb;
+        let low = min(c, min(min(n0, n1), min(n2, n3)));
+        let high = max(c, max(max(n0, n1), max(n2, n3)));
+        c = clamp(c + (c - (n0 + n1 + n2 + n3) * 0.25) * p.c.z * 1.5, low, high);
+    }
     if p.b.w > 0.5 {
         c = to_linear(c) + glow;
     } else {
@@ -135,6 +155,14 @@ fn fs_final(v: Out) -> @location(0) vec4<f32> {
     c *= 1.0 - p.a.y * smoothstep(0.25, 1.0, dot(q, q) * 2.0);
     c = max(mix(vec3<f32>(luma(c)), c, p.a.w), vec3<f32>(0.0));
     var e = to_srgb(c);
+    let tone = luma(e);
+    e *= mix(mix(p.d.xyz, vec3<f32>(1.0), smoothstep(0.0, 0.55, tone)), p.e.xyz, smoothstep(0.4, 1.0, tone));
+    if p.c.w > 0.0 {
+        // Two sizes of grain, new 18 times a second.
+        let k = floor(p.b.z * 18.0) % 64.0;
+        let g0 = grainy(floor(v.pos.xy), k) + grainy(floor(v.pos.xy) + vec2<f32>(1.0, 0.0), k) * 0.5 + grainy(floor(v.pos.xy) + vec2<f32>(0.0, 1.0), k) * 0.5;
+        e += g0 * 0.045 * p.c.w * (0.35 + 2.6 * tone * (1.0 - tone));
+    }
     e = (e - 0.5) * p.a.z + 0.5;
     // Half a step of noise hides the steps of 8 bit gradients and leaves even areas alone.
     let n = fract(52.9829189 * fract(dot(v.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
