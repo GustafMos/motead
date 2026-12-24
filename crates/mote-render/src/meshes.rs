@@ -264,7 +264,7 @@ impl Meshes {
         let own = Self::own_material(w, sh, id);
         let value = Rc::new(parts.iter().filter(|p| !p.mesh.indices.is_empty()).map(|p| {
             self.upload(&sh.gpu, &p.mesh);
-            self.part(w, sh, id, &p.mesh, own.as_ref().unwrap_or(&p.material))
+            self.part(w, sh, id, &p.mesh, &own.as_ref().map_or_else(|| (*p.material).clone(), |o| o.on(&p.material)))
         }).collect::<Vec<_>>());
         // Loading images may have changed the epoch.
         self.nodes.insert(id, Cached { key: key.map(Value::clone).into(), epoch: self.epoch + sh.textures.epoch, value: value.clone() });
@@ -299,7 +299,7 @@ impl Meshes {
                 let own = Self::own_material(w, sh, id);
                 let parts = m.meshes.iter().map(|mesh| mesh.parts.iter().map(|p| {
                     self.upload(&sh.gpu, &p.mesh);
-                    self.part(w, sh, id, &p.mesh, own.as_ref().unwrap_or(&p.material))
+                    self.part(w, sh, id, &p.mesh, &own.as_ref().map_or_else(|| (*p.material).clone(), |o| o.on(&p.material)))
                 }).collect()).collect();
                 Some((m, Rc::new(parts)))
             }

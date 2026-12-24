@@ -566,11 +566,48 @@ impl Land {
     pub fn sketch(&self, at: DVec2, step: f64, n: usize) -> Vec<String> {
         let s = self.surface(at + step * 0.5, step, n, For::Sight);
         let half = step as f32 * 0.5;
+        // Distances are only known up to FAR.
+        let hit = |d: f32, most: f32| d < most.min(FAR);
+        let mut drawn = vec![0u8; if step > 60.0 { n * n } else { 0 }];
+        if step > 60.0 {
+            // Points this far apart step over most of a road, so the lines are drawn themselves, the important ones last.
+            let mut line = |points: &mut dyn Iterator<Item = DVec2>, c: u8| {
+                let mut last: Option<DVec2> = None;
+                for p in points {
+                    let a = last.unwrap_or(p);
+                    let parts = (a.distance(p) / step * 2.0).ceil().max(1.0) as usize;
+                    for k in 0..=parts {
+                        let q = (a.lerp(p, k as f64 / parts as f64) - at) / step;
+                        if q.x >= 0.0 && q.y >= 0.0 && q.x < n as f64 && q.y < n as f64 {
+                            drawn[q.y as usize * n + q.x as usize] = c;
+                        }
+                    }
+                    last = Some(p);
+                }
+            };
+            let rivers = |line: &mut dyn FnMut(&mut dyn Iterator<Item = DVec2>, u8), great: bool| {
+                for w in self.relief.rivers.iter().filter(|w| (w.points[0].rush > 0.9) == great) {
+                    line(&mut w.points.iter().map(|p| p.at), b'~');
+                }
+            };
+            rivers(&mut line, false);
+            line(&mut self.network.rails.iter().map(|p| p.at), b'#');
+            for w in self.relief.lines.iter().filter(|w| w.kind == BarrierKind::Wall) {
+                line(&mut (0..n).map(|x| at.x + (x as f64 + 0.5) * step).map(|x| DVec2::new(x, w.z(x))), b'|');
+            }
+            // Tracks would cover everything.
+            for w in self.network.roads.iter().filter(|w| w.kind as u32 > 0) {
+                line(&mut w.points.iter().map(|p| p.at), b'=');
+            }
+            // No bridge over these is left.
+            rivers(&mut line, true);
+        }
         let letter = |i: usize| match () {
-            _ if s.road[i] < half - 1.0 => ['-', '=', '#'][s.road_kind[i].round().clamp(0.0, 2.0) as usize],
-            _ if s.wall[i] < half * 1.1 => '|',
-            _ if s.river[i] < half - 1.0 && self.relief.fords.iter().any(|f| f.distance(at + DVec2::new((i % n) as f64 + 0.5, (i / n) as f64 + 0.5) * step) < 12.0_f64.max(step * 0.7)) => ',',
-            _ if s.height[i] < 0.0 || s.river[i] < half - 1.0 => '~',
+            _ if drawn.get(i).is_some_and(|c| *c > 0) => drawn[i] as char,
+            _ if hit(s.road[i], half - 1.0) => ['-', '=', '#'][s.road_kind[i].round().clamp(0.0, 2.0) as usize],
+            _ if hit(s.wall[i], half * 1.1) => '|',
+            _ if hit(s.river[i], half - 1.0) && self.relief.fords.iter().any(|f| f.distance(at + DVec2::new((i % n) as f64 + 0.5, (i / n) as f64 + 0.5) * step) < 12.0_f64.max(step * 0.7)) => ',',
+            _ if s.height[i] < 0.0 || hit(s.river[i], half - 1.0) => '~',
             _ if s.paved[i] > 0.5 => 'p',
             _ if s.woods[i] > 0.35 => 'w',
             _ if s.crop[i] > 0.0 && s.hedge[i] > 0.0 => 'f',
