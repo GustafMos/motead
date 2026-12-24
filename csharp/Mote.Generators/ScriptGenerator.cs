@@ -102,6 +102,7 @@ public sealed class ScriptGenerator : IIncrementalGenerator
             var signals = Signals(t, section.Members);
             var methods = Methods(t, section.Members);
             Handlers(t, section.Members);
+            var orders = Orders(t, section.Members);
             var exports = Exports(t);
             var fields = _saves.ScriptFields(t, section);
             var parent = t.BaseType!;
@@ -115,7 +116,7 @@ public sealed class ScriptGenerator : IIncrementalGenerator
         {{
             Name = ""{t.Name}"", Base = ""{(parent.InSdk() ? native : parent).Name}"", Type = typeof({self}), BaseType = {(parent.InSdk() ? "null" : $"typeof({parent.Code()})")},
             New = {(t.IsAbstract ? "null" : $"static () => new {self}()")},
-            Doc = {Values.Quote(Values.Doc(t))}, File = {Values.Quote(FileOf(t))}, Callbacks = {mask},
+            Doc = {Values.Quote(Values.Doc(t))}, File = {Values.Quote(FileOf(t))}, Callbacks = {mask}, Orders = {List("string", orders)},
             Exports = {List("ExportInfo", exports)},
             Methods = {List("MemberInfo", methods)},
             Signals = {List("MemberInfo", signals)},
@@ -233,6 +234,29 @@ public sealed class ScriptGenerator : IIncrementalGenerator
                 o.AppendLine($"    /// <summary>Method names for Call and CallDeferred.</summary>\n    public new static class MethodName\n    {{\n{string.Concat(Own(t).Select(m => m.Name).Distinct().Select(n => $"        public const string @{n} = \"{n}\";\n"))}    }}");
             }
             return info;
+        }
+
+        static readonly SymbolDisplayFormat Declared = SymbolDisplayFormat.FullyQualifiedFormat.WithParameterOptions(SymbolDisplayParameterOptions.IncludeType | SymbolDisplayParameterOptions.IncludeName | SymbolDisplayParameterOptions.IncludeDefaultValue);
+
+        /// <summary>For each method marked [Order] one that has it done on every computer.</summary>
+        List<string> Orders(INamedTypeSymbol t, StringBuilder o)
+        {
+            var names = new List<string>();
+            foreach (var m in t.GetMembers().OfType<IMethodSymbol>().Where(m => m.Has("OrderAttribute")))
+            {
+                static bool HoldsNode(ITypeSymbol p) => p.IsNode() || p.TypeKind == TypeKind.Interface && !p.Definition().StartsWith("System", StringComparison.Ordinal) || p is IArrayTypeSymbol a && HoldsNode(a.ElementType) || p is INamedTypeSymbol n && n.TypeArguments.Any(HoldsNode);
+                string? bad = m.IsStatic || m.IsGenericMethod ? "it must be an ordinary method of the script"
+                    : !m.ReturnsVoid ? "it cannot return anything, because it runs later and on every computer"
+                    : names.Contains(m.Name) ? "there is another order with this name"
+                    : m.Parameters.FirstOrDefault(p => HoldsNode(p.Type)) is { } n ? $"{n.Name} is a node, which has another number on each computer; pass a number or name by which the game finds it"
+                    : m.Parameters.FirstOrDefault(p => p.RefKind != RefKind.None || p.IsParams || Values.TypeName(p.Type) == null) is { } q ? $"{q.Name} cannot be sent; use numbers, text, enums, vectors, or lists of them" : null;
+                if (bad != null) { Report(Rules.Order, m, m.Name, bad); continue; }
+                names.Add(m.Name);
+                var given = string.Join(", ", m.Parameters.Select(p => "@" + p.Name));
+                var sent = m.Parameters.Length == 0 ? "null" : $"new System.Collections.Generic.List<Variant> {{ {string.Join(", ", m.Parameters.Select(p => Values.ToVariant(p.Type, "@" + p.Name)))} }}";
+                o.AppendLine($"    /// <summary>Have <see cref=\"{m.Name}\"/> done on every computer in the same beat; alone at once. {System.Security.SecurityElement.Escape(Values.Doc(m))}</summary>\n    [Local] {(m.DeclaredAccessibility == Accessibility.Public ? "public" : "internal")} void Send{m.Name}({string.Join(", ", m.Parameters.Select(p => p.ToDisplayString(Declared)))})\n    {{\n        if (Net.Sends()) Net.Send(this, \"{m.Name}\", {sent});\n        else {{ var by = Net.Begin(); try {{ @{m.Name}({given}); }} finally {{ Net.End(by); }} }}\n    }}");
+            }
+            return names.Select(n => $"\"{n}\"").ToList();
         }
 
         List<INamedTypeSymbol>? _delegates;

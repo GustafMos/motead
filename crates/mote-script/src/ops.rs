@@ -71,12 +71,15 @@ ops! {
         "(reload u8) -> bytes. With `reload` 1, fields that still hold their default are left out." SAVE = 10;
         "(reload u8, bytes)" LOAD = 11;
         "() -> value: list of texts naming each pending `await`" WAITING = 12;
+        "(bytes). Saved without defaults left out, from another computer that shares the game: fields marked [Local] stay." LOAD_SHARED = 14;
+        "(count u32, nodes) -> count u32, { name str, fingerprint u64 }" SHARED = 15;
+        "(node, seat u8, method str, values). Run a method marked [Order]." ORDER = 16;
         "(abi u32, registry hash u64). First call; checks that both sides fit." INIT = 13;
     }
 }
 
 /// Raise when the meaning of an operation changes.
-pub const ABI: u32 = 1;
+pub const ABI: u32 = 2;
 
 /// Fingerprint of node types and property order, which C# has compiled in as numbers.
 pub fn registry_hash() -> u64 {

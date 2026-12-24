@@ -185,6 +185,7 @@ internal sealed class Saves
     // ------------------------------------------------------------ fields
 
     static bool Skipped(IFieldSymbol f) => f.Has("NotSavedAttribute") || f.AssociatedSymbol?.Has("NotSavedAttribute") == true;
+    static bool IsLocal(IFieldSymbol f) => f.Has("LocalAttribute") || f.AssociatedSymbol?.Has("LocalAttribute") == true || f.ContainingType.Has("LocalAttribute");
     static ISymbol Shown(IFieldSymbol f) => f.AssociatedSymbol ?? f;
 
     bool Report(IFieldSymbol f, INamedTypeSymbol owner)
@@ -228,7 +229,8 @@ internal sealed class Saves
         foreach (var f in fields)
         {
             var reach = t.IsTupleType ? $"ref o.{f.Name}" : $"ref {access}.{Safe(f)}({(part ? "ref " : "")}o)";
-            o.Append($",\n            Gen.{(part ? "Part" : "Field")}<{t.Code()}, {f.Type.Code()}>({Values.Quote(Plain(f))}, static (ref {t.Code()} o) => {reach})");
+            var made = $"Gen.{(part ? "Part" : "Field")}<{t.Code()}, {f.Type.Code()}>({Values.Quote(Plain(f))}, static (ref {t.Code()} o) => {reach})";
+            o.Append($",\n            {(!part && IsLocal(f) ? $"Gen.Local({made})" : made)}");
         }
         return o.ToString();
     }
@@ -292,9 +294,10 @@ internal sealed class Saves
             }
             if (!groups.TryGetValue(section, out var o)) groups[section] = o = new();
             var (at, ty) = ($"{t.Code()}.{shown.Name}", f.Type.Code());
-            o.Append($",\n            " + (readOnly ? $"Gen.Prop<object?, {ty}>(\"{shown.Name}\", static _ => {at}, null)"
+            var made = (readOnly ? $"Gen.Prop<object?, {ty}>(\"{shown.Name}\", static _ => {at}, null)"
                 : shown is IPropertySymbol ? $"Gen.Prop<object?, {ty}>(\"{shown.Name}\", static _ => {at}, static (_, v) => {at} = v)"
-                : $"Gen.Field<object?, {ty}>(\"{shown.Name}\", static (ref object? _) => ref {at})"));
+                : $"Gen.Field<object?, {ty}>(\"{shown.Name}\", static (ref object? _) => ref {at})");
+            o.Append($",\n            {(IsLocal(f) ? $"Gen.Local({made})" : made)}");
         }
         foreach (var g in groups) g.Key.Start.AppendLine($"        Gen.Statics({Values.Quote(t.Plain())}{g.Value});");
     }

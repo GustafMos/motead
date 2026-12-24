@@ -1,0 +1,10 @@
+[package]
+name = "mote-net"
+description = "Playing together: turns, seats, joining late, and what carries the messages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mote-core = { path = "../mote-core" }

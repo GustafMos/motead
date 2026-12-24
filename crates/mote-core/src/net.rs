@@ -121,6 +121,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "net.link", sig: "() -> Map", doc: "State of the connection: state, text, code, seat, players, found. It differs between computers." },
     GlobalDef { name: "net.beat", sig: "() -> Int", doc: "Ticks in which the shared game went on: the same on every computer." },
     GlobalDef { name: "net.waiting", sig: "() -> Bool", doc: "In this tick the shared game stands still, because orders of the others are still on their way." },
+    GlobalDef { name: "net.on", sig: "() -> Bool", doc: "Others can take part now: this computer hosts or has joined." },
     GlobalDef { name: "net.seat", sig: "() -> Int", doc: "Seat of this computer: 0 for the host and for whoever plays alone." },
 ];
 
@@ -187,6 +188,7 @@ pub(crate) fn call_global(w: &mut World, func: &str, a: &[Value]) -> Result<Valu
         }
         "net.beat" => (w.beat() as i64).into(),
         "net.waiting" => w.waiting.into(),
+        "net.on" => w.input.link.on().into(),
         "net.seat" => (w.input.link.seat as i64).into(),
         _ => unreachable!("declared in GLOBALS"),
     })
@@ -239,6 +241,18 @@ impl World {
         TYPES.iter().any(|t| self.node(id).is(*t)) || self.in_group(id, LOCAL)
     }
 
+    /// Every node that players share, parents first.
+    pub fn shared_nodes(&self) -> Vec<NodeId> {
+        let (mut out, mut todo) = (vec![], vec![self.root]);
+        while let Some(id) = todo.pop() {
+            if !self.is_local(id) {
+                out.push(id);
+                todo.extend(self.node(id).children.iter().rev().copied());
+            }
+        }
+        out
+    }
+
     /// Fingerprints of the parts of the shared game. Computers that play together have the same ones after the
     /// same beat; a name that differs tells where they parted.
     pub fn shared_parts(&self) -> BTreeMap<String, u64> {
@@ -248,12 +262,8 @@ impl World {
         for m in self.modules.iter().flatten().filter(|m| m.shared()) {
             out.insert(m.name().to_string(), fingerprint(&m.save()));
         }
-        let mut todo = vec![self.root];
         let mut b = vec![];
-        while let Some(id) = todo.pop() {
-            if self.is_local(id) {
-                continue;
-            }
+        for id in self.shared_nodes() {
             let n = self.node(id);
             b.clear();
             for (i, p) in n.node_type().props.iter().enumerate() {
@@ -263,7 +273,6 @@ impl World {
                 }
             }
             out.insert(self.path_of(id), fingerprint(&b));
-            todo.extend(n.children.iter().copied());
         }
         if let Some(h) = &self.host {
             out.extend(h.shared_parts(self));

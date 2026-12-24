@@ -117,6 +117,19 @@ internal static class Scripts
         finally { Current = outer; }
     }
 
+    /// <summary>What a player asked for, from any computer: only methods marked [Order] can be reached this way.</summary>
+    internal static void Order(ulong id, int by, string method, Variant[] args)
+    {
+        var node = Table.Peek(id) ?? throw new InvalidOperationException("the script object is gone");
+        var known = false;
+        for (var t = node.GetType(); t != null && Find(t) is { } i; t = i.BaseType) known |= Array.IndexOf(i.Orders, method) >= 0;
+        if (!known) throw new InvalidOperationException($"{node.GetType().Name}.{method} is not marked [Order]");
+        var outer = Net.By;
+        Net.By = by;
+        try { Call(id, method, args); }
+        finally { Net.By = outer; }
+    }
+
     static ExportInfo? Export(Type? t, string name)
     {
         for (; t != null && Find(t) is { } i; t = i.BaseType)

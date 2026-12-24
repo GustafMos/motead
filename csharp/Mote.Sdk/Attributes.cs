@@ -34,6 +34,22 @@ namespace Mote
     [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Event)]
     public sealed class NotSavedAttribute : Attribute { }
 
+    /// <summary>
+    /// Belongs to the computer it is on, not to the game that players share: what is selected, where the
+    /// camera looks, which panel is open. Such a field may differ between players. A method with it may
+    /// use such fields and must not change the shared game; it gives orders instead. See MULTIPLAYER.md.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property | AttributeTargets.Method | AttributeTargets.Class | AttributeTargets.Struct)]
+    public sealed class LocalAttribute : Attribute { }
+
+    /// <summary>
+    /// What a player may want from the shared game: <c>[Order] void Build(string what, Vector3 at)</c> also gives
+    /// <c>SendBuild(what, at)</c>, which runs <c>Build</c> on every computer in the same beat, with the
+    /// player's seat in <c>Net.By</c>. Alone it runs at once. See MULTIPLAYER.md.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Method)]
+    public sealed class OrderAttribute : Attribute { }
+
     /// <summary>Accepted for Godot code; has no effect.</summary>
     [AttributeUsage(AttributeTargets.Class)]
     public sealed class GlobalClassAttribute : Attribute { }
