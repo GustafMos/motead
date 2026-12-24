@@ -102,6 +102,7 @@ A light with `shadow_enabled` is stopped by occluders:
   `shadow_max_distance`. Up to 1024 omni and spot lights in view. Up to 64 shadow map faces go to the
   nearest lights with shadows: a spot uses one, an omni six, so 64 spots or 10 omnis. The rest shine
   without shadows. All maps are drawn every frame; prefer spots, and short ranges.
+- `cloud_shadows` in the environment, 0 to 1, lets soft shadows of clouds drift over the land with the wind.
 - The sky lights the scene and shows in reflections. `physical` follows the first sun.
 - `ssao_intensity` darkens ambient light in corners, not direct light.
 - `blend` and `add` materials are sorted by their centers and cast no shadows.
@@ -111,7 +112,8 @@ A light with `shadow_enabled` is stopped by occluders:
 - The picture is computed relative to a point near the camera, so nothing trembles far from the
   middle of the world. Positions themselves have 32 bits: at 20 km they come in steps of 2 mm, at
   100 km of 8 mm. Slow movement gets uneven there; see [ENGINE.md](ENGINE.md).
-- Particles are computed from time and seed alone, so rewinding shows the same picture.
+- Particles are computed from time and seed alone, so rewinding shows the same picture. So are the pieces of a
+  `Debris3D`. Holes in meshes, debris and what a blast needs: `BREAKING.md`.
 
 A `shader` in a material, with an optional `displace` for vertices:
 
@@ -127,10 +129,41 @@ fn displace(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, time: f32) ->
 }
 ```
 
+On a model of a file, `"keep": true` leaves its colors and images as they are and only adds the shader, whose
+`base` then holds them: snow on every cart, whatever it is painted with.
+
 Colors are linear here. `SurfaceIn`: `world_position`, `local_position`, `normal`, `view`, `uv`,
 `color`, `screen_uv`, `depth`, `time`. `Surface`: `albedo`, `alpha`, `metallic`, `roughness`, `normal`,
 `emission`, `occlusion`. Helpers: `noise3`, `fbm3`, `hash3`. Displaced meshes are culled by their
 original bounds, and their normals stay.
+
+`displace` works in the mesh's own space. `place_in_world(position)` tells where a point stands in the world,
+and `push(metres)` turns a way in the world into one to add to `position`, whatever the turn and size of the
+instance. `wind(at, time)`, 0 to 1, is how hard a gust blows at a place of the world: long uneven waves that
+travel with the environment's `wind_direction` and `wind_speed` (`g.wind.xy`, metres a second along x and z).
+Bend grass with it and brighten it in `surface` by the same value, and one sees the gusts run over a meadow:
+
+```wgsl
+fn displace(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> {
+    let gust = wind(place_in_world(position), time);
+    return position + push(vec3<f32>(g.wind.x, 0.0, g.wind.y) * 0.06 * gust * uv.y * uv.y);
+}
+```
+
+`revealed(at)`, 0 to 1, tells how much a place of the world hides what should stay in sight:
+`Camera3D.reveal` lists up to 16 places as `[x, y, z, radius]`. Leaves over somebody's head open with it, and
+their shadow stays whole:
+
+```wgsl
+fn surface(in: SurfaceIn, base: Surface) -> Surface {
+    var s = base;
+    s.alpha = min(s.alpha, 1.0 - revealed(in.world_position) * step(0.15, noise3(in.world_position * 9.0)));
+    return s;
+}
+```
+
+A line `#include "shaders/shared.wgsl"` adds another file of the project, for functions that several shaders
+use. Each file is added once, whoever asks for it, and a change to it renews all shaders that include it.
 
 Materials with `"transparency": "blend"` or `"add"` can ask what is behind them.
 `distance_behind(in)` is the distance along the line of sight to the solid thing behind the surface, in
@@ -200,7 +233,9 @@ iridescence, are left out unless the file calls them required, which is an error
 - In a browser use the `_async` functions, and call `recover().await` when `is_lost()`. Native
   programs recover by themselves in `render`.
 - `Renderer::detail` takes 3D work away on slow devices (`Detail::LEVELS`: resolution, MSAA, shadows, ambient
-  occlusion). The web page starts at level 3 on phones. It takes more away while half of the frames take
+  occlusion). Players choose the level by themselves; a game can fix it with `tree.set_detail`, in C#
+  `Engine.Detail` (0 everything, 4 the least, -1 as the computer allows). On a desktop a step down that does not make
+  frames shorter is taken back. The web page starts at level 3 on phones. It takes more away while half of the frames take
   over 40 ms and drawing, not the game, is what takes them, and gives it back when there is time again.
 - A WebGL context that was taken away and given back needs `recover_on(canvas)`, because nothing of the old one works.
 - `shadow_resolution` is limited to half of the largest texture.

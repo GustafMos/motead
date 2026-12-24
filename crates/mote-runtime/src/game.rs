@@ -27,6 +27,9 @@ pub struct Options {
     pub rewind_memory: usize,
     /// Ticks between snapshots.
     pub snapshot_every: u64,
+    /// Largest share of playing time that snapshots may take. A large world is then remembered less often, so
+    /// that playing stays smooth, and going back computes more ticks again. 0 keeps to `snapshot_every`.
+    pub snapshot_share: f64,
     /// Milliseconds from any fixed point, for measuring. The simulation never sees it.
     pub clock: fn() -> f64,
     /// Seconds since 1970, for the date of saved games. The simulation never sees it.
@@ -55,7 +58,7 @@ impl Default for Storage {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { scene: None, seed: None, scripts: true, rewind_memory: 256 << 20, snapshot_every: 60, clock: default_clock, date: default_date, store: Storage::default(), begin: None, steam: Rc::default() }
+        Options { scene: None, seed: None, scripts: true, rewind_memory: 256 << 20, snapshot_every: 60, snapshot_share: 0.0, clock: default_clock, date: default_date, store: Storage::default(), begin: None, steam: Rc::default() }
     }
 }
 
@@ -196,6 +199,7 @@ impl Game {
         // The land gives the crowd its ground, so it comes first.
         world.add_module(Box::new(mote_land::Lands::new()));
         world.add_module(Box::new(mote_crowd::Crowd::new()));
+        world.add_module(Box::new(mote_collapse::Collapse::new()));
         world.add_module(Box::new(mote_model::Models));
         let steam = options.begin.as_ref().map_or_else(|| options.steam.borrow().clone(), |b| b.steam.clone());
         world.add_module(Box::new(mote_steam::Steam::knowing(steam.clone())));
@@ -289,10 +293,20 @@ impl Game {
         self.time.end = self.time.end.max(self.world.tick);
         let now = (self.options.clock)();
         Perf::push(&mut self.perf.tick, now - t);
-        if self.world.tick % self.options.snapshot_every.max(1) == 0 && !self.time.snaps.contains_key(&self.world.tick) {
+        if self.world.tick % self.options.snapshot_every.max(1) == 0 && !self.time.snaps.contains_key(&self.world.tick) && self.may_snapshot() {
             self.snapshot();
             Perf::push(&mut self.perf.snapshot, (self.options.clock)() - now);
         }
+    }
+
+    /// Whether enough was played since the last snapshot for what one costs.
+    fn may_snapshot(&self) -> bool {
+        let share = self.options.snapshot_share;
+        let Some((last, _)) = self.time.snaps.range(..self.world.tick).next_back().filter(|_| share > 0.0) else { return true };
+        // The quickest of the last few: a single slow one says more about the computer than about the world.
+        let cost = self.perf.snapshot.iter().rev().take(3).copied().fold(f64::INFINITY, |a, b| a.min(b));
+        let played = (self.world.tick - last) as f64 * 1000.0 / self.world.settings.tick_rate as f64;
+        !cost.is_finite() || cost <= played * share
     }
 
     pub(crate) fn snapshot(&mut self) {

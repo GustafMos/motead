@@ -91,6 +91,13 @@ public static class Engine
         get => SceneTree.Read().TimeScale;
         set { using var c = new Call("tree.set_time_scale"u8, 1); c.Add(value); c.Run(); }
     }
+    static int _detail = -1;
+    /// <summary>How much of the 3D picture is drawn: 0 everything, 4 the least. -1, the default: as the computer allows.</summary>
+    public static int Detail
+    {
+        get => _detail;
+        set { using var c = new Call("tree.set_detail"u8, 1); c.Add(value); c.Run(); _detail = value; }
+    }
     public static int PhysicsTicksPerSecond => (int)SceneTree.Read().TickRate;
     /// <summary>Ticks since the game started.</summary>
     public static ulong GetPhysicsFrames() => SceneTree.Read().Tick;

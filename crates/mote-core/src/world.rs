@@ -285,6 +285,8 @@ pub struct World {
     /// Seconds of game time that passed while not paused, scaled.
     pub time: f64,
     pub time_scale: f64,
+    /// How much of the 3D picture is drawn, 0 for everything to 4. None: as the computer allows.
+    pub detail: Option<u8>,
     pub paused: bool,
     pub quit_requested: bool,
     pub root: NodeId,
@@ -382,6 +384,7 @@ impl World {
             tick: 0,
             time: 0.0,
             time_scale: 1.0,
+            detail: None,
             paused: false,
             quit_requested: false,
             root: NodeId::NONE,

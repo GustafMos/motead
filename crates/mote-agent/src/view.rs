@@ -431,7 +431,7 @@ fn find(s: &mut Session, a: &Args) -> Result<Reply, String> {
 }
 
 /// `*` stands for anything; without it, a part of the name is enough.
-fn matches(name: &str, pattern: &str) -> bool {
+pub(crate) fn matches(name: &str, pattern: &str) -> bool {
     if !pattern.contains('*') {
         return name.contains(pattern);
     }

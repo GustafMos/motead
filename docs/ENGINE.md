@@ -24,6 +24,7 @@ Read this first. It explains how the engine is put together and which file to op
 | `mote-physics` | 2D and 3D physics (Rapier), character movement, areas, rays, joints, navigation, mouse picking. |
 | `mote-crowd` | Thousands of units on foot: shared paths, avoidance, sight, walls and gates. See `CROWD.md`. |
 | `mote-land` | Landscapes of tens of kilometres from a recipe and a seed, loaded around people, and everyone in them. See `LAND.md`. |
+| `mote-collapse` | Wave function collapse: fills cells with tiles whose sides fit, tells what fits in one. See `COLLAPSE.md`. |
 | `mote-text` | Fonts, shaping, wrapping, glyph atlas. |
 | `mote-ui` | HTML and CSS game UI: parsing, cascade, layout, transitions, focus, input, draw list. |
 | `mote-model` | glTF loading, primitive meshes, skeletal animation, moves for every human skeleton. |
@@ -35,7 +36,7 @@ Read this first. It explains how the engine is put together and which file to op
 | `mote-steam` | Steam, optional: what scripts see of it, and the connection to Valve's library, which is loaded at run time. See `STEAM.md`. |
 | `mote-script` | C# hosting: the one bridge function each way, CoreCLR, NativeAOT and browser hosts. |
 | `mote-runtime` | A game: project folder or pack + world + modules. Hot reload, replay, rewind. |
-| `mote-agent` | Commands for agents, MCP and HTTP server, project check, `.test` runner, playtest with in-game chat. |
+| `mote-agent` | Commands for agents, MCP and HTTP server, project check, `.test` runner, playtest with in-game chat, editing scenes while they run (`SCENE_EDIT.md`). |
 | `mote-server` | A game without picture, interface and sound: built without the `view` feature of `mote-runtime`. |
 | `mote-player` | Window, gamepads, sound device; and the browser entry point. |
 | `mote-cli` | The `mote` command. |
@@ -94,6 +95,7 @@ interpolates between ticks, so motion is smooth on any display.
 - `BoneAttachment3D` is a direct child of a `Model3D`; there is no Skeleton3D node.
 - Animations of one human character fit all others without a retargeting step; see
   [ANIMATION_PACKS.md](ANIMATION_PACKS.md).
+- Holes in meshes, flying debris, smoke and people thrown by a blast: [BREAKING.md](BREAKING.md).
 - `mote-kit` makes houses, ruins, animals and clothed people with a skeleton from a small text: [KIT.md](KIT.md).
 - Files of RSMPS, Blender and Aseprite in a project become pictures, sprite sheets, sound and models by
   themselves; see [OTHER_PROGRAMS.md](OTHER_PROGRAMS.md).

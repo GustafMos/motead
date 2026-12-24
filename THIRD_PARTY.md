@@ -27,6 +27,11 @@ no file of it. The names of its functions and the layout of its messages come fr
 [steamworks-rs](https://github.com/Noxime/steamworks-rs) (MIT or Apache-2.0), whose code is not used. Mote is not
 made or endorsed by Valve.
 
+## Methods, written anew here
+
+- [WaveFunctionCollapse](https://github.com/mxgmn/WaveFunctionCollapse) by Maxim Gumin (2016): the idea behind
+  `crates/mote-collapse`. None of its code or pictures are used.
+
 ## Libraries
 
 Cargo fetches these when the engine is built; they are not in this repository.
@@ -34,6 +39,7 @@ Cargo fetches these when the engine is built; they are not in this repository.
 - **In games:** [crates/mote-player/licenses.txt](crates/mote-player/licenses.txt) has every library and font that a game
   made with the engine can contain, with licences and sources. Each release gets it as `licenses.txt`, together with
   the notices of .NET and of the packs it uses. Leave the file with your game. `scripts/licenses.py` renews it.
+- **In releases for developers** (`mote export --dev`): also the C# compiler, `Microsoft.CodeAnalysis` (MIT), from NuGet.
 - **Only in the tools:** `cargo metadata` lists the rest with their licences. All are free to use in commercial work.
 
 `symphonia` (MPL-2.0) is used unchanged; who changes its files has to publish those files.

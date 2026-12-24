@@ -275,6 +275,39 @@ fn poses_know_their_age() {
 }
 
 #[test]
+fn a_blast_throws_units_and_walls_stop_them() {
+    let mut w = world();
+    let mut rows = vec!["0".repeat(30); 12];
+    rows[2] = "#".repeat(30);
+    ground(&mut w, &rows.iter().map(|r| &**r).collect::<Vec<_>>());
+    let (free, wall, body) = (call(&mut w, "add", &[v(5.5, 8.5)]), call(&mut w, "add", &[v(5.5, 5.5)]), call(&mut w, "add", &[v(9.5, 5.5)]));
+    call(&mut w, "set_ghost", &[body.clone(), true.into()]);
+    call(&mut w, "move_to", &[free.clone(), v(1.5, 8.5)]);
+    call(&mut w, "throw", &[free.clone(), Vec3::new(6.0, 4.0, 0.0).into()]);
+    call(&mut w, "throw", &[wall.clone(), Vec3::new(0.0, 3.0, -9.0).into()]);
+    call(&mut w, "throw", &[body.clone(), Vec3::new(3.0, 2.0, 0.0).into()]);
+    for _ in 0..20 {
+        w.step(vec![]);
+    }
+    assert_eq!(state(&mut w, &free) & 16, 16);
+    let saved = w.save_snapshot();
+    let hash = |w: &mut World| { for _ in 0..60 { w.step(vec![]) } w.state_hash() };
+    let first = hash(&mut w);
+    w.load_snapshot(&saved).unwrap();
+    assert_eq!(hash(&mut w), first, "a flight goes on after loading");
+    let (a, b, c) = (at(&mut w, &free), at(&mut w, &wall), at(&mut w, &body));
+    assert!(a.x > 9.0 && a.x < 12.0, "{a}");
+    assert!(b.z > 3.2 && b.z < 4.5, "{b}");
+    assert!(c.x > 10.5, "{c}");
+    // Back on their feet they do what they were told.
+    for _ in 0..600 {
+        w.step(vec![]);
+    }
+    assert_eq!(state(&mut w, &free) & 16, 0);
+    assert!(at(&mut w, &free).x < 2.0);
+}
+
+#[test]
 fn looks_have_64_bits_and_sizes_can_change() {
     let main = "[Node3D] Root\n  [CrowdInstance3D] Low\n    look = 256\n  [CrowdInstance3D] High\n    look = 1099511627776\n  [CrowdInstance3D] Last\n    look = -9223372036854775808\n";
     let mut w = World::new(Settings::default(), Rc::new(MemoryAssets::new(&[("main.scene", main)])));

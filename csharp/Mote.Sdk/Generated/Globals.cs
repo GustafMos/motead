@@ -25,6 +25,17 @@ public static partial class Audio
     public static void SetBusVolume(string bus, double volumeDb) { using var c = new Call("audio.set_bus_volume"u8, 2); c.Add(bus); c.Add(volumeDb); c.Run(); }
 }
 
+/// <summary>Functions of <c>collapse</c>.</summary>
+public static partial class Collapse
+{
+    /// <summary>What may stand in one cell beside <c>given</c>, likeliest first, as maps with tile, turn, weight. With <c>cells</c> only what still lets all of those be filled.</summary>
+    public static List<Variant> Options(string tiles, Vector3 cell, List<Variant>? given = null, List<Variant>? cells = null, List<Variant>? limits = null, List<Variant>? counts = null) { using var c = new Call("collapse.options"u8, 6); c.Add(tiles); c.Add(cell); c.Add(given); c.Add(cells); c.Add(limits); c.Add(counts); return c.Run().ToList<Variant>(); }
+    /// <summary>Fill cells with tiles whose sides fit, see COLLAPSE.md. <c>cells</c> are whole Vec3 in any shape. <c>given</c> are maps with cell, tile, turn: tiles that stay, inside or around. <c>limits</c> are maps with cell and tiles (names or tags; <c>wall@1</c> is one turn, <c>!wall</c> excludes). <c>counts</c> are maps with tile, least, most. Returns <c>placed</c> (maps with cell, tile, turn), or <c>stuck</c> (a cell) and <c>why</c>.</summary>
+    public static Dictionary<string, Variant> Solve(string tiles, List<Variant> cells, List<Variant>? given = null, int seed = 0, List<Variant>? limits = null, List<Variant>? counts = null) { using var c = new Call("collapse.solve"u8, 6); c.Add(tiles); c.Add(cells); c.Add(given); c.Add(seed); c.Add(limits); c.Add(counts); return c.Map(); }
+    /// <summary>The tiles of a set as maps: name, model, scene, tags, weight, turns, cell (its size in metres).</summary>
+    public static List<Variant> Tiles(string tiles) { using var c = new Call("collapse.tiles"u8, 1); c.Add(tiles); return c.Run().ToList<Variant>(); }
+}
+
 /// <summary>Functions of <c>crowd</c>.</summary>
 public static partial class Crowd
 {
@@ -80,10 +91,12 @@ public static partial class Crowd
     public static void SetTeam(int id, int team) { using var c = new Call("crowd.set_team"u8, 2); c.Add(id); c.Add(team); c.Run(); }
     /// <summary>Nothing blocks the view between two points.</summary>
     public static bool Sight(Vector3 from, Vector3 to) { using var c = new Call("crowd.sight"u8, 2); c.Add(from); c.Add(to); return c.Bool(); }
-    /// <summary>What many units are doing, as bits: 1 moving, 2 arrived, 4 there is no way, 8 stopped by a wall or fence that can be broken.</summary>
+    /// <summary>What many units are doing, as bits: 1 moving, 2 arrived, 4 there is no way, 8 stopped by a wall or fence that can be broken, 16 thrown through the air.</summary>
     public static List<int> States(List<int> ids) { using var c = new Call("crowd.states"u8, 1); c.Add(Variant.FromList(ids)); return c.Run().ToList<int>(); }
     /// <summary>Drop the order and stand still.</summary>
     public static void Stop(int id) { using var c = new Call("crowd.stop"u8, 1); c.Add(id); c.Run(); }
+    /// <summary>Throw a unit, also a ghost, through the air, by a blast for example. Walls stop it. Until it lies still it follows no orders and <c>states</c> has bit 16.</summary>
+    public static void Throw(int id, Vector3 velocity) { using var c = new Call("crowd.throw"u8, 2); c.Add(id); c.Add(velocity); c.Run(); }
     /// <summary>Forget the ground of an area, in blocks of 32 m. Units there stay where they are.</summary>
     public static void UnloadCells(Vector3 corner, Vector3 size) { using var c = new Call("crowd.unload_cells"u8, 2); c.Add(corner); c.Add(size); c.Run(); }
     /// <summary>Middle of the wall cell that stops the unit.</summary>
@@ -134,16 +147,28 @@ public static partial class Folk
 /// <summary>Functions of <c>land</c>.</summary>
 public static partial class Land
 {
+    /// <summary>Bridges of roads and tracks that lead across, each a list of points on the deck from the ground before it to the ground behind it. What is left of broken ones is in <c>edges</c>.</summary>
+    public static List<Variant> Bridges() { using var c = new Call("land.bridges"u8, 0); return c.Run().ToList<Variant>(); }
+    /// <summary>What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with <c>kind</c>: "road" or "track" with <c>from</c>, <c>to</c> and <c>width</c>; "floor" with <c>position</c>, <c>size</c> and <c>turn</c> in degrees, level ground for a house at the height of the position; "clear" with the same, where no trees, boulders and crops are; "paved" too, set with stones as in a town. Part of saves.</summary>
+    public static void Build(List<Variant> works) { using var c = new Call("land.build"u8, 1); c.Add(works); c.Run(); }
+    /// <summary>What ends or divides the land, as maps with <c>kind</c>. "river": <c>points</c> on the water in the direction it runs, <c>half</c> of the width at each. "bridge": <c>bank</c>, <c>end</c> (both on the deck; the way over is gone), <c>last</c> (at the side of the land). "gap": a way through a wall, <c>position</c>, <c>half</c> of its width, <c>road</c> leads through. "ford": <c>position</c>. "climb": <c>foot</c>, <c>points</c>, <c>iron</c> (point from where it is steep), <c>refuge</c> (position of the place on it, or null), <c>end</c>.</summary>
+    public static List<Variant> Edges() { using var c = new Call("land.edges"u8, 0); return c.Run().ToList<Variant>(); }
+    /// <summary>The great forests as maps: name, position, radius.</summary>
+    public static List<Variant> Forests() { using var c = new Call("land.forests"u8, 0); return c.Run().ToList<Variant>(); }
     /// <summary>Height of the ground anywhere, loaded or not.</summary>
     public static float Height(Vector3 point) { using var c = new Call("land.height"u8, 1); c.Add(point); return c.Float(); }
-    /// <summary>Houses as maps: id, kind, position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls.</summary>
+    /// <summary>Houses as maps: id, kind, style (kind of the recipe, which can be a variety of another), position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls.</summary>
     public static List<Variant> Houses(Vector3 point, double radius) { using var c = new Call("land.houses"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
-    /// <summary><c>country</c>: name of the band of the recipe, <c>place</c>: name of the town, village or farm there or "", <c>loaded</c>.</summary>
+    /// <summary><c>country</c>: name of the band of the recipe, <c>place</c>: name of the town, village or farm there or "", <c>loaded</c>, <c>edge</c>: "river", "wall", "beyond" or "", <c>forest</c>: name of the great forest there, <c>woods</c>: 0 to 1, <c>water</c>: "river", "rapids", "sea" or "".</summary>
     public static Dictionary<string, Variant> Info(Vector3 point) { using var c = new Call("land.info"u8, 1); c.Add(point); return c.Map(); }
     /// <summary>Units can walk there now.</summary>
     public static bool IsLoaded(Vector3 point) { using var c = new Call("land.is_loaded"u8, 1); c.Add(point); return c.Bool(); }
     /// <summary>Load the ground around a point at once, before units are put there. For starts and jumps; it can take a moment.</summary>
     public static void LoadNow(Vector3 point, double radius = 200) { using var c = new Call("land.load_now"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
+    /// <summary>How thick mines lie there, 0 to 1. Never on roads.</summary>
+    public static float Mines(Vector3 point) { using var c = new Call("land.mines"u8, 1); c.Add(point); return c.Float(); }
+    /// <summary>No grass, flowers or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again.</summary>
+    public static void Mow(Vector3 point, double radius) { using var c = new Call("land.mow"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
     /// <summary>Make the landscape of a recipe file, see LAND.md. Takes about a second; people and changes of an earlier one are dropped.</summary>
     public static void Open(string recipe, int seed = 1) { using var c = new Call("land.open"u8, 2); c.Add(recipe); c.Add(seed); c.Run(); }
     /// <summary>Towns, villages and farms as maps: name, kind, position, radius, people. <c>kind</c> is a name of the recipe's <c>places</c>.</summary>
@@ -152,9 +177,13 @@ public static partial class Land
     public static void Remove(int id) { using var c = new Call("land.remove"u8, 1); c.Add(id); c.Run(); }
     /// <summary>A way on foot as points about 100 m apart, along roads where that is not much longer. Empty when there is none.</summary>
     public static List<Vector3> Route(Vector3 from, Vector3 to) { using var c = new Call("land.route"u8, 2); c.Add(from); c.Add(to); return c.Run().ToList<Vector3>(); }
+    /// <summary>Rivers and lakes carry people from now on, or are water again: the ground there is as high as the water, of kind <c>3</c>. Rapids and the sea never freeze. Loaded ground follows chunk by chunk within some seconds, and whoever stands on ice that goes has to be moved by the game. <c>land.height</c> always tells the bed.</summary>
+    public static void SetIce(bool on) { using var c = new Call("land.set_ice"u8, 1); c.Add(on); c.Run(); }
     /// <summary>Leave a house out of the picture near the camera, because the game shows its rooms or a model instead.</summary>
     public static void ShowHouse(int id, bool visible = true) { using var c = new Call("land.show_house"u8, 2); c.Add(id); c.Add(visible); c.Run(); }
-    /// <summary>A square of the land for a map, from its corner with the smallest x and z: rows of letters, <c>~</c> water, <c>=</c> road, <c>-</c> track, <c>#</c> rails, <c>p</c> paved, <c>w</c> woods, <c>f</c> field, <c>r</c> bare rock, <c>.</c> meadow. At most 256 cells wide.</summary>
+    /// <summary>Metres from edge to edge.</summary>
+    public static float Size() { using var c = new Call("land.size"u8, 0); return c.Float(); }
+    /// <summary>A square of the land for a map, from its corner with the smallest x and z: rows of letters, <c>~</c> water, <c>=</c> road, <c>-</c> track, <c>#</c> rails, <c>p</c> paved, <c>w</c> woods, <c>f</c> field, <c>r</c> bare rock, <c>|</c> wall, <c>,</c> ford, <c>.</c> meadow. At most 256 cells wide.</summary>
     public static List<Variant> Sketch(Vector3 corner, double metres, int cells) { using var c = new Call("land.sketch"u8, 3); c.Add(corner); c.Add(metres); c.Add(cells); return c.Run().ToList<Variant>(); }
     /// <summary>Trees as maps: id, kind, position, size. Felled ones are left out.</summary>
     public static List<Variant> Trees(Vector3 point, double radius) { using var c = new Call("land.trees"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }

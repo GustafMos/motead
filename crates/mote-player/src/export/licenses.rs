@@ -9,7 +9,7 @@ pub const FILE: &str = "licenses.txt";
 /// Made by `scripts/licenses.py`.
 const PLAYER: &str = include_str!("../../licenses.txt");
 
-pub fn text(root: &Path, settings: &Settings, scripts: bool) -> String {
+pub fn text(root: &Path, settings: &Settings, scripts: bool, compiler: bool) -> String {
     let mut out = PLAYER.to_string();
     let mut part = |title: &str, text: &str| {
         out += &format!("{}\n{title}\n\n{}\n", "=".repeat(80), text.replace("\r\n", "\n").trim());
@@ -18,6 +18,9 @@ pub fn text(root: &Path, settings: &Settings, scripts: bool) -> String {
         let read = |f: &str| mote_script::project::dotnet_root().and_then(|d| std::fs::read(d.join(f)).ok()).map(|t| String::from_utf8_lossy(&t).into_owned());
         part(".NET (MIT)\n  https://github.com/dotnet/runtime", &read("LICENSE.txt").unwrap_or_else(|| "Copyright (c) .NET Foundation and Contributors. The text: https://github.com/dotnet/runtime/blob/main/LICENSE.TXT".into()));
         part("Parts of .NET by others", &read("ThirdPartyNotices.txt").unwrap_or_else(|| "https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT".into()));
+    }
+    if compiler {
+        part("The C# compiler, Microsoft.CodeAnalysis (MIT)\n  https://github.com/dotnet/roslyn", "Copyright (c) .NET Foundation and Contributors. The licence is the one of .NET above.");
     }
     if settings.steam.app_id != 0 {
         part("Steamworks", "The library steam_api64.dll, libsteam_api.so or libsteam_api.dylib, where it comes with the game, is by Valve Corporation, all rights reserved.");

@@ -13,6 +13,12 @@ name = "mote-game"
 path = "src/bin/game.rs"
 required-features = ["window"]
 
+# The same for `export --dev`: the project as open files, with chat, agent server and hot reload.
+[[bin]]
+name = "mote-dev"
+path = "src/bin/dev.rs"
+required-features = ["window", "tools"]
+
 # Built only by `export::console_check`, which provides the pack and the scripts.
 [[bin]]
 name = "mote-console"
@@ -71,7 +77,7 @@ required-features = ["window", "tools"]
 
 [[test]]
 name = "exports"
-required-features = ["export"]
+required-features = ["export", "tools"]
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }

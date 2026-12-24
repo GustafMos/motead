@@ -45,7 +45,12 @@ pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
             // Snapshots cost time that a release does not spend.
             o.rewind_memory = 0;
         } else {
-            o.store = mote_runtime::project_storage(what);
+            o.snapshot_share = 0.005;
+            o.store = match delivered(what) {
+                // The same saved games as a release for players.
+                Some(dir) => mote_runtime::Storage(std::rc::Rc::new(mote_runtime::FileStore::new(dir.join("saves")))),
+                None => mote_runtime::project_storage(what),
+            };
         }
         // `Game::open` tells what is wrong with the file.
         if let Some(s) = std::fs::read_to_string(what.join("mote.toml")).ok().and_then(|t| Settings::parse(&t).ok()) {
@@ -81,6 +86,13 @@ pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
     app.failed.map_or(Ok(()), Err)
 }
 
+/// The folder for the player's files if this project came with a developer's release.
+fn delivered(project: &Path) -> Option<PathBuf> {
+    mote_script::project::Delivered::here().filter(|d| d.project == project)?;
+    let settings = mote_core::Settings::parse(&std::fs::read_to_string(project.join("mote.toml")).ok()?).ok()?;
+    Some(data_dir(&settings.id))
+}
+
 struct App {
     root: Option<PathBuf>,
     options: PlayOptions,
@@ -111,6 +123,7 @@ struct View {
     cursor: &'static str,
     title: String,
     problem: Option<String>,
+    painter: crate::clock::Painter,
 }
 
 impl App {
@@ -137,7 +150,7 @@ impl App {
         let px = window.inner_size();
         let vsync = s.window.vsync && self.options.scripted.is_none();
         let renderer = block_on(Renderer::new_for_surface(window.clone(), px.width.max(1), px.height.max(1), vsync))?;
-        let dir = self.root.as_ref().map_or_else(|| data_dir(&s.id).join("crashes"), |r| r.join(".mote/crashes"));
+        let dir = self.root.as_ref().filter(|r| delivered(r).is_none()).map_or_else(|| data_dir(&s.id).join("crashes"), |r| r.join(".mote/crashes"));
         crash::watch(&game, &renderer.adapter(), dir);
         let refresh = monitor.and_then(|m| m.refresh_rate_millihertz()).unwrap_or(60_000).max(20_000);
         let mut session = Session::new(game);
@@ -176,6 +189,7 @@ impl App {
             cursor: "default",
             title: s.name.clone(),
             problem: None,
+            painter: Default::default(),
         })
     }
 }
@@ -373,6 +387,13 @@ impl View {
         found.into_iter().for_each(|e| self.play.input(e));
         self.sound();
         let hidden = self.hidden();
+        if !hidden && !self.play.is_scripted() {
+            self.painter.frame(seconds);
+            let level = self.play.session.game.world.detail.map_or(self.painter.level, usize::from);
+            if let Some(r) = &mut self.play.session.renderer {
+                r.detail = mote_render::Detail::LEVELS[level];
+            }
+        }
         match self.play.frame(seconds, !hidden) {
             Ok(()) => self.problem = None,
             Err(e) => {

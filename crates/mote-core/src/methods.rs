@@ -19,6 +19,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "tree.set_paused", sig: "(paused: Bool)", doc: "Pause or resume the game." },
     GlobalDef { name: "tree.is_paused", sig: "() -> Bool", doc: "Is the game paused?" },
     GlobalDef { name: "tree.set_time_scale", sig: "(scale: Float)", doc: "Slow motion below 1, fast forward above." },
+    GlobalDef { name: "tree.set_detail", sig: "(level: Int)", doc: "How much of the 3D picture is drawn: 0 everything, 4 the least; -1 (the default) as the computer allows." },
     GlobalDef { name: "tree.quit", sig: "()", doc: "Close the game." },
     GlobalDef { name: "tree.group", sig: "(name: Str) -> List", doc: "Nodes of a group in tree order." },
     GlobalDef { name: "tree.call_group", sig: "(group: Str, method: Str, args: List = [])", doc: "Call a method on every node of a group." },
@@ -349,6 +350,13 @@ fn node3d(w: &mut World, id: NodeId, method: &str, a: &[Value]) -> Option<CallRe
             use nodes::Particles3D as P;
             restart(w, id, P::emitting, P::restart_count, P::start_time);
         }
+        "restart" if ty == nodes::Debris3D::ID => {
+            use nodes::Debris3D as D;
+            let c = w.node(id).i64(D::restart_count) + 1;
+            let now = w.time;
+            w.put(id, D::restart_count, c);
+            w.put(id, D::start_time, now);
+        }
         "shake" if ty == C3::ID => {
             w.put(id, C3::shake_strength, a[0].clone());
             w.put(id, C3::shake_decay, a[1].clone());
@@ -447,6 +455,14 @@ pub(crate) fn call_global(w: &mut World, func: &str, args: Args) -> CallResult {
             w.time_scale = a[0].as_f64();
             Value::Nil
         }
+        "tree.set_detail" => {
+            w.detail = match a[0].as_i64() {
+                -1 => None,
+                n @ 0..=4 => Some(n as u8),
+                _ => return Err("tree.set_detail: use 0 (everything) to 4 (the least), or -1".into()),
+            };
+            Value::Nil
+        }
         "tree.quit" => {
             w.quit_requested = true;
             Value::Nil
@@ -509,6 +525,9 @@ impl World {
         } else if n.is(nodes::Particles3D::ID) {
             let t = self.time;
             self.put(id, nodes::Particles3D::start_time, t);
+        } else if n.is(nodes::Debris3D::ID) {
+            let t = self.time;
+            self.put(id, nodes::Debris3D::start_time, t);
         }
     }
 }

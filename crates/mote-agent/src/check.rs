@@ -291,9 +291,22 @@ impl Checker {
     // ------------------------------------------------------------ other files
 
     fn others(&mut self, w: &World) {
-        for f in self.files.clone().iter().filter(|f| f.ends_with(".wgsl")) {
+        let shaders: Vec<_> = self.files.iter().filter(|f| f.ends_with(".wgsl")).map(|f| (f.clone(), self.text(f).unwrap_or_default())).collect();
+        // What a material file hands to its shader, where no scene has said it already.
+        for f in self.files.iter().filter(|f| f.ends_with(".mat")) {
+            let Some(v) = self.text(f).and_then(|t| serde_json::from_str::<serde_json::Value>(&strip_comments(&t)).ok()) else { continue };
+            if let (Some(shader), Ok(p)) = (v["shader"].as_str(), mote_model::params(&mote_core::Value::from_json(&v["params"]), false)) {
+                self.params.entry(shader.into()).or_insert(p);
+            }
+        }
+        for (f, text) in &shaders {
+            // A file that others include is checked with them.
+            if shaders.iter().any(|(_, t)| t.lines().any(|l| l.trim().strip_prefix("#include").is_some_and(|n| n.trim().trim_matches('"') == f.as_str()))) {
+                continue;
+            }
             let params = self.params.get(f).cloned().unwrap_or_default();
-            if let Err(e) = mote_render::check_shader(f, &self.text(f).unwrap_or_default(), &params) {
+            let whole = mote_render::with_includes(f, text, &|p| shaders.iter().find(|(f, _)| f == p).map(|(_, t)| t.clone()));
+            if let Err(e) = whole.and_then(|text| mote_render::check_shader(f, &text, &params)) {
                 let (at, m) = located(f, &e);
                 self.error(&at, m);
             }
@@ -402,7 +415,7 @@ impl Checker {
         // What other programs read, and the list of what they made, is no use of a file by the game.
         let tools = mote_link::tools().unwrap_or_default();
         let foreign = |f: &String| mote_link::make::is_source(&tools, f);
-        let texts: Vec<(String, String)> = self.files.iter().filter(|f| !foreign(f)).filter(|f| ["scene", "toml", "json", "anim", "frames", "tileset", "mat", "env", "html", "css", "cs", "wgsl", "test", "gltf"].contains(&ext(f))).filter_map(|f| Some((f.clone(), self.text(f)?))).collect();
+        let texts: Vec<(String, String)> = self.files.iter().filter(|f| !foreign(f)).filter(|f| ["scene", "toml", "json", "anim", "frames", "tileset", "tiles", "mat", "env", "html", "css", "cs", "wgsl", "test", "gltf"].contains(&ext(f))).filter_map(|f| Some((f.clone(), self.text(f)?))).collect();
         let open: BTreeSet<(&str, &str)> = texts.iter().flat_map(|(g, t)| openings(t).into_iter().map(move |p| (g.as_str(), p))).collect();
         for f in self.files.clone() {
             let e = ext(&f);
@@ -412,7 +425,8 @@ impl Checker {
             let name = f.rsplit('/').next().unwrap();
             let stem = name.rsplit_once('.').map_or(name, |n| n.0);
             let built = || open.iter().any(|(g, p)| *g != f && f.match_indices('/').map(|(i, _)| &f[i + 1..]).chain([f.as_str()]).any(|tail| tail.starts_with(p)));
-            if !texts.iter().any(|(g, t)| *g != f && (t.contains(name) || t.contains(&format!("{stem}{{")))) && !built() {
+            let all = f.rsplit_once('/').map(|(dir, _)| format!("{dir}/*.{e}"));
+            if !texts.iter().any(|(g, t)| *g != f && (t.contains(name) || all.as_ref().is_some_and(|a| t.contains(a)) || t.contains(&format!("{stem}{{")))) && !built() {
                 self.add("warning", &f, 0, "nothing in the project names this file");
             }
         }

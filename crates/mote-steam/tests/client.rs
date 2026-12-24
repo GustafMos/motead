@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 struct Empty;
@@ -23,16 +23,28 @@ impl AssetSource for Empty {
     }
 }
 
+/// The stand-in. Cargo is asked where it is, because its folders are not the same in every version.
 fn library() -> PathBuf {
-    let dir = std::env::current_exe().unwrap().parent().unwrap().join("../examples");
-    let name = format!("{}pretend_steam{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
-    dir.join(name)
+    static MADE: OnceLock<PathBuf> = OnceLock::new();
+    MADE.get_or_init(|| {
+        // A player gets it from the test that started it.
+        if let Some(l) = std::env::var_os("PRETEND_STEAM_LIBRARY") {
+            return l.into();
+        }
+        let out = Command::new(env!("CARGO")).current_dir(env!("CARGO_MANIFEST_DIR")).args(["build", "--example", "pretend_steam", "--message-format", "json"]).stderr(Stdio::inherit()).output().unwrap();
+        assert!(out.status.success());
+        let made = String::from_utf8(out.stdout).unwrap().lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find_map(|m| {
+            (m["target"]["name"] == "pretend_steam").then(|| m["filenames"][0].as_str().map(PathBuf::from)).flatten()
+        });
+        made.expect("the stand-in")
+    })
+    .clone()
 }
 
 /// Run a player: the ignored test `name` of this file, alone in a new process.
 fn player(name: &str, dir: &std::path::Path, user: u64, more: &[(&str, &str)]) -> Child {
     let mut c = Command::new(std::env::current_exe().unwrap());
-    c.args([name, "--exact", "--ignored", "--nocapture"]).env("PRETEND_STEAM", dir).env("PRETEND_STEAM_USER", user.to_string());
+    c.args([name, "--exact", "--ignored", "--nocapture"]).env("PRETEND_STEAM", dir).env("PRETEND_STEAM_USER", user.to_string()).env("PRETEND_STEAM_LIBRARY", library());
     c.env_remove("SteamAppId").env_remove("SteamGameId").envs(more.iter().copied()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
     c.spawn().unwrap()
 }

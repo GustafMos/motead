@@ -27,6 +27,8 @@ pub mod state {
     pub const NO_WAY: i64 = 4;
     /// A wall or fence that can be broken is in the way.
     pub const AT_WALL: i64 = 8;
+    /// In the air or sliding, after `crowd.throw`.
+    pub const THROWN: i64 = 16;
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -71,12 +73,27 @@ pub struct Agent {
     pub scale: f32,
 }
 
+/// Somebody thrown through the air. They obey nothing until they have come to rest.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Flight {
+    pub id: Id,
+    /// Along the ground.
+    pub velocity: Vec2,
+    pub rise: f32,
+    /// Above the ground, now and a tick ago.
+    pub up: f32,
+    pub up_before: f32,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub struct Agents {
     pub slots: Vec<Option<Agent>>,
     generations: Vec<u32>,
     free: Vec<u32>,
     pub tick: u64,
+    /// Saved apart, so that what was saved without them still loads.
+    #[serde(skip)]
+    pub flights: Vec<Flight>,
 }
 
 /// Ids fit into 31 bits, because scripts hold them as `int`.
@@ -232,14 +249,48 @@ struct Moved {
     velocity: Vec2,
 }
 
+/// Move those who fly. Walls stop them, and they slide on for a little where they land.
+fn fly(agents: &mut Agents, grid: &Grid, dt: f32) {
+    const PULL: f32 = 9.8;
+    const GRIP: f32 = 11.0;
+    let mut flights = std::mem::take(&mut agents.flights);
+    flights.retain_mut(|f| {
+        let Some(a) = agents.get_mut(f.id) else { return false };
+        (a.before, a.height_before, a.yaw_before, f.up_before) = (a.at, a.height, a.yaw, f.up);
+        let (at, _) = keep_out(grid, a.at, a.at + (f.velocity * dt).as_dvec2(), a.radius, a.opens as u8 * way::OPENS);
+        let went = (at - a.at).as_vec2() / dt;
+        if went.length_squared() < f.velocity.length_squared() * 0.5 {
+            f.velocity = went * 0.3;
+        }
+        a.at = at;
+        if let Some(h) = grid.height(at) {
+            a.height = h;
+        }
+        f.rise -= PULL * dt;
+        f.up += f.rise * dt;
+        if f.up <= 0.0 {
+            (f.up, f.rise) = (0.0, 0.0);
+            f.velocity = f.velocity.clamp_length_max((f.velocity.length() - GRIP * dt).max(0.0));
+        }
+        let lies = f.up <= 0.0 && f.up_before <= 0.0 && f.velocity.length() < 0.05;
+        a.state = if lies { a.state & !state::THROWN } else { a.state | state::THROWN };
+        !lies
+    });
+    agents.flights = flights;
+}
+
 pub fn tick(agents: &mut Agents, grid: &Grid, fields: &mut Fields, near: &mut Hash, dt: f32) {
     agents.tick += 1;
     let now = agents.tick;
+    fly(agents, grid, dt);
 
     // Orders into a wanted velocity.
     let mut wants = vec![Vec2::ZERO; agents.slots.len()];
     for s in 0..agents.slots.len() {
         let Some(a) = &agents.slots[s] else { continue };
+        if a.state & state::THROWN != 0 {
+            continue;
+        }
         let mut target = a.target;
         let mut stop = a.near;
         if let Goal::Chase(id, reach) = a.goal {
@@ -329,7 +380,7 @@ pub fn tick(agents: &mut Agents, grid: &Grid, fields: &mut Fields, near: &mut Ha
             moved.push(None);
             continue;
         };
-        if a.ghost {
+        if a.ghost || a.state & state::THROWN != 0 {
             moved.push(None);
             continue;
         }

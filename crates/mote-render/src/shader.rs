@@ -130,14 +130,41 @@ impl Shaders {
             format!("shader `{path}` not found.{hint}")
         })?;
         let user = std::str::from_utf8(&bytes).map_err(|_| format!("{path}: not UTF-8 text"))?;
+        let user = &with_includes(path, user, &|p| w.assets.read(p).and_then(|b| String::from_utf8(b.to_vec()).ok()))?;
         let src = checked(&self.template, types, path, user)?;
         Ok((compile(device, &src), user.contains("scene_depth(") || user.contains("distance_behind(")))
     }
 
     /// Compile a changed file again when it is next used.
     pub fn invalidate(&mut self, path: &str) {
-        self.by_key.retain(|(p, _), _| !path.is_empty() && &**p != path);
+        // A file that is no material's shader may be included by any of them.
+        let shared = path.ends_with(".wgsl") && !self.by_key.keys().any(|(p, _)| &**p == path);
+        self.by_key.retain(|(p, _), _| !path.is_empty() && !shared && &**p != path);
     }
+}
+
+/// Puts files named by lines such as `#include "shaders/shared.wgsl"` behind the text, so that its own lines
+/// keep their numbers. Included files may include others; each comes once.
+pub fn with_includes(path: &str, user: &str, read: &dyn Fn(&str) -> Option<String>) -> Result<String, String> {
+    let mut seen: Vec<String> = vec![];
+    let mut out = String::new();
+    let mut rest = vec![(path.to_string(), user.to_string())];
+    while let Some((from, text)) = rest.pop() {
+        for (i, line) in text.lines().enumerate() {
+            if let Some(name) = line.trim().strip_prefix("#include") {
+                let name = name.trim().trim_matches('"').to_string();
+                if !seen.contains(&name) {
+                    let more = read(&name).ok_or_else(|| format!("{from}:{}: `{name}` to include not found", i + 1))?;
+                    seen.push(name.clone());
+                    rest.push((name, more));
+                }
+                out.push_str("//");
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    Ok(out)
 }
 
 /// The complete source for a project shader that is correct.
@@ -219,5 +246,19 @@ impl Problems {
     /// Report again after a file changed.
     pub fn forget(&mut self, path: &str) {
         self.seen.retain(|e| !path.is_empty() && !e.contains(path));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_includes;
+
+    #[test]
+    fn includes_come_once_and_behind_the_text() {
+        let read = |p: &str| match p { "a.wgsl" => Some("#include \"b.wgsl\"\nfn a() {}".to_string()), "b.wgsl" => Some("fn b() {}".to_string()), _ => None };
+        let all = with_includes("x.wgsl", "#include \"a.wgsl\"\n#include \"b.wgsl\"\nfn x() {}", &read).unwrap();
+        assert_eq!(all.lines().nth(2), Some("fn x() {}"), "{all}");
+        assert_eq!((all.matches("fn a()").count(), all.matches("fn b()").count()), (1, 1), "{all}");
+        assert_eq!(with_includes("x.wgsl", "\n#include \"c.wgsl\"", &read).unwrap_err(), "x.wgsl:2: `c.wgsl` to include not found");
     }
 }

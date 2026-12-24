@@ -13,7 +13,7 @@ mod desktop;
 pub mod export;
 mod keys;
 mod pads;
-mod play;
+pub mod play;
 #[cfg(not(target_arch = "wasm32"))]
 mod release;
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]

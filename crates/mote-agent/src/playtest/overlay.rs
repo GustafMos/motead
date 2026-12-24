@@ -1,4 +1,4 @@
-//! The overlay's own small world: one `UILayer` with the pages in `ui/`. It shares nothing with
+//! A small world of its own over the game: one `UILayer` with a page of the tools. It shares nothing with
 //! the game but the text engine, so the game's state never contains it.
 
 use mote_core::draw::{DrawCmd, DrawList};
@@ -12,7 +12,7 @@ use serde_json::Value as Json;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-const FILES: &[(&str, &str)] = &[
+pub const TALK: &[(&str, &str)] = &[
     ("main.scene", "[Node] Overlay\n  [UILayer] Page\n    document = \"overlay.html\"\n"),
     ("overlay.html", include_str!("ui/overlay.html")),
     ("overlay.css", include_str!("ui/overlay.css")),
@@ -46,8 +46,9 @@ fn scale_for(size: Vec2) -> f32 {
 }
 
 impl Overlay {
-    pub fn new(text: Rc<RefCell<TextEngine>>) -> Result<Overlay, String> {
-        let mut world = World::new(Settings::default(), Rc::new(MemoryAssets::new(FILES)));
+    /// `files` holds the page `overlay.html` and `main.scene`, whose `Page` shows it.
+    pub fn new(text: Rc<RefCell<TextEngine>>, files: &[(&str, &str)]) -> Result<Overlay, String> {
+        let mut world = World::new(Settings::default(), Rc::new(MemoryAssets::new(files)));
         world.add_module(Box::new(Ui::new(text.clone())));
         world.start()?;
         let page = world.find(world.scene_root(), "Page").ok_or("overlay page")?;
@@ -59,7 +60,7 @@ impl Overlay {
     }
 
     /// From design pixels of the game to pixels of the overlay.
-    fn to_page(&self, x: f32, y: f32) -> (f32, f32) {
+    pub fn to_page(&self, x: f32, y: f32) -> (f32, f32) {
         let k = self.game / self.scale;
         (x * k, y * k)
     }
