@@ -249,20 +249,57 @@ impl<'a> Towns<'a> {
             }
         }
         spots.sort_by(|a, b| a.0.distance(s.at).total_cmp(&b.0.distance(s.at)));
+        // Most doors of a village look the same way, out of the wind.
+        let lee = if rng.f() < 0.5 { 1.0 } else { -1.0 };
         for (at, along, road) in spots {
             for side in [along.perp(), -along.perp()] {
                 for row in 0..2 {
                     let Some(kind) = once.last().copied().or_else(|| self.pick(&s, rng)) else { return };
                     let far = (at.distance(s.at) / s.radius as f64) as f32;
-                    let chance = if once.is_empty() { p.dense * (1.0 - 0.6 * far) * [1.0, 0.35][row] } else { 1.0 };
+                    let own = once.is_empty();
+                    let second = if p.gables > 0.0 { 0.12 } else { 0.35 };
+                    let chance = if own { p.dense * (1.0 - 0.6 * far) * [1.0, second][row] } else { 1.0 };
                     let h = &self.r.houses[kind];
-                    let off = road.half() + 5.0 + rng.range(0.0, 5.0) + h.depth.max(h.width) / 2.0 + row as f32 * 24.0;
-                    if rng.f() < chance && self.put(n, site, kind, at + side * off as f64, facing(-side), rng) {
+                    let gable = own && p.gables > 0.0 && rng.f() < p.gables;
+                    let mut off = road.half() + 5.0 + rng.range(0.0, 5.0) + h.depth.max(h.width) / 2.0 + row as f32 * 24.0;
+                    let mut q = at;
+                    if own && p.gables > 0.0 {
+                        // Nobody measured: some stand at the road, some far back, and none as far from the next as the others.
+                        off += if rng.f() < 0.22 { rng.range(4.0, 11.0) } else { rng.range(-1.5, 1.5) };
+                        q += along * rng.range(-4.0, 4.0) as f64;
+                    }
+                    let way = along * if (rng.f() < 0.85) == (lee > 0.0) { 1.0 } else { -1.0 };
+                    let quarter = facing(if gable { way } else { -side });
+                    if own && p.green > 0.0 && (q + side * off as f64).distance(s.at) < p.green as f64 + h.width as f64 / 2.0 {
+                        continue;
+                    }
+                    if rng.f() < chance && self.put(n, site, kind, q + side * off as f64, quarter, rng) {
                         once.pop();
+                        if gable && !self.has_yards() {
+                            self.houses.pop();
+                        } else if own && !p.behind.is_empty() && rng.f() < 0.6 {
+                            let house = *self.houses.last().expect("it was just built");
+                            let k = self.r.house_in(s.band, self.r.house(&p.behind[rng.weighted(p.behind.iter().map(|h| h.1))].0));
+                            let back = front(facing(side));
+                            let deep = (house.half * back).length() + self.r.houses[k].depth.max(self.r.houses[k].width) as f64 / 2.0 + rng.range(3.0, 8.0) as f64;
+                            let aside = back.perp() * rng.range(-4.0, 4.0) as f64;
+                            // It looks into the yard, or to the house.
+                            let look = if gable && rng.f() < 0.6 { house.quarter } else { facing(-side) };
+                            if self.put(n, site, k, house.at + back * deep + aside, look, rng) && !self.has_yards() {
+                                self.houses.pop();
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// The last house leaves room before all doors of its place, and has room before its own.
+    fn has_yards(&self) -> bool {
+        let (last, others) = self.houses[self.first.0..].split_last().expect("a house");
+        let clear = |h: &House, o: &House| o.distance(h.door() + front(h.quarter) * 3.0) > 1.6;
+        others.iter().all(|o| clear(last, o) && clear(o, last))
     }
 
     fn yard(&mut self, n: &Network, site: usize, rng: &mut Rng) {

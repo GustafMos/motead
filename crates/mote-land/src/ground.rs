@@ -462,6 +462,18 @@ impl Land {
                 }
             }
         }
+        // The green, where a village meets.
+        for c in sites.iter().filter(|c| r.places[c.place].green > 0.0) {
+            let green = r.places[c.place].green;
+            let far = green as f64 + 8.0;
+            for i in covered(c.at - far, c.at + far) {
+                let p = place(i);
+                let d = p.distance(c.at) as f32 + 4.0 * noise(seed ^ 414, p.x / 13.0, p.y / 13.0);
+                s.hedge[i] = s.hedge[i].min(d - green);
+                s.woods[i] *= smoothstep(green * 0.8, green + 4.0, d);
+                s.stony[i] = s.stony[i].max(0.5 * smoothstep(green * 0.6, green * 0.25, d));
+            }
+        }
         for k in works {
             let b = all_built.all[k as usize];
             let (lo, hi) = b.reach();
@@ -609,8 +621,11 @@ impl Land {
         let slide = rng.range(-3.0, 3.0) as f64;
         // Straight on, or some way along the road when a house stands in between.
         for shift in [slide, -slide, 7.0, -7.0, 14.0, -14.0, 22.0, -22.0] {
-            let end = at + along * shift;
-            let bend = first + out * (far * 0.45).min(9.0) + along * rng.range(-0.8, 0.8) as f64;
+            // The road may bend until there.
+            let Some((end, ..)) = self.road_near(at + along * shift, 15.0) else { continue };
+            // Soon, when the door is on the side and looks along the road.
+            let ahead = out.dot((end - first).normalize_or(out)).max(0.25);
+            let bend = first + out * (far * 0.45).min(9.0) * ahead + along * rng.range(-0.8, 0.8) as f64;
             let n = ((first.distance(end) / 1.8).ceil() as usize).clamp(3, 40);
             let mut path = vec![door];
             path.extend((0..=n).map(|k| {
@@ -733,6 +748,28 @@ impl Land {
         self.surface(DVec2::new(c.0 as f64, c.1 as f64) * CHUNK as f64, STEP as f64, (CHUNK / STEP) as usize + 1, For::Feet)
     }
 
+    /// Where on the green of a place something can stand: beside its roads and before no house. The first two spots have
+    /// its large trees.
+    pub fn green(&self, site: &crate::network::Site) -> Vec<DVec2> {
+        let green = self.recipe.places[site.place].green as f64;
+        if green <= 0.0 {
+            return vec![];
+        }
+        let turn = Rng::new(self.seed ^ 331, site.at.x as i64, site.at.y as i64).range(0.0, 1.0) as f64;
+        (0..16)
+            .map(|i| {
+                // Far from one another, not one after the other.
+                let (sin, cos) = libm::sincos((turn + (i * 5 % 16) as f64) / 16.0 * std::f64::consts::TAU);
+                (site.at + DVec2::new(cos, sin) * green * [0.62, 0.42, 0.75, 0.5][i % 4]).round()
+            })
+            .filter(|p| {
+                self.road_near(*p, 14.0).is_none_or(|(at, _, half, _)| at.distance(*p) > half as f64 + 2.2)
+                    && self.near_houses.at(*p).iter().all(|h| { let h = &self.houses[*h as usize]; h.distance(*p) > 3.0 && h.door().distance(*p) > 5.0 })
+                    && !self.relief.rivers_at(*p).any(|(w, d, _)| d < w[0].half + 2.0)
+            })
+            .collect()
+    }
+
     /// Trees of a chunk. `s` is its surface at any fineness.
     pub fn trees(&self, c: (i32, i32), s: &Surface) -> Vec<TreeAt> {
         let mut out = vec![];
@@ -742,10 +779,14 @@ impl Land {
         let value = |v: &[f32], p: DVec2| s.value(v, p);
         // In a great forest a second one in each square.
         let twice = s.forest.iter().any(|f| *f > 0.3) as i32;
+        let large: Vec<DVec2> = self.near_sites.within(corner, corner + CHUNK as f64).into_iter().flat_map(|i| self.green(&self.network.sites[i as usize]).into_iter().take(2)).collect();
         for (k, more) in (0..=twice).flat_map(|m| (0..many * many).map(move |k| (k, m == 1))) {
             let (x, z) = (k % many, k / many);
             let mut rng = Rng::new(self.seed ^ if more { 304 } else { 301 }, (c.0 * many + x) as i64, (c.1 * many + z) as i64);
             let at = corner + (DVec2::new(x as f64, z as f64) + DVec2::new(rng.range(0.1, 0.9) as f64, rng.range(0.1, 0.9) as f64)) * TREE as f64;
+            let square = corner + DVec2::new(x as f64, z as f64) * TREE as f64;
+            let old = if more { None } else { large.iter().find(|p| ((**p - square) / TREE as f64).floor() == DVec2::ZERO) };
+            let at = old.copied().unwrap_or(at);
             if more && value(&s.forest, at) < 0.3 {
                 continue;
             }
@@ -756,7 +797,7 @@ impl Land {
                 // Groves in the meadows, and company for rivers.
                 0.04 + smoothstep(0.3, 0.75, noise(self.seed ^ 303, at.x / 70.0, at.y / 70.0)) * 0.4 + if value(&s.river, at) < 12.0 { 0.3 } else { 0.0 }
             };
-            if rng.f() > (woods * 0.92).max(alone) {
+            if rng.f() > (woods * 0.92).max(alone) && old.is_none() {
                 continue;
             }
             let m = mix(r, self.seed, at);
@@ -772,11 +813,11 @@ impl Land {
             let mut want = (group * 0.7 + rng.f() * 0.3).clamp(0.0, 0.999) * total;
             let Some((name, _)) = fits().find(|t| { want -= t.1; want < 0.0 }).or_else(|| fits().next()) else { continue };
             let kind = r.tree(name);
-            if !more && rng.f() > (TREE as f32 / r.trees[kind].apart).powi(2) || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 2.5) || built.is_near(at, 2.5) {
+            if !more && rng.f() > (TREE as f32 / r.trees[kind].apart).powi(2) && old.is_none() || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 2.5) || built.is_near(at, 2.5) {
                 continue;
             }
             let id = (more as i64) << 28 | (c.0 as i64 + 512) << 18 | (c.1 as i64 + 512) << 8 | k as i64;
-            out.push(TreeAt { id, kind, at, y: value(&s.height, at), turn: rng.range(0.0, 360.0), size: rng.range(0.75, 1.25) * lerp(0.7, 1.0, woods.max(0.4)) });
+            out.push(TreeAt { id, kind, at, y: value(&s.height, at), turn: rng.range(0.0, 360.0), size: if old.is_some() { 1.4 } else { rng.range(0.75, 1.25) * lerp(0.7, 1.0, woods.max(0.4)) } });
         }
         out
     }
