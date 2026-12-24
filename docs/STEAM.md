@@ -106,8 +106,8 @@ wait for the small ones.
 
 ## What was tried
 
-The tests run against a stand-in for Steam's library, `crates/mote-steam/tests/pretend`, which was written after the public
-documentation and has nothing of Valve's. With it, achievements, stats, scores, lobbies, and three players on the
+The tests run against a stand-in for Steam's library, `crates/mote-steam/tests/pretend`, which was written after the
+public documentation and has nothing of Valve's. With it, achievements, stats, scores, lobbies, and three players on the
 network work, in development and in a release.
 
 **Not tried yet:** Valve's own library, because that needs a Steam account. That is the overlay, real lobbies and
