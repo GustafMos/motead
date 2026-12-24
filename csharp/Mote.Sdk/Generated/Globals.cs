@@ -25,6 +25,17 @@ public static partial class Audio
     public static void SetBusVolume(string bus, double volumeDb) { using var c = new Call("audio.set_bus_volume"u8, 2); c.Add(bus); c.Add(volumeDb); c.Run(); }
 }
 
+/// <summary>Functions of <c>collapse</c>.</summary>
+public static partial class Collapse
+{
+    /// <summary>What may stand in one cell beside <c>given</c>, likeliest first, as maps with tile, turn, weight. With <c>cells</c> only what still lets all of those be filled.</summary>
+    public static List<Variant> Options(string tiles, Vector3 cell, List<Variant>? given = null, List<Variant>? cells = null, List<Variant>? limits = null, List<Variant>? counts = null) { using var c = new Call("collapse.options"u8, 6); c.Add(tiles); c.Add(cell); c.Add(given); c.Add(cells); c.Add(limits); c.Add(counts); return c.Run().ToList<Variant>(); }
+    /// <summary>Fill cells with tiles whose sides fit, see COLLAPSE.md. <c>cells</c> are whole Vec3 in any shape. <c>given</c> are maps with cell, tile, turn: tiles that stay, inside or around. <c>limits</c> are maps with cell and tiles (names or tags; <c>wall@1</c> is one turn, <c>!wall</c> excludes). <c>counts</c> are maps with tile, least, most. Returns <c>placed</c> (maps with cell, tile, turn), or <c>stuck</c> (a cell) and <c>why</c>.</summary>
+    public static Dictionary<string, Variant> Solve(string tiles, List<Variant> cells, List<Variant>? given = null, int seed = 0, List<Variant>? limits = null, List<Variant>? counts = null) { using var c = new Call("collapse.solve"u8, 6); c.Add(tiles); c.Add(cells); c.Add(given); c.Add(seed); c.Add(limits); c.Add(counts); return c.Map(); }
+    /// <summary>The tiles of a set as maps: name, model, scene, tags, weight, turns, cell (its size in metres).</summary>
+    public static List<Variant> Tiles(string tiles) { using var c = new Call("collapse.tiles"u8, 1); c.Add(tiles); return c.Run().ToList<Variant>(); }
+}
+
 /// <summary>Functions of <c>crowd</c>.</summary>
 public static partial class Crowd
 {

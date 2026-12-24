@@ -1,0 +1,11 @@
+<style>
+  svg { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; }
+  line { stroke-width: 1.5; stroke-linecap: round; pointer-events: none; }
+  .box { stroke: #ffd27d; opacity: 0.85; }
+  .x { stroke: #ff6b5e; stroke-width: 4; }
+  .y { stroke: #8fd36a; stroke-width: 4; }
+  .z { stroke: #6aa8ff; stroke-width: 4; }
+  .thin { stroke-width: 1.5; }
+  .turn { stroke: #ffffff; opacity: 0.6; stroke-width: 2.5; }
+</style>
+<svg data-if="lines"><line data-for="l in lines" class="{{l.kind}}" x1="{{l.x1}}" y1="{{l.y1}}" x2="{{l.x2}}" y2="{{l.y2}}"/></svg>

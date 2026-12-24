@@ -93,12 +93,17 @@ impl Gpu {
         [8, 4, 2].into_iter().find(|n| *n <= want && ok(*n)).unwrap_or(1)
     }
 
+    /// Depth can be copied out of the device. WebGL and old OpenGL cannot.
+    pub fn reads_depth(&self) -> bool {
+        self.adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::DEPTH_TEXTURE_AND_BUFFER_COPIES)
+    }
+
     /// A texture that is drawn to and then read by shaders.
     pub fn target(&self, label: &str, (w, h): (u32, u32), format: F, samples: u32) -> Target {
         let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
         if samples == 1 {
             usage |= wgpu::TextureUsages::TEXTURE_BINDING;
-            if format != DEPTH {
+            if format != DEPTH || self.reads_depth() {
                 usage |= wgpu::TextureUsages::COPY_SRC;
             }
         }

@@ -194,6 +194,7 @@ impl Game {
         // The land gives the crowd its ground, so it comes first.
         world.add_module(Box::new(mote_land::Lands::new()));
         world.add_module(Box::new(mote_crowd::Crowd::new()));
+        world.add_module(Box::new(mote_collapse::Collapse::new()));
         world.add_module(Box::new(mote_model::Models));
         #[cfg(feature = "view")]
         {

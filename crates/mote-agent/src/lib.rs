@@ -23,6 +23,8 @@ mod project;
 mod run;
 mod screen;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod scene_edit;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod server;
 mod session;
 #[cfg(not(target_arch = "wasm32"))]

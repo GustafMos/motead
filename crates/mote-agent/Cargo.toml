@@ -13,6 +13,7 @@ mote-render = { path = "../mote-render" }
 mote-model = { path = "../mote-model" }
 mote-text = { path = "../mote-text" }
 mote-ui = { path = "../mote-ui" }
+mote-collapse = { path = "../mote-collapse" }
 mote-audio = { path = "../mote-audio" }
 mote-script = { path = "../mote-script" }
 serde = { workspace = true }

@@ -19,6 +19,7 @@ the game while it runs. Everything is noted in `playtests/<date>/`.
 | F3 | Inspect: click something to see what it is. It goes along with your next message. Click again for the object around it. |
 | F4 | Back 5 seconds; hold it to go further. |
 | F5 | Again from the last mark, or from the start of the scene. All changes stay in force. |
+| F6 | Edit the scene by hand while it runs, see `SCENE_EDIT.md`. |
 | Esc | Close whatever is open. |
 
 - To speak, open the chat and dictate: Win+H on Windows, the microphone key or Control twice on

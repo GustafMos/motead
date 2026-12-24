@@ -98,6 +98,19 @@ impl Camera {
         Some((self.area.xy() + (ndc * Vec2::new(0.5, -0.5) + 0.5) * self.area.zw(), depth))
     }
 
+    /// Start and direction of what a target pixel looks along.
+    pub fn ray(&self, p: Vec2) -> (Vec3, Vec3) {
+        let ndc = ((p - self.area.xy()) / self.area.zw() - 0.5) * Vec2::new(2.0, -2.0);
+        let aside = self.right * (ndc.x * self.half.x) + self.up * (ndc.y * self.half.y);
+        if self.orthogonal { (self.eye() + aside, self.forward) } else { (self.eye(), (self.forward + aside).normalize()) }
+    }
+
+    /// Point in the world at a target pixel and a value of the depth buffer.
+    pub fn place(&self, p: Vec2, depth: f32) -> Vec3 {
+        let ndc = ((p - self.area.xy()) / self.area.zw() - 0.5) * Vec2::new(2.0, -2.0);
+        self.origin + self.view_proj.inverse().project_point3(ndc.extend(depth))
+    }
+
     /// Indices of the simplest version of a chunk that is off by no more than this many target pixels. The direction does not
     /// matter, so looking around changes nothing.
     pub fn level(&self, p: &crate::meshes::Piece, center: Vec3, radius: f32, scale: f32, pixels: f32) -> Range<u32> {
@@ -165,6 +178,9 @@ pub struct Env {
     pub ssao: f32,
     pub contrast: f32,
     pub saturation: f32,
+    /// Metres per second along x and z.
+    pub wind: Vec2,
+    pub clouds: f32,
 }
 
 impl Env {
@@ -211,6 +227,8 @@ impl Env {
             ssao: num("ssao_intensity").clamp(0.0, 1.0),
             contrast: num("contrast").max(0.0),
             saturation: num("saturation").max(0.0),
+            wind: { let (sin, cos) = num("wind_direction").to_radians().sin_cos(); Vec2::new(sin, -cos) * num("wind_speed").max(0.0) },
+            clouds: num("cloud_shadows").clamp(0.0, 1.0),
         };
         if v.is_none() {
             e.sky = 0;

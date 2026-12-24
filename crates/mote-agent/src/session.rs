@@ -73,6 +73,9 @@ pub struct Session {
     pub playtest: Option<Box<crate::playtest::Playtest>>,
     /// The playtest that begins when the player first opens the chat with F1.
     pub chat: Option<crate::playtest::PlaytestOptions>,
+    /// Editing the scene by hand, once somebody has pressed F6.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub editor: Option<Box<crate::scene_edit::Editor>>,
     /// A window or page shows this game and advances it with [`Session::tick`] while not held.
     /// Hosts with a window set this.
     pub live: bool,
@@ -123,7 +126,7 @@ pub(crate) struct Mark {
 
 impl Session {
     pub fn new(game: Game) -> Session {
-        Session { game, renderer: None, held: false, speed: 1.0, playtest: None, chat: None, live: false, waited: 0.0, work: Work::default() }
+        Session { game, renderer: None, held: false, speed: 1.0, playtest: None, chat: None, #[cfg(not(target_arch = "wasm32"))] editor: None, live: false, waited: 0.0, work: Work::default() }
     }
 
     /// Run one command of [`commands::commands`]. Changed project files are taken over first,
