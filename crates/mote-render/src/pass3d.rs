@@ -3,7 +3,7 @@
 
 use crate::gpu::{color_attachment, color_pass, entry, DataTexture, Gpu, Stream, Target, DEPTH, SCREEN};
 use crate::meshes::{MaterialId, MeshId, Meshes};
-use crate::scene3d::{Camera, Draw, Env, Frustum, MeshInst, Scene3d, SpriteInst};
+use crate::scene3d::{REVEALS, Camera, Draw, Env, Frustum, MeshInst, Scene3d, SpriteInst};
 use crate::shader::{engine_module, ShaderId};
 use crate::textures::Textures;
 use mote_core::glam::camera::rh::{proj::directx, view::look_to_mat4};
@@ -41,6 +41,7 @@ struct Globals {
     suns: [[[f32; 4]; 2]; 4],
     cascades: [[[f32; 4]; 4]; CASCADES],
     cascade_info: [[f32; 4]; CASCADES],
+    reveal: [[f32; 4]; REVEALS],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -392,6 +393,8 @@ impl Pass3d {
             bytes.resize(bytes.len().next_multiple_of(stride() as usize), 0);
         };
         put(&globals);
+        // What opens for the camera still casts its whole shadow.
+        globals.reveal = [[0.0; 4]; REVEALS];
         for v in &views {
             globals.view_proj = v.0.to_cols_array_2d();
             put(&globals);
@@ -694,6 +697,7 @@ impl Pass3d {
             suns,
             cascades: plan.cascades.map(|m| m.to_cols_array_2d()),
             cascade_info: plan.info,
+            reveal: c.reveal.map(Into::into),
         }
     }
 }
