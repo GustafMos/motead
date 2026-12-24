@@ -1280,6 +1280,9 @@ impl Editor {
         for a in asked.chain(self.panel.update(dt, false)) {
             self.act(s, a);
         }
+        if std::mem::take(&mut self.history.news) {
+            self.tell_scripts(s);
+        }
         let focus = self.panel.focused();
         if focus != self.focus {
             self.commit_typed(s);
@@ -1288,6 +1291,19 @@ impl Editor {
         let marks = self.marks(s);
         self.lines.show(marks);
         self.lines.update(dt, true);
+    }
+
+    /// The game may stand still, so its scripts would not notice what was changed.
+    fn tell_scripts(&mut self, s: &mut Session) {
+        const TELL: &str = "EditChanged";
+        let w = &s.game.world;
+        let Some(host) = w.host() else { return };
+        let all: Vec<String> = w.get_node(w.root).map_or(&[][..], |r| &r.children).iter().filter(|n| w.get_node(**n).is_some_and(|x| x.script_attached) && host.has_method(w, **n, TELL)).map(|n| w.path_of(*n)).collect();
+        for node in all {
+            if let Err(e) = s.game.edit(Edit::Call { node, method: TELL.into(), args: vec![] }) {
+                self.bad(format!("{TELL}: {e}"));
+            }
+        }
     }
 
     /// Fly with the keys that games use for walking.

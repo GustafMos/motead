@@ -57,7 +57,7 @@ impl Land {
             let shore = smoothstep(6.0, 1.5, y.abs()) * stony;
             let bank = smoothstep(9.0, 0.0, river.abs()) * 0.35;
             let want = (0.02 + heap * (stony * 0.75 + smoothstep(0.25, 0.7, steep) * 0.5 + smoothstep(1100.0, 1700.0, y) * 0.3)).max(shore * 0.5 * (0.3 + heap)).max(bank);
-            if chance > want || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 3.5) {
+            if chance > want || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 3.5) || self.built.is_near(at, 3.5) {
                 continue;
             }
             // Many small ones, few as large as a cart.
@@ -114,7 +114,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
     let mut f = Field { b: Build::default(), s, corner };
     let houses: Vec<_> = land.near_houses.within(corner, corner + size).into_iter().map(|i| land.houses[i as usize]).collect();
     let mown: Vec<_> = mown.iter().filter(|m| m.0.clamp(corner, corner + size).distance(m.0) < m.1).collect();
-    let built = |p: DVec2| mown.iter().any(|m| m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.7);
+    let built = |p: DVec2| mown.iter().any(|m| m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.7) || land.built.has_floor(p, 0.7);
     let warm = { let m = mix(&land.recipe, seed, corner + size / 2.0); let b = &land.recipe.bands[if m.2 < 0.5 { m.0 } else { m.1 }]; (b.stony > 0.6, b.relief < 60.0) };
     const CELL: f64 = 1.15;
     let many = (size / CELL) as i64;
@@ -250,7 +250,7 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
         let row = if s.value(&s.crop, at) > 0.0 || hedge > -2.0 && hedge < 0.0 { smoothstep(-0.25, 0.1, noise(seed ^ 343, at.x / 90.0, at.y / 90.0)) * 0.95 } else { 0.0 };
         let edge = smoothstep(0.04, 0.12, woods) * smoothstep(0.55, 0.25, woods) * 0.6;
         let want = row.max(edge).max(smoothstep(9.0, 2.0, river) * thicket * 0.55).max(if warm { 0.1 + thicket * 0.5 } else { 0.012 + thicket * 0.12 }).max(if woods > 0.3 { 0.09 } else { 0.0 }) * smoothstep(1950.0, 1500.0, y);
-        if dice > want || land.near_houses.at(at).iter().any(|h| land.houses[*h as usize].distance(at) < 1.8) {
+        if dice > want || land.near_houses.at(at).iter().any(|h| land.houses[*h as usize].distance(at) < 1.8) || land.built.is_near(at, 1.8) {
             continue;
         }
         let r = rng.range(0.6, 1.35) * if row > 0.3 { 1.25 } else { 1.0 };

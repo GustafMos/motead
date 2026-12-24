@@ -4,6 +4,7 @@
 //! same whoever asks for it, when, and in which order, and its edges fit those of its neighbours.
 
 use crate::bins::{to_line, Bins};
+use crate::built::{Built, Works, BANKS, BLEND};
 use crate::network::Network;
 use crate::noise::{fbm, hash, lerp, noise, smoothstep, Rng};
 use crate::recipe::{Layout, Recipe};
@@ -30,6 +31,8 @@ pub struct Land {
     pub near_rails: Bins,
     pub near_houses: Bins,
     near_sites: Bins,
+    /// What was built on it since.
+    pub built: Works,
 }
 
 /// Values at `n` x `n` points, `step` metres apart, rows along +x.
@@ -124,7 +127,7 @@ impl Land {
         let mut network = Network::new(&recipe, &relief);
         let towns = Towns::new(&recipe, &relief, &mut network);
         let (streets, houses) = (towns.streets, towns.houses);
-        let mut l = Land { recipe, seed, relief, network, streets, houses, near_roads: Bins::default(), road_pieces: vec![], near_streets: Bins::default(), near_rails: Bins::default(), near_houses: Bins::default(), near_sites: Bins::default() };
+        let mut l = Land { recipe, seed, relief, network, streets, houses, near_roads: Bins::default(), road_pieces: vec![], near_streets: Bins::default(), near_rails: Bins::default(), near_houses: Bins::default(), near_sites: Bins::default(), built: Works::default() };
         for (i, w) in l.network.roads.iter().enumerate() {
             for (k, p) in w.points.windows(2).enumerate() {
                 l.near_roads.add_line(p[0].at, p[1].at, REACH, l.road_pieces.len());
@@ -146,10 +149,21 @@ impl Land {
         // Floors lie on the ground as roads have left it.
         for i in 0..l.houses.len() {
             let h = l.houses[i];
-            let s = l.surface_with(h.at - h.half, h.half.max_element(), 3, For::Sight, false);
+            let s = l.surface_with(h.at - h.half, h.half.max_element(), 3, For::Sight, false, false);
             l.houses[i].y = s.height.iter().sum::<f32>() / 9.0;
         }
         l
+    }
+
+    /// Say what is built on it now, instead of what was before. Returns the boxes in which something changed.
+    pub fn build(&mut self, all: Vec<Built>) -> Vec<(DVec2, DVec2)> {
+        let changed = |a: &[Built], b: &[Built]| a.iter().filter(|x| !b.contains(x)).map(Built::reach).collect::<Vec<_>>();
+        let mut areas = changed(&self.built.all, &all);
+        areas.extend(changed(&all, &self.built.all));
+        if !areas.is_empty() {
+            self.built = Works::new(all, |p| self.height_of(p, false));
+        }
+        areas
     }
 
     /// Half the size of the region.
@@ -158,10 +172,10 @@ impl Land {
     }
 
     pub fn surface(&self, at: DVec2, step: f64, n: usize, what: For) -> Surface {
-        self.surface_with(at, step, n, what, step <= 4.0)
+        self.surface_with(at, step, n, what, step <= 4.0, true)
     }
 
-    fn surface_with(&self, at: DVec2, step: f64, n: usize, what: For, houses: bool) -> Surface {
+    fn surface_with(&self, at: DVec2, step: f64, n: usize, what: For, houses: bool, built: bool) -> Surface {
         let all = n * n;
         let mut s = Surface::level(at, step, n);
         let (l, r, seed) = (&self.relief, &self.recipe, self.seed);
@@ -285,6 +299,22 @@ impl Land {
                 }
             }
         }
+        let works = if built { self.built.near.within(at, end) } else { vec![] };
+        for k in &works {
+            let (Built::Way { a, b, half, road }, ends) = (self.built.all[*k as usize], self.built.ends[*k as usize]) else { continue };
+            for i in covered(a.min(b) - half as f64 - BANKS, a.max(b) + half as f64 + BANKS) {
+                let (d, t) = to_line(place(i), a, b);
+                let d = d - half;
+                if d < s.road[i] {
+                    s.road[i] = d;
+                    s.road_kind[i] = road as u8 as f32;
+                    (s.road_of[i], s.road_half[i], s.road_side[i]) = (u32::MAX - k, half, side(place(i), a, b));
+                    let level = lerp(ends[0], ends[1], t);
+                    let far = 2.5 + (s.height[i] - level).abs() * 1.5;
+                    s.height[i] = lerp(level, s.height[i], smoothstep(0.6, far.min(BANKS as f32 - 1.0), d));
+                }
+            }
+        }
         for i in 0..all {
             let p = place(i);
             let calm = smoothstep(2.0, 14.0, s.road[i]) * smoothstep(1.0, 12.0, s.river[i]);
@@ -309,6 +339,27 @@ impl Land {
                     s.height[i] = lerp(h.y, s.height[i], smoothstep(1.2, 5.0, d));
                     // Trodden ground around it.
                     s.hedge[i] = s.hedge[i].min(d - 4.0);
+                }
+            }
+        }
+        for k in works {
+            let b = self.built.all[k as usize];
+            let (lo, hi) = b.reach();
+            for i in covered(lo, hi) {
+                let d = b.distance(place(i));
+                match b {
+                    Built::Way { .. } => {}
+                    Built::Floor { y, .. } => {
+                        if houses {
+                            s.height[i] = lerp(y, s.height[i], smoothstep(1.2, BLEND as f32, d));
+                        }
+                        s.hedge[i] = s.hedge[i].min(d - 4.0);
+                        s.woods[i] *= smoothstep(1.0, BLEND as f32, d);
+                    }
+                    Built::Clear { .. } => {
+                        s.hedge[i] = s.hedge[i].min(d);
+                        s.woods[i] *= smoothstep(0.0, 4.0, d);
+                    }
                 }
             }
         }
@@ -433,7 +484,7 @@ impl Land {
             let mut want = (group * 0.7 + rng.f() * 0.3).clamp(0.0, 0.999) * total;
             let Some((name, _)) = fits().find(|t| { want -= t.1; want < 0.0 }).or_else(|| fits().next()) else { continue };
             let kind = r.tree(name);
-            if rng.f() > (TREE as f32 / r.trees[kind].apart).powi(2) || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 2.5) {
+            if rng.f() > (TREE as f32 / r.trees[kind].apart).powi(2) || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 2.5) || self.built.is_near(at, 2.5) {
                 continue;
             }
             let id = (c.0 as i64 + 512) << 18 | (c.1 as i64 + 512) << 8 | k as i64;
@@ -460,9 +511,12 @@ impl Land {
 
     /// Height of the ground at one place.
     pub fn height(&self, p: DVec2) -> f32 {
+        self.height_of(p, true)
+    }
+    fn height_of(&self, p: DVec2, built: bool) -> f32 {
         // The same points as a chunk, so the answer is the same as when it is loaded.
         let q = (p / STEP as f64).floor() * STEP as f64;
-        let s = self.surface(q, STEP as f64, 2, For::Feet);
+        let s = self.surface_with(q, STEP as f64, 2, For::Feet, true, built);
         let (u, v) = (((p.x - q.x) / STEP as f64) as f32, ((p.y - q.y) / STEP as f64) as f32);
         let [a, b, c, d] = [s.height[0], s.height[1], s.height[2], s.height[3]];
         if u > v { a + (b - a) * u + (d - b) * v } else { a + (c - a) * v + (d - c) * u }

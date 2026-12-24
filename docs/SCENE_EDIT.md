@@ -89,6 +89,10 @@ must not change anything. Return an empty map for "not mine", or:
 Only when somebody moves, turns or removes it is this written: the thing becomes a node, `also` is set, and the script
 builds without it.
 
+A game that stands still does not notice changes. If the script at the root of the scene has a method
+`public void EditChanged()`, it is called after every change and after undo, for what the game derives from the scene:
+houses that can be entered, ground under them (`Land.Build`), blocked cells.
+
 ## For tests
 
 `mote_player::play::Play` runs the player without a window; `crates/mote-player/tests/scene_edit.rs` shows how to click and

@@ -7,12 +7,14 @@
 //! | `network.rs` | places, roads between them, the railway, ways on foot |
 //! | `town.rs` | streets and houses |
 //! | `ground.rs` | the ground anywhere at any fineness, trees, tiles for the crowd |
+//! | `built.rs` | ways and level floors that a game adds |
 //! | `draw.rs` | meshes for the camera, fine near it and coarse far away |
 //! | `folk.rs` | everyone who exists, at rest, on the way or in full detail |
 //! | `module.rs` | loads the ground around people; `land.*` and `folk.*` for scripts |
 
 #![forbid(unsafe_code)]
 pub mod bins;
+pub mod built;
 mod draw;
 pub mod folk;
 pub mod ground;

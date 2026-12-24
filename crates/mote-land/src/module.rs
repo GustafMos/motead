@@ -3,6 +3,7 @@
 //! What is loaded follows from where the watched units are, never from the camera, so the game goes the
 //! same way whoever looks. The land itself is not saved: the recipe, the seed and what was changed are.
 
+use crate::built::Built;
 use crate::draw::View;
 use crate::folk::{to_chunk, Event, Folk, Kind, Person};
 use crate::ground::{Land, CHUNK, TILES, TreeAt};
@@ -33,6 +34,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.houses", sig: "(point: Vec3, radius: Float) -> List", doc: "Houses as maps: id, kind, position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls." },
     GlobalDef { name: "land.show_house", sig: "(id: Int, visible: Bool = true)", doc: "Leave a house out of the picture near the camera, because the game shows its rooms or a model instead." },
     GlobalDef { name: "land.mow", sig: "(point: Vec3, radius: Float)", doc: "No grass, flowers or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again." },
+    GlobalDef { name: "land.build", sig: "(works: List)", doc: "What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with `kind`: \"road\" or \"track\" with `from`, `to` and `width`; \"floor\" with `position`, `size` and `turn` in degrees, level ground for a house at the height of the position; \"clear\" with the same, where no trees, boulders and crops are. Part of saves." },
     GlobalDef { name: "land.trees", sig: "(point: Vec3, radius: Float) -> List", doc: "Trees as maps: id, kind, position, size. Felled ones are left out." },
     GlobalDef { name: "land.remove", sig: "(id: Int)", doc: "Fell a tree for good." },
     GlobalDef { name: "land.route", sig: "(from: Vec3, to: Vec3) -> List", doc: "A way on foot as points about 100 m apart, along roads where that is not much longer. Empty when there is none." },
@@ -71,6 +73,8 @@ struct Saved {
     hidden: BTreeSet<u32>,
     folk: Vec<u8>,
 }
+/// Written behind it, and not there in saves of before.
+type SavedWorks = Vec<Built>;
 
 struct Chunk {
     used: u64,
@@ -166,6 +170,31 @@ impl Lands {
             old.iter().take(32).for_each(|(_, c)| drop(self.made.remove(c)));
         }
     }
+    /// Change what is built. Ground that is loaded comes anew, with the cells that were changed on it.
+    fn build(&mut self, crowd: Option<&mut Crowd>, all: Vec<Built>) {
+        // Nobody else holds the land between two calls.
+        let Some(land) = self.land.as_mut().and_then(Rc::get_mut) else { return };
+        let areas = land.build(all);
+        if areas.is_empty() {
+            return;
+        }
+        let touched: BTreeSet<At> = areas.iter().flat_map(|(lo, hi)| {
+            // A chunk shares the points of its edge.
+            let (a, b) = (chunk_of(*lo - 2.0), chunk_of(*hi + 2.0));
+            (a.1..=b.1).flat_map(move |z| (a.0..=b.0).map(move |x| (x, z)))
+        }).collect();
+        self.made.retain(|c, _| !touched.contains(c));
+        self.heights.get_mut().clear();
+        if let Some(land) = &self.land {
+            self.view.get_mut().renew(land, &self.felled, &areas);
+        }
+        if let Some(crowd) = crowd {
+            for c in touched.into_iter().filter(|c| self.loaded.contains(c)).collect::<Vec<_>>() {
+                self.drop_chunk(crowd, c);
+                self.load_chunk(crowd, c);
+            }
+        }
+    }
     fn drop_chunk(&mut self, crowd: &mut Crowd, c: At) {
         for t in (0..TILES * TILES).map(|i| (c.0 * TILES + i % TILES, c.1 * TILES + i / TILES)) {
             if let Some(changed) = crowd.grid.changes(t) {
@@ -217,12 +246,21 @@ impl Lands {
                     self.drop_chunk(crowd, c);
                 }
             });
+            self.build(None, vec![]);
             self.changes.clear();
             self.felled.clear();
             self.hidden.clear();
             self.view.get_mut().forget_trees(None);
             self.folk = Folk::default();
             self.folk.reach = 384.0;
+            return Ok(Value::Nil);
+        }
+        if func == "land.build" {
+            if self.land.is_none() {
+                return Err(format!("{func}: there is no landscape yet; call land.open first"));
+            }
+            let all = a[0].as_list().iter().map(Built::read).collect::<Result<Vec<_>, _>>().map_err(|e| format!("{func}: {e}"))?;
+            w.with_module::<Crowd, _>(|_, crowd| self.build(Some(crowd), all)).ok_or_else(|| format!("{func} needs the crowd module"))?;
             return Ok(Value::Nil);
         }
         let land = self.land.clone().ok_or_else(|| format!("{func}: there is no landscape yet; call land.open first"))?;
@@ -447,7 +485,11 @@ impl Module for Lands {
         if self.path.is_empty() {
             return vec![];
         }
-        bincode::serialize(&Saved { recipe: self.path.clone(), seed: self.seed, loaded: self.loaded.clone(), changes: self.changes.clone(), felled: self.felled.clone(), hidden: self.hidden.clone(), folk: self.folk.save() }).expect("plain data")
+        let mut out = bincode::serialize(&Saved { recipe: self.path.clone(), seed: self.seed, loaded: self.loaded.clone(), changes: self.changes.clone(), felled: self.felled.clone(), hidden: self.hidden.clone(), folk: self.folk.save() }).expect("plain data");
+        if let Some(l) = self.land.as_ref().filter(|l| !l.built.all.is_empty()) {
+            out.extend(bincode::serialize::<SavedWorks>(&l.built.all).expect("plain data"));
+        }
+        out
     }
     fn load(&mut self, w: &World, data: &[u8]) -> Result<(), String> {
         if data.is_empty() {
@@ -455,13 +497,16 @@ impl Module for Lands {
             return Ok(());
         }
         let bad = || "damaged landscape snapshot".to_string();
-        let s: Saved = bincode::deserialize(data).map_err(|_| bad())?;
+        let mut rest = data;
+        let s: Saved = bincode::deserialize_from(&mut rest).map_err(|_| bad())?;
+        let works: SavedWorks = if rest.is_empty() { vec![] } else { bincode::deserialize(rest).map_err(|_| bad())? };
         self.open(w, &s.recipe, s.seed)?;
         self.folk = Folk::load(&s.folk).ok_or_else(bad)?;
         if self.felled != s.felled {
             self.view.get_mut().forget_trees(None);
         }
         (self.loaded, self.changes, self.felled, self.hidden) = (s.loaded, s.changes, s.felled, s.hidden);
+        self.build(None, works);
         Ok(())
     }
     fn restored(&mut self, w: &mut World) {
@@ -473,6 +518,7 @@ impl Module for Lands {
         });
     }
     fn reset(&mut self, _w: &World) {
+        self.build(None, vec![]);
         // The land and the ground made so far may be wanted again.
         *self = Lands { land: self.land.take(), made: std::mem::take(&mut self.made), uses: self.uses, ..Lands::default() };
     }

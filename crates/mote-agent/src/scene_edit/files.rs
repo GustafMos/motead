@@ -36,6 +36,8 @@ pub struct History {
     redo: Vec<Step>,
     /// Further changes belong to the last step.
     pub open: bool,
+    /// Something was changed or taken back, and the game's scripts have not heard of it yet.
+    pub news: bool,
 }
 
 impl Step {
@@ -87,6 +89,7 @@ impl History {
             None => step.files.push(FileText { file: scene.into(), before, after }),
         }
         s.poll_files();
+        self.news = true;
         Ok(())
     }
 
@@ -118,6 +121,7 @@ impl History {
             (if back { &mut self.undo } else { &mut self.redo }).push(step);
             return Err(e);
         }
+        self.news = true;
         let told = (step.what.clone(), if back { step.selected.0.clone() } else { step.selected.1.clone() });
         (if back { &mut self.redo } else { &mut self.undo }).push(step);
         Ok(told)

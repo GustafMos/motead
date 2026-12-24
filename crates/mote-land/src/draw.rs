@@ -131,6 +131,30 @@ impl View {
         self.chosen_for = None;
     }
 
+    /// The land is another one within these boxes. What is drawn there now is made again at once, so that
+    /// nothing coarse is seen in between.
+    pub fn renew(&mut self, land: &Land, felled: &BTreeSet<i64>, areas: &[(DVec2, DVec2)]) {
+        let touched = |k: &Key, margin: f64| {
+            let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
+            areas.iter().any(|(lo, hi)| lo.cmple(corner + k.0 as f64 + margin).all() && hi.cmpge(corner - margin).all())
+        };
+        let shown = |k: &Key, frame: u64| k.0 <= TREES && frame + 1 >= self.frame;
+        for (k, (frame, t)) in &mut self.tiles {
+            // Normals and plants look a little over the edge.
+            if touched(k, 4.0) && shown(k, *frame) {
+                *t = tile(land, *k, &self.hidden, &self.mown);
+            }
+        }
+        for (k, (frame, t)) in &mut self.woods {
+            if touched(k, 4.0) && shown(k, *frame) {
+                *t = woods(land, felled, *k);
+            }
+        }
+        // Squares that are not in the picture can wait until they are.
+        self.tiles.retain(|k, t| k.0 > TREES || t.0 + 1 >= self.frame || !touched(k, 4.0));
+        self.woods.retain(|k, t| t.0 + 1 >= self.frame || !touched(k, 4.0));
+    }
+
     /// Read the meshes of houses close by. Without this call all houses are simple.
     pub fn load_models(&mut self, land: &Land, read: impl Fn(&str) -> Option<Mesh>) {
         if self.models.is_none() {
