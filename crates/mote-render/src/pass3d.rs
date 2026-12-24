@@ -700,7 +700,7 @@ impl Pass3d {
             counts: [s.suns.len() as u32, GRID[0], GRID[1], GRID[2]],
             grid: [range.0, range.1, soft as u32 as f32, 0.0],
             origin: rgb(c.origin, 1.0),
-            wind: [e.wind.x, e.wind.y, e.clouds, 0.0],
+            wind: [e.wind.x, e.wind.y, e.clouds, e.wetness],
             suns,
             cascades: plan.cascades.map(|m| m.to_cols_array_2d()),
             cascade_info: plan.info,

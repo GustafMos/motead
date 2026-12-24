@@ -183,7 +183,7 @@ pub struct Render {
     pub texture_filter: String,
     /// Samples per pixel for smooth 3D edges: 1 (off) or 4.
     pub msaa: u32,
-    /// Scale of the 3D resolution.
+    /// Scale of the 3D resolution. Above 1, up to 2, lines and textures get finer; not on slow computers or above 4K.
     pub scale_3d: f32,
     /// Texels along one side of a shadow map.
     pub shadow_resolution: u32,

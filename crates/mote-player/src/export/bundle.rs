@@ -130,6 +130,8 @@ fn open(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), String> {
         bring_dotnet(job, &rid, true)?;
         project::deliver(&job.out.join(ASSEMBLIES), &there)?;
     }
+    let out = job.out;
+    steam(job, target, out)?;
     let icon = icon(job)?;
     if target == "windows" {
         write(&job.out.join(format!("{}.exe", job.slug)), brand(&read(&exe)?, job, &icon)?)?;

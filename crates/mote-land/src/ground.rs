@@ -10,6 +10,7 @@ use crate::noise::{fbm, hash, lerp, noise, smoothstep, Rng};
 use crate::recipe::{BarrierKind, Layout, Recipe};
 use crate::relief::{blend, mix, Relief, BANK};
 use crate::town::{paved, woods, House, Street, Towns};
+use crate::ways::{Piece, Ways, BESIDE};
 use mote_core::glam::{DVec2, Vec2};
 use std::sync::{Arc, PoisonError, RwLock};
 use mote_crowd::{Given, Kind, HEIGHTS, SOLID, STEP, TILE, WATER};
@@ -31,6 +32,14 @@ pub struct Land {
     /// Pieces of roads as (road, point).
     pub road_pieces: Vec<(u32, u32)>,
     pub near_streets: Bins,
+    /// Trodden ways from doors to the road.
+    pub paths: Vec<Vec<DVec2>>,
+    /// Pieces of them as (path, point).
+    path_pieces: Vec<(u32, u32)>,
+    near_paths: Bins,
+    /// Which roads and streets go on as one: the smallest number among them.
+    one_road: Vec<u32>,
+    one_street: Vec<u32>,
     pub near_rails: Bins,
     pub near_houses: Bins,
     near_sites: Bins,
@@ -50,10 +59,6 @@ pub struct Surface {
     pub road: Vec<f32>,
     /// 0 a track of earth, 1 a road, 2 rails.
     pub road_kind: Vec<f32>,
-    /// Which road that is, how far from its middle its edge is, and metres from its middle: positive on one side, negative on the other.
-    pub road_of: Vec<u32>,
-    pub road_half: Vec<f32>,
-    pub road_side: Vec<f32>,
     /// Metres to the bank of the nearest river; negative in it.
     pub river: Vec<f32>,
     /// Height of its water.
@@ -79,7 +84,7 @@ impl Surface {
     pub fn level(at: DVec2, step: f64, n: usize) -> Surface {
         let all = n * n;
         Surface {
-            at, step, n, height: vec![0.0; all], road: vec![FAR; all], road_kind: vec![0.0; all], road_of: vec![0; all], road_half: vec![0.0; all], road_side: vec![0.0; all], river: vec![FAR; all], water: vec![-FAR; all], flow: vec![Vec2::ZERO; all], wall: vec![FAR; all], paved: vec![0.0; all], woods: vec![0.0; all], forest: vec![0.0; all],
+            at, step, n, height: vec![0.0; all], road: vec![FAR; all], road_kind: vec![0.0; all], river: vec![FAR; all], water: vec![-FAR; all], flow: vec![Vec2::ZERO; all], wall: vec![FAR; all], paved: vec![0.0; all], woods: vec![0.0; all], forest: vec![0.0; all],
             crop: vec![0.0; all], hedge: vec![0.0; all], stony: vec![0.0; all],
         }
     }
@@ -147,7 +152,7 @@ impl Land {
         network.mark(&relief);
         let towns = Towns::new(&recipe, &relief, &mut network);
         let (streets, houses, squares) = (towns.streets, towns.houses, towns.squares);
-        let mut l = Land { recipe, seed, relief, network, streets, squares, houses, near_roads: Bins::default(), road_pieces: vec![], near_streets: Bins::default(), near_rails: Bins::default(), near_houses: Bins::default(), near_sites: Bins::default(), works: RwLock::default() };
+        let mut l = Land { recipe, seed, relief, network, streets, squares, houses, near_roads: Bins::default(), road_pieces: vec![], near_streets: Bins::default(), paths: vec![], path_pieces: vec![], near_paths: Bins::default(), one_road: vec![], one_street: vec![], near_rails: Bins::default(), near_houses: Bins::default(), near_sites: Bins::default(), works: RwLock::default() };
         for (i, w) in l.network.roads.iter().enumerate() {
             for (k, p) in w.points.windows(2).enumerate() {
                 l.near_roads.add_line(p[0].at, p[1].at, REACH, l.road_pieces.len());
@@ -164,13 +169,23 @@ impl Land {
             l.near_sites.add(s.at - s.radius as f64 * 1.4, s.at + s.radius as f64 * 1.4, i);
         }
         for (i, h) in l.houses.iter().enumerate() {
-            l.near_houses.add(h.at - h.half - 6.0, h.at + h.half + 6.0, i);
+            l.near_houses.add(h.at - h.half - 13.0, h.at + h.half + 13.0, i);
         }
+        l.join_roads();
         // Floors lie on the ground as roads have left it.
         for i in 0..l.houses.len() {
             let h = l.houses[i];
             let s = l.surface_with(h.at - h.half, h.half.max_element(), 3, For::Sight, false, false);
             l.houses[i].y = s.height.iter().sum::<f32>() / 9.0;
+        }
+        for i in 0..l.houses.len() {
+            if let Some(path) = l.path_from(i) {
+                for (k, p) in path.windows(2).enumerate() {
+                    l.near_paths.add_line(p[0], p[1], 12.0, l.path_pieces.len());
+                    l.path_pieces.push((l.paths.len() as u32, k as u32));
+                }
+                l.paths.push(path);
+            }
         }
         l
     }
@@ -288,7 +303,7 @@ impl Land {
         }
         // Roads and rails cut into slopes and lie on banks.
         let mut target = vec![f32::NAN; all];
-        let mut line = |s: &mut Surface, a: &crate::network::WayPoint, b: &crate::network::WayPoint, half: f32, kind: f32, of: u32, ends: (bool, bool)| {
+        let mut line = |s: &mut Surface, a: &crate::network::WayPoint, b: &crate::network::WayPoint, half: f32, kind: f32| {
             let free = a.free || b.free;
             if a.town && b.town {
                 return;
@@ -303,9 +318,6 @@ impl Land {
                 if d < s.road[i] && (!free || d < 0.3) {
                     s.road[i] = d;
                     s.road_kind[i] = kind;
-                    // Beyond its end there is no left and right of it.
-                    let of = if ends.0 && t <= 0.0 || ends.1 && t >= 1.0 { of | BEYOND } else { of };
-                    (s.road_of[i], s.road_half[i], s.road_side[i]) = (of, half, side(place(i), a.at, b.at));
                     target[i] = lerp(a.y, b.y, t);
                     if free {
                         // A deck ends where it ends.
@@ -318,12 +330,12 @@ impl Land {
         };
         for i in self.near_roads.within(at, end) {
             let (w, k) = self.road_pieces[i as usize];
-            let (way, w) = (w, &self.network.roads[w as usize]);
-            line(&mut s, &w.points[k as usize], &w.points[k as usize + 1], w.kind.half(), (w.kind as u32).min(1) as f32, 3 * way, (k == 0, k as usize + 2 == w.points.len()));
+            let w = &self.network.roads[w as usize];
+            line(&mut s, &w.points[k as usize], &w.points[k as usize + 1], w.kind.half(), (w.kind as u32).min(1) as f32);
         }
         for i in self.near_rails.within(at, end) {
             let p = &self.network.rails[i as usize..i as usize + 2];
-            line(&mut s, &p[0], &p[1], 2.4, 2.0, 1, (false, false));
+            line(&mut s, &p[0], &p[1], 2.4, 2.0);
         }
         for i in 0..all {
             if s.road[i] < REACH as f32 && target[i].is_finite() {
@@ -332,33 +344,56 @@ impl Land {
             }
         }
         for i in self.near_streets.within(at, end) {
-            let (way, t) = (i, &self.streets[i as usize]);
+            let t = &self.streets[i as usize];
             for i in covered(t.a.min(t.b) - 20.0, t.a.max(t.b) + 20.0) {
                 let d = to_line(place(i), t.a, t.b).0 - t.half;
                 if d < s.road[i] {
                     s.road[i] = d;
                     s.road_kind[i] = 1.0;
-                    (s.road_of[i], s.road_half[i], s.road_side[i]) = (3 * way + 2, t.half, side(place(i), t.a, t.b));
                 }
             }
         }
         let all_built = self.built();
         let works = if built { all_built.near.within(at, end) } else { vec![] };
-        for k in &works {
-            let (Built::Way { a, b, half, road }, ends) = (all_built.all[*k as usize], all_built.ends[*k as usize]) else { continue };
-            for i in covered(a.min(b) - half as f64 - BANKS, a.max(b) + half as f64 + BANKS) {
-                let (d, t) = to_line(place(i), a, b);
-                let d = d - half;
+        for k in self.near_paths.within(at, end) {
+            let (a, b) = self.path_piece(k);
+            for i in covered(a.min(b) - 12.0, a.max(b) + 12.0) {
+                let d = to_line(place(i), a, b).0 - PATH;
                 if d < s.road[i] {
-                    s.road[i] = d;
-                    s.road_kind[i] = road as u8 as f32;
-                    let (line, tips) = (all_built.line[*k as usize], all_built.tips[*k as usize]);
-                    let of = 3 * (line + 1) + 1;
-                    let of = if tips.0 && t <= 0.0 || tips.1 && t >= 1.0 { of | BEYOND } else { of };
-                    (s.road_of[i], s.road_half[i], s.road_side[i]) = (of, half, side(place(i), a, b));
-                    let level = lerp(ends[0], ends[1], t);
-                    let far = 2.5 + (s.height[i] - level).abs() * 1.5;
-                    s.height[i] = lerp(level, s.height[i], smoothstep(0.6, far.min(BANKS as f32 - 1.0), d));
+                    (s.road[i], s.road_kind[i]) = (d, 0.0);
+                }
+            }
+        }
+        // Where several ways are near, the ground lies between their heights, the nearest counting most.
+        let mut levels: Vec<(f32, f32, f32)> = vec![(0.0, 0.0, FAR); if works.is_empty() { 0 } else { all }];
+        for k in &works {
+            let (Built::Way { a, b, half, kind, .. }, ends) = (all_built.all[*k as usize], all_built.ends[*k as usize]) else { continue };
+            let (lo, hi) = all_built.all[*k as usize].reach();
+            for i in covered(lo, hi) {
+                let (d, t) = to_line(place(i), a, b);
+                let half = lerp(half[0], half[1], t);
+                let d = d - half;
+                let weight = 1.0 / (d.max(0.0) + 0.4).powi(3);
+                // Where it fades it has not been levelled either.
+                let far = d + BANKS as f32 * (1.0 - half.min(1.0));
+                let l = &mut levels[i];
+                *l = (l.0 + lerp(ends[0], ends[1], t) * weight, l.1 + weight, l.2.min(far));
+                if d < s.road[i] {
+                    (s.road[i], s.road_kind[i]) = (d, lerp(kind[0], kind[1], t));
+                }
+            }
+        }
+        for (i, (sum, weight, d)) in levels.into_iter().enumerate().filter(|l| l.1.1 > 0.0) {
+            let level = sum / weight;
+            let far = 2.5 + (s.height[i] - level).abs() * 1.5;
+            s.height[i] = lerp(level, s.height[i], smoothstep(0.6, far.min(BANKS as f32 - 1.0), d));
+        }
+        if what == For::Sight && step <= 4.0 {
+            // As it is drawn: roads that meet are one surface.
+            let ways = self.ways(at, end, built);
+            for i in 0..all {
+                if let Some(w) = Some(place(i)).filter(|_| s.road[i] < BESIDE as f32).and_then(|p| ways.at(p)) {
+                    (s.road[i], s.road_kind[i]) = (w.edge, w.kind);
                 }
             }
         }
@@ -401,11 +436,12 @@ impl Land {
         if houses {
             for i in self.near_houses.within(at, end) {
                 let h = self.houses[i as usize];
-                for i in covered(h.at - h.half - 5.0, h.at + h.half + 5.0) {
+                for i in covered(h.at - h.half - 13.0, h.at + h.half + 13.0) {
                     let d = h.distance(place(i));
                     s.height[i] = lerp(h.y, s.height[i], smoothstep(1.2, 5.0, d));
-                    // Trodden ground around it.
-                    s.hedge[i] = s.hedge[i].min(d - 4.0);
+                    // Trodden ground around it, a kitchen garden, and only then what was ploughed.
+                    let p = place(i);
+                    s.hedge[i] = s.hedge[i].min(d - 7.5 - 3.0 * noise(seed ^ 413, p.x / 11.0, p.y / 11.0));
                 }
             }
         }
@@ -453,28 +489,140 @@ impl Land {
         s
     }
 
-    /// Metres from the edge of one road (see `Surface::road_of`), below 0 on it, with its ends round as `Surface::road`
-    /// has them.
-    pub fn to_edge(&self, of: u32, p: DVec2) -> Option<f32> {
-        let (kind, k) = ((of & !BEYOND) % 3, (of & !BEYOND) / 3);
-        let near = |lines: &mut dyn Iterator<Item = (DVec2, DVec2, f32)>| {
-            lines.map(|(a, b, half)| to_line(p, a, b).0 - half).min_by(f32::total_cmp)
-        };
-        let built = self.built();
-        match kind {
-            0 => near(&mut self.near_roads.at(p).iter().filter_map(|i| {
-                let (w, j) = self.road_pieces[*i as usize];
-                let (q, j) = (&self.network.roads[w as usize], j as usize);
-                (w == k).then(|| (q.points[j].at, q.points[j + 1].at, q.kind.half()))
-            })),
-            // Rails are 0 there, and what was built comes after them.
-            1 if k > 0 => near(&mut built.near.at(p).iter().filter_map(|i| {
-                let Built::Way { a, b, half, .. } = built.all[*i as usize] else { return None };
-                (built.line[*i as usize] == k - 1).then_some((a, b, half))
-            })),
-            2 => self.streets.get(k as usize).and_then(|t| near(&mut std::iter::once((t.a, t.b, t.half)))),
-            _ => None,
+    fn path_piece(&self, i: u32) -> (DVec2, DVec2) {
+        let (path, k) = self.path_pieces[i as usize];
+        let path = &self.paths[path as usize];
+        (path[k as usize], path[k as usize + 1])
+    }
+
+    /// Two roads that end at one place and no third are one, and so are streets that go straight on.
+    fn join_roads(&mut self) {
+        fn root(of: &[u32], mut i: u32) -> u32 {
+            while of[i as usize] != i {
+                i = of[i as usize];
+            }
+            i
         }
+        let join = |of: &mut Vec<u32>, a: usize, b: usize| {
+            let (a, b) = (root(of, a as u32), root(of, b as u32));
+            of[a.max(b) as usize] = a.min(b);
+        };
+        let mut roads: Vec<u32> = (0..self.network.roads.len() as u32).collect();
+        for two in self.network.at_node.iter().filter(|n| n.len() == 2) {
+            join(&mut roads, two[0], two[1]);
+        }
+        let mut streets: Vec<u32> = (0..self.streets.len() as u32).collect();
+        for (i, s) in self.streets.iter().enumerate() {
+            for k in self.near_streets.at(s.b).iter().map(|k| *k as usize).filter(|k| *k != i) {
+                let t = &self.streets[k];
+                if t.half == s.half && t.a.distance(s.b) < 0.1 && (t.b - t.a).normalize_or_zero().dot((s.b - s.a).normalize_or_zero()) > 0.99 {
+                    join(&mut streets, i, k);
+                }
+            }
+        }
+        self.one_road = (0..roads.len() as u32).map(|i| root(&roads, i)).collect();
+        self.one_street = (0..streets.len() as u32).map(|i| root(&streets, i)).collect();
+    }
+
+    /// All roads, streets, paths and rails that are seen in a box.
+    pub fn ways(&self, lo: DVec2, hi: DVec2, built: bool) -> Ways {
+        let mut out = Ways::default();
+        let near = |a: DVec2, b: DVec2, half: f32| { let far = half as f64 + BESIDE; (a.max(b) + far).cmpge(lo).all() && (a.min(b) - far).cmple(hi).all() };
+        for i in self.near_roads.within(lo, hi) {
+            let (w, k) = self.road_pieces[i as usize];
+            let (road, k) = (&self.network.roads[w as usize], k as usize);
+            let (a, b, half) = (road.points[k], road.points[k + 1], road.kind.half());
+            if a.free || b.free || a.town && b.town || !near(a.at, b.at, half) {
+                continue;
+            }
+            // A bridge goes on at the height of the road, so there it is not worn.
+            let deep = |k: usize| !road.points[k.saturating_sub(1)..(k + 2).min(road.points.len())].iter().any(|p| p.free) as u8 as f32;
+            out.add(1 << 60 | self.one_road[w as usize] as u64, Piece { a: a.at, b: b.at, half: [half; 2], kind: [(road.kind as u32).min(1) as f32; 2], deep: [deep(k), deep(k + 1)] });
+        }
+        for i in self.near_streets.within(lo, hi) {
+            let t = &self.streets[i as usize];
+            if near(t.a, t.b, t.half) {
+                out.add(2 << 60 | self.one_street[i as usize] as u64, Piece { a: t.a, b: t.b, half: [t.half; 2], kind: [1.0; 2], deep: [1.0; 2] });
+            }
+        }
+        for i in self.near_paths.within(lo, hi) {
+            let (a, b) = self.path_piece(i);
+            if near(a, b, PATH) {
+                out.add(3 << 60 | self.path_pieces[i as usize].0 as u64, Piece { a, b, half: [PATH; 2], kind: [0.0; 2], deep: [0.7; 2] });
+            }
+        }
+        for i in self.near_rails.within(lo, hi) {
+            let (a, b) = (self.network.rails[i as usize], self.network.rails[i as usize + 1]);
+            if !(a.free || b.free) && near(a.at, b.at, 2.4) {
+                out.add(4 << 60, Piece { a: a.at, b: b.at, half: [2.4; 2], kind: [2.0; 2], deep: [0.0; 2] });
+            }
+        }
+        if built {
+            let works = self.built();
+            for i in works.near.within(lo, hi) {
+                let Built::Way { a, b, half, kind, line } = works.all[i as usize] else { continue };
+                if near(a, b, half[0].max(half[1])) {
+                    out.add(5 << 60 | line >> 4, Piece { a, b, half, kind, deep: half.map(|h| h.min(1.0)) });
+                }
+            }
+        }
+        out
+    }
+
+    /// The nearest place on the middle of a road or street of the land, its direction, half its width and its kind.
+    pub fn road_near(&self, p: DVec2, radius: f64) -> Option<(DVec2, DVec2, f32, f32)> {
+        let mut best: Option<(f32, (DVec2, DVec2, f32, f32))> = None;
+        let mut look = |a: DVec2, b: DVec2, half: f32, kind: f32| {
+            let (d, t) = to_line(p, a, b);
+            if d as f64 <= radius && best.is_none_or(|b| d < b.0) {
+                best = Some((d, (a.lerp(b, t as f64), (b - a).normalize_or(DVec2::X), half, kind)));
+            }
+        };
+        for i in self.near_roads.within(p - radius, p + radius) {
+            let (w, k) = self.road_pieces[i as usize];
+            let (road, k) = (&self.network.roads[w as usize], k as usize);
+            let (a, b) = (road.points[k], road.points[k + 1]);
+            if !(a.free || b.free || a.town && b.town) {
+                look(a.at, b.at, road.kind.half(), (road.kind as u32).min(1) as f32);
+            }
+        }
+        for i in self.near_streets.within(p - radius, p + radius) {
+            let t = &self.streets[i as usize];
+            look(t.a, t.b, t.half, 1.0);
+        }
+        best.map(|b| b.1)
+    }
+
+    /// People tread a path from a door to the road, past the houses in between. None in towns, where doors open on
+    /// the pavement.
+    fn path_from(&self, i: usize) -> Option<Vec<DVec2>> {
+        let h = self.houses[i];
+        let out = crate::town::front(h.quarter);
+        let door = h.door() + out * 0.4;
+        let (at, along, half, _) = self.road_near(door + out * 4.0, 60.0)?;
+        let far = at.distance(door) - half as f64;
+        if far < 1.5 || self.network.sites.get(h.site).is_some_and(|s| self.recipe.places[s.place].layout == Layout::Streets && paved(self.seed, s.at, s.radius, door) > 0.3) {
+            return None;
+        }
+        let mut rng = Rng::new(self.seed ^ 330, h.at.x as i64, h.at.y as i64);
+        let first = door + out * (1.6 + rng.f() as f64);
+        let slide = rng.range(-3.0, 3.0) as f64;
+        // Straight on, or some way along the road when a house stands in between.
+        for shift in [slide, -slide, 7.0, -7.0, 14.0, -14.0, 22.0, -22.0] {
+            let end = at + along * shift;
+            let bend = first + out * (far * 0.45).min(9.0) + along * rng.range(-0.8, 0.8) as f64;
+            let n = ((first.distance(end) / 1.8).ceil() as usize).clamp(3, 40);
+            let mut path = vec![door];
+            path.extend((0..=n).map(|k| {
+                let t = k as f64 / n as f64;
+                first * (1.0 - t) * (1.0 - t) + bend * 2.0 * t * (1.0 - t) + end * t * t
+            }));
+            let free = |p: &DVec2| self.near_houses.at(*p).iter().all(|k| *k as usize == i || self.houses[*k as usize].distance(*p) > 1.3) && !self.relief.rivers_at(*p).any(|(w, d, _)| d < w[0].half + 1.5);
+            if path.iter().all(free) && path[2..].iter().all(|p| h.distance(*p) > 0.9) {
+                return Some(path);
+            }
+        }
+        None
     }
 
     /// The surface with still water frozen: the ice is ground. Rapids and the sea stay open. `None` where nothing freezes.
@@ -737,15 +885,10 @@ impl Land {
     }
 }
 
-/// Metres from the line through two points, positive on one side.
-fn side(p: DVec2, a: DVec2, b: DVec2) -> f32 {
-    (b - a).normalize_or(DVec2::X).perp_dot(p - a) as f32
-}
-
 /// How far a road changes the ground beside it.
 const REACH: f64 = 26.0;
-/// Marks points of `Surface::road_of` that lie past the end of the road.
-const BEYOND: u32 = 1 << 31;
+/// Half the width of a path to a door.
+const PATH: f32 = 0.65;
 
 /// Half the grass between two fields. Wide enough that no square of the ground reaches into both.
 const BALK: f32 = 1.75;
