@@ -13,7 +13,8 @@ use mote_core::world::{Args, CallResult, GlobalDef, Phase};
 use mote_core::draw::{Made, Placed};
 use mote_core::nodes::{CrowdInstance3D, LandMesh3D};
 use mote_core::{Module, NodeId, Value, World};
-use mote_crowd::{Cell, Crowd, Given};
+use mote_crowd::{Cell, Crowd, Given, WATER};
+use crate::ground::ICE;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::cell::RefCell;
@@ -28,6 +29,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.is_loaded", sig: "(point: Vec3) -> Bool", doc: "Units can walk there now." },
     GlobalDef { name: "land.height", sig: "(point: Vec3) -> Float", doc: "Height of the ground anywhere, loaded or not." },
     GlobalDef { name: "land.info", sig: "(point: Vec3) -> Map", doc: "`country`: name of the band of the recipe, `place`: name of the town, village or farm there or \"\", `loaded`, `edge`: \"river\", \"wall\", \"beyond\" or \"\", `forest`: name of the great forest there, `woods`: 0 to 1, `water`: \"river\", \"rapids\", \"sea\" or \"\"." },
+    GlobalDef { name: "land.set_ice", sig: "(on: Bool)", doc: "Rivers and lakes carry people from now on, or are water again: the ground there is as high as the water, of kind `3`. Rapids and the sea never freeze. Loaded ground follows chunk by chunk within some seconds, and whoever stands on ice that goes has to be moved by the game. `land.height` always tells the bed." },
     GlobalDef { name: "land.size", sig: "() -> Float", doc: "Metres from edge to edge." },
     GlobalDef { name: "land.mines", sig: "(point: Vec3) -> Float", doc: "How thick mines lie there, 0 to 1. Never on roads." },
     GlobalDef { name: "land.forests", sig: "() -> List", doc: "The great forests as maps: name, position, radius." },
@@ -75,10 +77,13 @@ struct Saved {
     felled: BTreeSet<i64>,
     hidden: BTreeSet<u32>,
     folk: Vec<u8>,
+    iced: bool,
+    stale: BTreeSet<At>,
 }
 
 struct Chunk {
     used: u64,
+    iced: bool,
     tiles: Vec<(At, Given)>,
     trees: Vec<TreeAt>,
 }
@@ -95,6 +100,9 @@ pub struct Lands {
     /// Houses that the game shows itself.
     hidden: BTreeSet<u32>,
     pub folk: Folk,
+    /// Still water is ice that carries. Chunks in `stale` do not know it yet; they follow one by one.
+    iced: bool,
+    stale: BTreeSet<At>,
     /// Ground and trees made before, by chunk. Never decides anything.
     made: HashMap<At, Chunk>,
     uses: u64,
@@ -153,16 +161,27 @@ impl Lands {
     fn load_chunk(&mut self, crowd: &mut Crowd, c: At) {
         let Some(land) = &self.land else { return };
         self.uses += 1;
+        // Only one that was kept from before a change of the ice is loaded as it was.
+        let iced = self.iced != self.stale.contains(&c);
+        if self.made.get(&c).is_some_and(|m| m.iced != iced) {
+            self.made.remove(&c);
+        }
         let made = self.made.entry(c).or_insert_with(|| {
             let s = land.walked(c);
-            Chunk { used: 0, tiles: land.tiles(c, &s), trees: land.trees(c, &s) }
+            let frozen = if iced { land.frozen(&s) } else { None };
+            Chunk { used: 0, iced, tiles: land.tiles(c, &s, frozen.as_ref()), trees: land.trees(c, &s) }
         });
         made.used = self.uses;
         for (at, g) in &made.tiles {
-            if let Some(changed) = self.changes.remove(at) {
-                crowd.grid.restore(*at, changed);
+            if crowd.grid.has(*at) || self.changes.contains_key(at) {
+                if let Some(changed) = self.changes.remove(at) {
+                    crowd.grid.restore(*at, changed);
+                }
+                // What was changed may come from another season.
+                crowd.grid.swap(*at, g, &[WATER, ICE]);
+            } else {
+                crowd.grid.give(*at, g.clone());
             }
-            crowd.grid.give(*at, g.clone());
         }
         self.loaded.insert(c);
         if self.made.len() > self.loaded.len() + 64 {
@@ -179,6 +198,7 @@ impl Lands {
         }
         crowd.grid.unload(Cell::new(c.0 * CHUNK, c.1 * CHUNK), Cell::new((c.0 + 1) * CHUNK, (c.1 + 1) * CHUNK));
         self.loaded.remove(&c);
+        self.stale.remove(&c);
     }
     /// Chunks that touch a circle, nearest first.
     fn around(&self, p: DVec2, radius: f64) -> Vec<(f64, At)> {
@@ -193,6 +213,10 @@ impl Lands {
         let reach = self.folk.reach as f64;
         // Those who stand together need the same ground.
         let spots: BTreeSet<(i32, i32)> = self.folk.around.iter().filter_map(|u| crowd.agents.get(*u)).map(|a| ((a.at.x / 16.0).round() as i32, (a.at.y / 16.0).round() as i32)).collect();
+        // Where water froze or thawed, one chunk after the other.
+        if let Some(c) = self.stale.pop_first() {
+            self.load_chunk(crowd, c);
+        }
         if spots.is_empty() {
             return;
         }
@@ -225,6 +249,7 @@ impl Lands {
             self.changes.clear();
             self.felled.clear();
             self.hidden.clear();
+            (self.iced, self.stale) = (false, BTreeSet::new());
             self.view.get_mut().forget_trees(None);
             self.folk = Folk::default();
             self.folk.reach = 384.0;
@@ -258,6 +283,17 @@ impl Lands {
                 let water = if edge == "river" { "rapids" } else if s0.river[0] < 0.0 { "river" } else if s0.height[0] < 0.0 { "sea" } else { "" };
                 let s = land.network.sites.iter().find(|s| s.at.distance(p) < s.radius as f64 * 1.1);
                 return Ok(map([("country", land.band(p).into()), ("place", s.map_or("", |s| s.name.as_str()).into()), ("loaded", self.loaded.contains(&chunk_of(p)).into()), ("edge", edge.into()), ("forest", forest.into()), ("woods", s0.woods[0].into()), ("water", water.into())]));
+            }
+            "land.set_ice" => {
+                let on = a[0].as_bool();
+                if on != self.iced {
+                    self.iced = on;
+                    // Those still waiting for the last change are right again.
+                    let still: BTreeSet<At> = self.loaded.iter().copied().filter(|c| !self.stale.contains(c)).collect();
+                    self.stale = still;
+                    self.heights.get_mut().clear();
+                }
+                return Ok(Value::Nil);
             }
             "land.size" => return Ok((land.half() * 2.0).into()),
             "land.mines" => return Ok(land.mines(point(0)?).into()),
@@ -473,7 +509,7 @@ impl Module for Lands {
         if self.path.is_empty() {
             return vec![];
         }
-        bincode::serialize(&Saved { recipe: self.path.clone(), seed: self.seed, loaded: self.loaded.clone(), changes: self.changes.clone(), felled: self.felled.clone(), hidden: self.hidden.clone(), folk: self.folk.save() }).expect("plain data")
+        bincode::serialize(&Saved { recipe: self.path.clone(), seed: self.seed, loaded: self.loaded.clone(), changes: self.changes.clone(), felled: self.felled.clone(), hidden: self.hidden.clone(), folk: self.folk.save(), iced: self.iced, stale: self.stale.clone() }).expect("plain data")
     }
     fn load(&mut self, w: &World, data: &[u8]) -> Result<(), String> {
         if data.is_empty() {
@@ -481,13 +517,16 @@ impl Module for Lands {
             return Ok(());
         }
         let bad = || "damaged landscape snapshot".to_string();
-        let s: Saved = bincode::deserialize(data).map_err(|_| bad())?;
+        // Saves from before there was ice end earlier: no ice, and nothing stale.
+        let data = [data, &[0; 9]].concat();
+        let s: Saved = bincode::deserialize(&data).map_err(|_| bad())?;
         self.open(w, &s.recipe, s.seed)?;
         self.folk = Folk::load(&s.folk).ok_or_else(bad)?;
         if self.felled != s.felled {
             self.view.get_mut().forget_trees(None);
         }
         (self.loaded, self.changes, self.felled, self.hidden) = (s.loaded, s.changes, s.felled, s.hidden);
+        (self.iced, self.stale) = (s.iced, s.stale);
         Ok(())
     }
     fn restored(&mut self, w: &mut World) {

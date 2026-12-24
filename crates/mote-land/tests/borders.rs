@@ -126,3 +126,35 @@ fn a_great_forest_is_where_it_says() {
     assert_eq!((f.name.as_str(), l.forest(f.at) > 0.9), ("Deep Wood", true));
     assert_eq!(l.forest(f.at + DVec2::X * f.radius as f64 * 2.0), 0.0);
 }
+
+#[test]
+fn still_water_carries_when_frozen_and_rapids_never() {
+    let l = land();
+    let (mut ice, mut open) = (0, 0);
+    let chunk = |p: DVec2| ((p.x / 64.0).floor() as i32, (p.y / 64.0).floor() as i32);
+    let count = |c: (i32, i32)| {
+        let s = l.walked(c);
+        let frozen = l.frozen(&s);
+        let (before, after) = (l.tiles(c, &s, None), l.tiles(c, &s, frozen.as_ref()));
+        let of = |t: &[((i32, i32), mote_crowd::Given)], k: u8| t.iter().flat_map(|t| t.1.kinds.iter()).filter(|x| **x == k).count();
+        for ((_, a), (_, b)) in before.iter().zip(&after) {
+            assert!(a.heights.iter().zip(b.heights.iter()).all(|(a, b)| b >= a), "ice lies on the water");
+            // Everything but water stays what it is; a rock sticks out of the ice.
+            assert!(a.kinds.iter().zip(b.kinds.iter()).all(|(a, b)| a == b || *b == mote_land::ground::ICE || *b == b'9'));
+        }
+        (of(&before, mote_crowd::WATER), of(&after, mote_crowd::WATER), of(&after, mote_land::ground::ICE))
+    };
+    for f in l.relief.rims.iter().flatten().step_by(12).take(20) {
+        let (before, after, carries) = count(chunk(f.at));
+        open += before;
+        assert!(after == before && carries == 0, "rapids at {}", f.at);
+    }
+    for x in -60..60 {
+        for z in [0, 7, 19, 31] {
+            let (before, after, carries) = count((x, z));
+            if carries > before.max(1) / 2 && after == 0 { ice += carries; }
+        }
+    }
+    assert!(open > 1000, "{open} cells of rapids");
+    assert!(ice > 300, "{ice} cells of ice");
+}
