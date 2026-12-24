@@ -96,7 +96,7 @@ The head is made differently, because a face shows every fault:
 | `gas_mask` | `true` |
 | `without` | `left-arm`, `right-arm`, `left-leg`, `right-leg`: gone, with a bandage. The bones stay, so moves still play |
 | `dirt` | 0 to 1 |
-| `dead` | `true`, or 0 to 1 for how rotten. Babies and children never show blood |
+| `dead` | `true`, or 0 to 1 for how rotten. Babies and children have no blood, no sores and closed mouths, only pale skin |
 | `faces` | `true` adds the 52 face shapes of face capture (`jawOpen`, `eyeBlinkLeft` ...) as morph targets of the mesh `head` |
 | `fingers` | `false` leaves out the bones of the fingers |
 | `triangles` | 300 to 60,000, normally 8,000. For crowds: 2,500 nearby, 1,000 further away, with `fingers` off |

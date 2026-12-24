@@ -21,7 +21,7 @@ struct Globals {
     counts: vec4<u32>,       // suns, then light grid x, y, z
     grid: vec4<f32>,         // depth slice = log2(depth) * x + y; z 1: alpha says how many samples of a pixel are covered
     origin: vec4<f32>,       // all other positions count from here
-    wind: vec4<f32>,         // metres per second along x and z, cloud shadows
+    wind: vec4<f32>,         // metres per second along x and z, cloud shadows, wetness
     suns: array<Sun, 4>,
     cascades: array<mat4x4<f32>, 3>,
     cascade_info: array<vec4<f32>, 3>,  // end distance, size of a texel in metres
