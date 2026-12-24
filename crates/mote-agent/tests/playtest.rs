@@ -241,7 +241,7 @@ fn a_session_from_the_first_fall_to_the_notes() {
     if !dotnet() {
         return;
     }
-    let mut d = Desk::new("story", (1280, 720), |_| {}, PlaytestOptions::default());
+    let mut d = Desk::new("story", (1280, 720), |d| std::fs::write(d.join("talk.md"), "One jump decides everything.\nshow: Player.Falls\nshow: Player.Wings\n").unwrap(), PlaytestOptions::default());
     d.shot("help");
     d.frames(20);
 
@@ -295,10 +295,12 @@ fn a_session_from_the_first_fall_to_the_notes() {
     d.shot("reply");
     let heard = d.heard();
     let text = heard[0]["text"].as_str().unwrap();
-    for part in ["<player>\njump higher please\n</player>", "scene main.scene", "player: Player at", "input, last 10 s", "jump", "last mark: mark-1", "the gap is too wide"] {
+    for part in ["<player>\njump higher please\n</player>", "scene main.scene", "player: Player at", "input, last 10 s", "jump", "last mark: mark-1", "the gap is too wide", "values: Player.Falls = ", "Player.Wings = ? ("] {
         assert!(text.contains(part), "{part} is missing in\n{text}");
     }
     assert_eq!(heard[0]["pictures"], 1);
+    let role = d.read(".mote/claude-prompt.md");
+    assert!(role.contains("One jump decides everything.") && !role.contains("show:"), "{role}");
 
     // Try from the mark with the new jump, once the scripts are replaced.
     while d.s.game.is_building() {

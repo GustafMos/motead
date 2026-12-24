@@ -112,7 +112,8 @@ A light with `shadow_enabled` is stopped by occluders:
 - The picture is computed relative to a point near the camera, so nothing trembles far from the
   middle of the world. Positions themselves have 32 bits: at 20 km they come in steps of 2 mm, at
   100 km of 8 mm. Slow movement gets uneven there; see [ENGINE.md](ENGINE.md).
-- Particles are computed from time and seed alone, so rewinding shows the same picture.
+- Particles are computed from time and seed alone, so rewinding shows the same picture. So are the pieces of a
+  `Debris3D`. Holes in meshes, debris and what a blast needs: `BREAKING.md`.
 
 A `shader` in a material, with an optional `displace` for vertices:
 
