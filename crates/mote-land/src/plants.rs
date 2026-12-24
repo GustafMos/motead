@@ -208,7 +208,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
                 let (i, j) = (row.floor() as i64 + i, step.floor() as i64 + j);
                 let at = across * i as f64 * gap + along * (j as f64 + (i & 1) as f64 * 0.5) * long;
                 let q = at - corner;
-                if q.min_element() < 0.0 || q.max_element() >= size || s.other_crop(at, crop) || s.value(&s.hedge, at) < 0.35 {
+                if q.min_element() < 0.0 || q.max_element() >= size || s.other_crop(at, crop) || s.value(&s.hedge, at) < 0.35 || built(at) {
                     continue;
                 }
                 let mut rng = Rng::new(seed ^ 330 ^ crop as u64, i, j);

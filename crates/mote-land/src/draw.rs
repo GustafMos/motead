@@ -177,6 +177,8 @@ pub struct View {
     hidden: BTreeSet<u32>,
     /// Places without plants: middle and radius.
     mown: Vec<(DVec2, f64)>,
+    /// Tiles that are drawn as they were until new ones are made.
+    stale: BTreeSet<Key>,
     tiles: HashMap<Key, (u64, Tile)>,
     woods: HashMap<Key, (u64, Woods)>,
     /// Full and simple shapes of trees, by kind.
@@ -231,7 +233,7 @@ impl View {
         self.mown.push((at, radius));
         self.stamp += 1;
         let size = LEAF as f64;
-        self.tiles.retain(|k, _| k.0 != LEAF || { let corner = DVec2::new(k.1 as f64, k.2 as f64) * size; at.clamp(corner, corner + size).distance(at) > radius });
+        self.stale.extend(self.tiles.keys().filter(|k| k.0 == LEAF && { let corner = DVec2::new(k.1 as f64, k.2 as f64) * size; at.clamp(corner, corner + size).distance(at) <= radius }));
         self.chosen_for = None;
     }
 
@@ -366,6 +368,7 @@ impl View {
         for k in roots {
             self.plan(k, (0.0, 0.0), eye, detail, &mut lists);
         }
+        lists[1].extend(self.stale.iter().filter_map(|k| self.tiles.get(k).filter(|t| t.0 == self.frame).map(|t| (t.1.away(*k, eye), (*k, false)))));
         let [mut at_once, mut later] = lists.map(|mut l| {
             l.sort_by(|a, b| b.0.total_cmp(&a.0));
             l.into_iter().map(|j| j.1).collect::<Vec<Job>>()
@@ -402,7 +405,7 @@ impl View {
             }
         }
         drop(jobs);
-        later.retain(|j| !self.has(*j));
+        later.retain(|j| !self.has(*j) || !j.1 && self.stale.contains(&j.0));
         self.waiting = !later.is_empty();
         self.chosen.clear();
         for k in roots {
@@ -411,6 +414,7 @@ impl View {
         if self.tiles.len() > 900 {
             let old = self.frame.saturating_sub(200);
             self.tiles.retain(|k, t| t.0 >= old || k.0 == ROOT / 2);
+            self.stale.retain(|k| self.tiles.contains_key(k));
             self.woods.retain(|_, t| t.0 >= old);
         }
     }
@@ -423,7 +427,10 @@ impl View {
     }
     fn keep(&mut self, (k, _): Job, piece: Piece) {
         match piece {
-            Piece::Tile(t) => drop(self.tiles.insert(k, (self.frame, t))),
+            Piece::Tile(t) => {
+                self.stale.remove(&k);
+                self.tiles.insert(k, (self.frame, t));
+            }
             Piece::Woods(w) => drop(self.woods.insert(k, (self.frame, w))),
         }
     }
