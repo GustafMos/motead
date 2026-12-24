@@ -29,6 +29,19 @@ defaults:
     shell: bash
 
 jobs:
+  # The quick one, which a merge into main waits for: does everything compile, with its tests?
+  check:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev libudev-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace --all-targets --locked
+
   linux:
     # Runs are free on a public repository only. While it is private, only a run started by hand counts.
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private

@@ -1,0 +1,40 @@
+name: Bug report
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please be kind, follow the [Code of Conduct](https://github.com/GustafMos/motead/blob/main/CODE_OF_CONDUCT.md), and do not post private information (names, emails, keys).
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What did you see, and what did you expect? A broken picture, an error message, a freeze, anything.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it happen
+      description: What you or your agent did, one step after the other. Commands are best.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What `mote doctor` prints
+      description: It names your system and what is missing. Take out folder names you do not want to be public.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit of the engine
+      description: What `git rev-parse --short HEAD` prints in the folder of the engine.
+  - type: textarea
+    id: files
+    attributes:
+      label: Replay, project or screenshot (optional)
+      description: A replay (`mote replay save`) shows a fault in a game exactly. Anything you attach will be public, so only add what you are happy to share.

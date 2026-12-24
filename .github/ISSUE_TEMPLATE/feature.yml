@@ -1,0 +1,26 @@
+name: Idea or feature request
+description: Suggest something new or better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please be kind, follow the [Code of Conduct](https://github.com/GustafMos/motead/blob/main/CODE_OF_CONDUCT.md), and do not post private information (names, emails, keys).
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: What would you use it for?
+      description: The game you are making, or what your agent could not do.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How do you imagine using it?
+      description: The command, the node or the lines of script you would like to write.

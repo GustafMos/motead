@@ -1,0 +1,114 @@
+name: Privacy check
+
+# Keeps personal details out of this public repository. Three checks on every pull request and every push to main:
+#   1. Commit emails: every new commit's author and committer email must be a no-reply address (GitHub's
+#      <id>+<login>@users.noreply.github.com, noreply@github.com, or noreply@anthropic.com).
+#   2. Private words: the repository secret PRIVACY_PATTERNS holds one pattern per line (extended regex, matched
+#      without regard to case), such as a real name, a personal email or a home folder path. The new commits' added
+#      lines, messages, author names and committer names, and the pull request's title and description, are searched for them. The patterns live only in the secret,
+#      never in this file, and the log names only WHERE a pattern matched (commit, file, line), never the text, because
+#      the logs of a public repository are public. Skipped, with a note, when the secret is not set.
+#   3. Leaked keys: gitleaks looks for API keys, tokens and private keys in the new commits.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Work out which commits are new
+        id: range
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            range="$(git merge-base "$PR_BASE" "$PR_HEAD")..$PR_HEAD"
+          elif [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$AFTER~1..$AFTER"
+          else
+            range="$BEFORE..$AFTER"
+          fi
+          echo "range=$range" >> "$GITHUB_OUTPUT"
+          echo "Checking $(git rev-list --count "$range") commit(s): $range"
+
+      - name: Commit emails are no-reply addresses
+        env:
+          RANGE: ${{ steps.range.outputs.range }}
+        run: |
+          bad=0
+          while IFS='|' read -r sha ae ce; do
+            for e in "$ae" "$ce"; do
+              case "$e" in
+                *@users.noreply.github.com|noreply@github.com|noreply@anthropic.com) ;;
+                *) echo "::error::Commit ${sha:0:10} carries an email that is not a no-reply address (author or committer)."; bad=1; break ;;
+              esac
+            done
+          done < <(git log --format='%H|%ae|%ce' "$RANGE")
+          if [ "$bad" = 1 ]; then
+            echo "Fix: in GitHub Settings > Emails tick 'Keep my email addresses private', and on your computer run"
+            echo "  git config --global user.email <id>+<login>@users.noreply.github.com"
+            echo "then rewrite the commits of this branch (git rebase with --exec 'git commit --amend --no-edit --reset-author')."
+            exit 1
+          fi
+          echo "All commit emails are no-reply addresses."
+
+      - name: No private words in the new commits
+        env:
+          RANGE: ${{ steps.range.outputs.range }}
+          PRIVACY_PATTERNS: ${{ secrets.PRIVACY_PATTERNS }}
+          PR_TEXT: ${{ format('{0}\n{1}', github.event.pull_request.title, github.event.pull_request.body) }}
+        run: |
+          if [ -z "$PRIVACY_PATTERNS" ]; then
+            echo "::notice::PRIVACY_PATTERNS secret is not set (or this is a pull request from a fork): private-word check skipped."
+            exit 0
+          fi
+          pat="$RUNNER_TEMP/patterns"
+          printf '%s\n' "$PRIVACY_PATTERNS" | sed '/^[[:space:]]*$/d' > "$pat"
+          bad=0
+          # the pull request's title and description
+          if printf '%s\n' "$PR_TEXT" | grep -qiEf "$pat"; then
+            echo "::error::The pull request's title or description contains a private word. Edit it, then re-run this check."
+            bad=1
+          fi
+          # commit messages, author and committer names
+          for sha in $(git rev-list "$RANGE"); do
+            if git log -1 --format='%an%n%cn%n%B' "$sha" | grep -qiEf "$pat"; then
+              echo "::error::Commit ${sha:0:10}: its message or author/committer name contains a private word."
+              bad=1
+            fi
+          done
+          # added lines, per file and line number (text files only)
+          git diff --unified=0 --no-color --no-ext-diff "$RANGE" | awk -v pf="$pat" '
+            BEGIN { while ((getline l < pf) > 0) pats[++n] = tolower(l) }
+            /^\+\+\+ / { file = substr($0, 7); next }
+            /^@@ / { split($3, a, ","); line = substr(a[1], 2) + 0; next }
+            /^\+/ { t = tolower(substr($0, 2)); for (i = 1; i <= n; i++) if (t ~ pats[i]) { printf "::error file=%s,line=%d::This added line contains a private word.\n", file, line; hit = 1; break } line++ }
+            END { exit hit }' || bad=1
+          # file names
+          if git diff --name-only "$RANGE" | grep -qiEf "$pat"; then
+            echo "::error::A changed file's name contains a private word."
+            bad=1
+          fi
+          if [ "$bad" = 1 ]; then exit 1; fi
+          echo "No private words found."
+
+      - name: No leaked keys (gitleaks)
+        env:
+          RANGE: ${{ steps.range.outputs.range }}
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo -e RANGE --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.21.2 -c \
+            'git config --global --add safe.directory /repo && gitleaks git --no-banner --redact --log-opts="$RANGE" .'
