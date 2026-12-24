@@ -3,6 +3,7 @@
 //! A [`Pose`] is a row of numbers, so that two of them can be mixed. Feet have places on the ground, and the legs
 //! reach for them; angles are radians, lengths in the measure of the shape (about 1 at the withers).
 
+use super::form::Part;
 use super::Age;
 use super::shape::{Shape, Species};
 use crate::glb::Motion;
@@ -222,7 +223,7 @@ pub fn moves(s: &Shape, of: Species, age: Age, dead: bool, scale: f32, first: us
 fn clips(s: &Shape, of: Species, age: Age, dead: bool) -> Vec<Clip> {
     // Animals with hoofs go like a horse, small ones with quicker and shorter steps.
     let (horse, cat) = (of.hoofed(), of == Species::Cat);
-    let (reach, pace) = match of { Species::Cow => (0.92, 1.12), Species::Pig => (0.66, 0.66), Species::Sheep => (0.76, 0.70), Species::Goat => (0.84, 0.72), Species::Deer => (0.98, 0.86), _ => (1.0, 1.0) };
+    let (reach, pace) = match of { Species::Cow => (0.92, 1.12), Species::Pig => (0.66, 0.66), Species::Sheep => (0.76, 0.70), Species::Goat => (0.84, 0.72), Species::Deer => (0.98, 0.86), Species::Bison => (0.86, 1.20), Species::Bear => (0.90, 1.55), _ => (1.0, 1.0) };
     let legs = s.back.min(1.0) * reach;
     let quick = pace * if age == Age::Young { 0.82 } else { 1.0 };
     let hip = s.bones[s.bone("LeftThigh") as usize].at.y;
@@ -365,7 +366,24 @@ fn clips(s: &Shape, of: Species, age: Age, dead: bool) -> Vec<Clip> {
     }));
 
     // Attack: a horse rears and strikes, dogs and cats lunge and bite.
-    let attack: Vec<(f32, Pose)> = if horse && of != Species::Horse {
+    let bear = of == Species::Bear;
+    // Upright on the hind legs, the forelegs hanging before the chest.
+    let tall = {
+        let up = 1.02;
+        Pose::rest().set(AT, &[0.0, 0.04, -0.10]).set(HIPS, &[up, 0.0, 0.0]).set(SPINE, &[0.10, 0.0, 0.0]).set(CHEST, &[0.10, 0.0, 0.0]).set(NECK, &[-0.45, 0.0, 0.0]).set(NECK2, &[-0.30, 0.0, 0.0]).set(HEAD, &[-0.35, 0.0, 0.0])
+            .leg(0, [0.02, 0.10, -0.02, 1.0, 0.7, 0.6]).leg(1, [0.02, 0.10, -0.02, 1.0, 0.7, 0.6]).legs(false, [0.03, 0.0, 0.06, 0.0, 0.0, 0.0])
+    };
+    let attack: Vec<(f32, Pose)> = if bear {
+        // Up, one paw and then the other, and down with the whole weight.
+        let raised = [0.04, 0.24, 0.16, 1.0, -0.2, -0.5];
+        let struck = [-0.10, 0.02, 0.26, 1.0, 0.3, 0.6];
+        let hangs = [0.02, 0.10, 0.02, 1.0, 0.6, 0.6];
+        let open = tall.set(JAW, &[0.55]).set(EARS, &[0.6, 0.6]);
+        vec![(0.0, Pose::rest()), (0.10, Pose::rest().set(AT, &[0.0, -0.08, -0.06]).set(HIPS, &[0.08, 0.0, 0.0]).set(EARS, &[0.6, 0.6])),
+            (0.34, open.leg(0, raised).leg(1, hangs).add(CHEST, &[0.0, 0.25, 0.0])), (0.44, open.leg(0, struck).leg(1, raised).add(CHEST, &[-0.12, -0.35, 0.0]).add(HIPS, &[-0.10, 0.0, 0.0])),
+            (0.58, open.leg(0, hangs).leg(1, raised).add(CHEST, &[0.0, -0.25, 0.0])), (0.67, open.leg(0, hangs).leg(1, struck).add(CHEST, &[-0.12, 0.35, 0.0]).add(HIPS, &[-0.15, 0.0, 0.0])),
+            (0.85, Pose::rest().set(AT, &[0.0, -0.09, 0.02]).set(CHEST, &[-0.08, 0.0, 0.0]).set(NECK, &[-0.15, 0.0, 0.0])), (1.0, Pose::rest())]
+    } else if horse && of != Species::Horse {
         // Head down and into it, then a toss upward.
         let down = Pose::rest().set(AT, &[0.0, -0.05, -0.10]).set(NECK, &[-0.62, 0.0, 0.0]).set(HEAD, &[-0.25, 0.0, 0.0]).set(EARS, &[0.6, 0.6]);
         let hit = Pose::rest().set(AT, &[0.0, -0.05, 0.16]).set(NECK, &[-0.70, 0.0, 0.0]).set(HEAD, &[-0.30, 0.0, 0.0]).set(EARS, &[0.6, 0.6]).leg(0, [0.0, 0.0, 0.20, 0.0, -0.15, 0.0]).leg(1, [0.0, 0.0, 0.08, 0.0, -0.05, 0.0]);
@@ -382,15 +400,35 @@ fn clips(s: &Shape, of: Species, age: Age, dead: bool) -> Vec<Clip> {
             (0.60, Pose::rest().set(AT, &[0.0, -0.06, 0.17]).set(HIPS, &[0.06, 0.0, 0.0]).set(NECK, &[-0.55, 0.1, 0.0]).set(HEAD, &[0.40, 0.0, 0.25]).set(EARS, &[0.7, 0.7]).set(JAW, &[0.03]).leg(0, [0.0, 0.0, 0.26, 0.0, -0.25, 0.0]).leg(1, [0.0, 0.0, 0.16, 0.0, -0.15, 0.0])),
             (0.72, Pose::rest().set(AT, &[0.0, -0.06, 0.12]).set(NECK, &[-0.45, -0.2, 0.0]).set(HEAD, &[0.35, -0.2, -0.25]).set(JAW, &[0.03]).leg(0, [0.0, 0.0, 0.26, 0.0, -0.25, 0.0]).leg(1, [0.0, 0.0, 0.16, 0.0, -0.15, 0.0])), (1.0, Pose::rest())]
     };
-    add("Attack", if horse { 1.8 } else { 0.9 }, 36, 0.0, Box::new(move |t| tail(keyed(&attack, t), -0.4, 0.05, t, 1.0)));
+    add("Attack", if of == Species::Bison { 1.6 } else if bear { 2.2 } else if horse { 1.8 } else { 0.9 }, 36, 0.0, Box::new(move |t| tail(keyed(&attack, t), -0.4, 0.05, t, 1.0)));
+
+    // A threat before the attack: a bear stands up and roars, a bison lowers its head and paws the ground.
+    if bear {
+        let roar = tall.set(JAW, &[0.75]).set(EARS, &[0.6, 0.6]).add(HEAD, &[0.30, 0.0, 0.0]).add(NECK, &[0.15, 0.0, 0.0]);
+        let shake = |a: f32| roar.add(HEAD, &[0.0, a, a * 0.6]).add(NECK, &[0.0, a * 0.5, 0.0]);
+        let threat = vec![(0.0, Pose::rest()), (0.24, tall), (0.34, roar), (0.44, shake(0.22)), (0.54, shake(-0.22)), (0.64, shake(0.12)), (0.74, tall), (1.0, Pose::rest())];
+        add("Threat", 3.6, 60, 0.0, Box::new(move |t| tail(keyed(&threat, t), 0.0, 0.0, t, 1.0)));
+    } else if of == Species::Bison {
+        add("Threat", 2.6, 60, 0.0, Box::new(move |t| {
+            let on = step(0.0, 0.18, t) * step(1.0, 0.85, t);
+            // Three strokes: slowly forward through the air, back along the ground.
+            let k = ((t - 0.18) / 0.67).clamp(0.0, 1.0) * 3.0;
+            let s = k.fract();
+            let (z, up) = if s < 0.45 { (-0.20 + 0.34 * step(0.0, 0.45, s), 0.10 * sin(PI * s / 0.45)) } else { (0.14 - 0.34 * step(0.45, 1.0, s), 0.0) };
+            let busy = step(0.12, 0.20, t) * step(0.90, 0.84, t);
+            let p = Pose::rest().set(AT, &[0.0, -0.05 * on, -0.04 * on]).set(HIPS, &[-0.05 * on, 0.0, 0.0]).set(NECK, &[-0.45 * on, 0.06 * wave(t, 2.0, 0.0) * on, 0.0]).set(HEAD, &[-0.12 * on, 0.10 * wave(t, 2.0, 0.1) * on, 0.0]).set(EARS, &[0.6 * on, 0.6 * on])
+                .leg(0, [0.0, up * busy, z * busy, 0.0, 0.5 * up / 0.1 * busy, 0.9 * up / 0.1 * busy]);
+            tail(p, -1.6 * on, 0.10, t, 2.0)
+        }));
+    }
 
     // Dying: the knees give in, then the body falls on its left side and stays.
-    let wide = s.body.lofts[0].high().x;
+    let wide = s.body.lofts.iter().filter(|l| matches!(l.part, Part::Trunk | Part::Fore | Part::Hind)).map(|l| l.side(s.back * 0.5)).fold(0.0, f32::max);
     let slack = |x: f32, z: f32| [x, 0.10, z, 1.0, 0.35, 0.5];
-    let fall = Pose::rest().set(AT, &[wide * 0.8, wide * 0.92 - s.bones[0].at.y, 0.0]).set(HIPS, &[0.0, 0.0, -PI * 0.5]).set(NECK, &[-0.15, -0.10, 0.0]).set(NECK2, &[-0.1, -0.12, 0.0]).set(HEAD, &[0.0, -0.10, 0.0]).set(JAW, &[0.2]).leg(0, slack(0.03, 0.10)).leg(1, slack(0.13, 0.02)).leg(2, slack(0.03, -0.05)).leg(3, slack(0.13, 0.05)).loose();
+    let fall = Pose::rest().set(AT, &[wide * 0.8, wide * 0.94 - s.bones[0].at.y, 0.0]).set(HIPS, &[0.0, 0.0, -PI * 0.5]).set(NECK, &[-0.15, -0.10, 0.0]).set(NECK2, &[-0.1, -0.12, 0.0]).set(HEAD, &[0.0, -0.10, 0.0]).set(JAW, &[0.2]).leg(0, slack(0.03, 0.10)).leg(1, slack(0.13, 0.02)).leg(2, slack(0.03, -0.05)).leg(3, slack(0.13, 0.05)).loose();
     let knees = Pose::rest().set(AT, &[0.03, -0.30, 0.02]).set(HIPS, &[-0.12, 0.0, -0.25]).set(NECK, &[0.12, 0.0, 0.0]).set(HEAD, &[0.1, 0.0, 0.2]).legs(true, [0.02, 0.03, -0.10, 0.0, 0.9, 0.6]).legs(false, [0.02, 0.0, 0.12, 0.0, -0.4, 0.0]);
     let death = vec![(0.0, Pose::rest()), (0.32, knees), (0.62, fall.add(NECK, &[0.0, 0.25, 0.0])), (0.72, fall.add(AT, &[0.0, 0.015, 0.0])), (0.80, fall), (1.0, fall)];
-    add("Die", if horse { 2.2 } else { 1.5 }, 40, 0.0, Box::new(move |t| tail(keyed(&death, t), 0.1, 0.0, t, 1.0)));
+    add("Die", if horse || bear { 2.2 } else { 1.5 }, 40, 0.0, Box::new(move |t| tail(keyed(&death, t), 0.1, 0.0, t, 1.0)));
 
     if dead {
         // The turned: the head hangs and jerks, one foreleg drags, nothing is in time.

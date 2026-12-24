@@ -145,26 +145,27 @@ closes around the grip. This puts one into a person's right hand:
 {"kind": "animal", "breed": "shepherd", "seed": 7, "age": "young"}
 ```
 
-A horse, dog, cat, farm animal or deer: one skin with a skeleton on four legs, its own picture and its own moves. Looks along +z, stands on
+A horse, dog, cat, farm animal, deer, bison or bear: one skin with a skeleton on four legs, its own picture and its own moves. Looks along +z, stands on
 y = 0. Needs `species` or `breed`; `seed` makes every animal its own in shape, face and markings. A few seconds each at
 full size, most of it the picture, so build them once and not while the game runs. Far away use `"triangles": 1000, "texture": 256`.
 
 | Setting | Values |
 |---|---|
-| `species` | `horse`, `dog`, `cat`, `cow`, `pig`, `sheep`, `goat`, `deer` |
-| `breed` | `warmblood`, `haflinger`, `noriker`, `lipizzaner`, `hucul`; `shepherd`, `hound`, `vizsla`, `dachshund`, `spitz`, `sennenhund`, `mongrel`; `house-cat`, `longhair`, `slim`; `wolf`, `fox` (species `dog`); `fleckvieh`, `braunvieh`, `steppe-cattle`; `landrace`, `mangalica`, `boar`; `sheep`, `racka`; `goat`; `stag`, `hind`, `roebuck`, `roe` |
+| `species` | `horse`, `dog`, `cat`, `cow`, `pig`, `sheep`, `goat`, `deer`, `bison`, `bear` |
+| `breed` | `warmblood`, `haflinger`, `noriker`, `lipizzaner`, `hucul`; `shepherd`, `hound`, `vizsla`, `dachshund`, `spitz`, `sennenhund`, `mongrel`; `house-cat`, `longhair`, `slim`; `wolf`, `fox` (species `dog`); `fleckvieh`, `braunvieh`, `steppe-cattle`; `landrace`, `mangalica`, `boar`; `sheep`, `racka`; `goat`; `stag`, `hind`, `roebuck`, `roe`; `bison` (European), `bear` (brown bear) |
 | `age` | `young`, `adult`, `old` |
 | `height`, `girth` | at the withers, 0.05 to 2.5 m; 0.7 to 1.5 |
-| `coat` | `bay`, `dark-bay`, `chestnut`, `black`, `haflinger`, `dapple`, `grey`, `dun`, `pinto`; `saddle`, `wolf`, `black-tan`, `red`, `russet`, `patched`, `white`, `three`, `brindle`; `tabby`, `tuxedo`, `ginger`, `calico`, `blue`, `pointed`; `fox`; `fleck`, `braun`, `silver`; `pink`, `pied`, `blond`, `red-wool`, `boar`; `wool`, `black-wool`; `chamois`; `red-deer`, `roe` |
+| `coat` | `bay`, `dark-bay`, `chestnut`, `black`, `haflinger`, `dapple`, `grey`, `dun`, `pinto`; `saddle`, `wolf`, `black-tan`, `red`, `russet`, `patched`, `white`, `three`, `brindle`; `tabby`, `tuxedo`, `ginger`, `calico`, `blue`, `pointed`; `fox`; `fleck`, `braun`, `silver`; `pink`, `pied`, `blond`, `red-wool`, `boar`; `wool`, `black-wool`; `chamois`; `red-deer`, `roe`; `bison`; `brown-bear`, `dark-bear` |
 | `white` | 0 to 1: how far white rises on dogs and cats |
 | `dead` | `true` for one of the walking dead: starved, bald in places, blind. Wounds on grown animals only |
 | `dirt` | 0 to 1 |
 | `triangles`, `texture` | 300 to 30,000, normally 8,000; 128 to 2048 pixels, normally 1024 |
 
-Moves in the file: `Idle`, `Walk`, `Trot`, `Run`, `Eat`, `Sit` (dogs and cats), `Lie`, `Attack`, `Die`, and with `dead` also
+Moves in the file: `Idle`, `Walk`, `Trot`, `Run`, `Eat`, `Sit` (dogs, cats and bears), `Lie`, `Attack`, `Threat` (bison and bears), `Die`, and with `dead` also
 `DeadIdle` and `DeadWalk`. All stay on the spot; `extras.speed` of a gait is the speed in metres per second at which its
-feet do not slide. `Attack` and `Die` play once (`looping = false`); cows, pigs, sheep, goats and
-deer attack with the head.
+feet do not slide. `Attack`, `Threat` and `Die` play once (`looping = false`); cows, pigs, sheep, goats,
+deer and bison attack with the head. A bear rises on its hind legs and strikes with one paw, then the other. As a threat it
+stands up and roars; a bison lowers its head and paws the ground. Both can be made up to 2.5 m high at the withers.
 
 Bones have their own names (`Pelvis`, `Spine`, `Chest`, `Neck`, `Neck2`, `Head`, `Jaw`, `LeftEar`, `LeftShoulder`,
 `LeftUpperArm`, `LeftForearm`, `LeftFrontCannon`, `LeftFrontToes`, `LeftThigh`, `LeftShin`, `LeftHindCannon`,

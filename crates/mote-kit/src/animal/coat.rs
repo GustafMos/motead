@@ -35,6 +35,10 @@ pub enum Marks {
     Deer,
     /// Dark bristles with pale tips; the young have stripes from head to tail.
     Boar,
+    /// Head and legs dark, a paler cape on the shoulders.
+    Bison,
+    /// Dark legs, a paler face and shoulders.
+    Bear,
 }
 
 /// The colors of one animal.
@@ -129,7 +133,7 @@ impl Painter<'_> {
         let q = s.p + (cloud(s.p * 13.0 + 5.0, seed + 12) - 0.5) * 0.02;
         let (off, along) = if s.part == Part::Tail { (vec3(q.x, s.side * 0.05, 0.0), s.t * 0.62) } else { (q - lie * q.dot(lie), q.dot(lie)) };
         // Hair is no longer on a large animal than on a small one.
-        let large = if self.species == Species::Cow { 0.6 } else { 1.0 };
+        let large = if matches!(self.species, Species::Cow | Species::Bison) { 0.6 } else if self.species == Species::Bear { 0.75 } else { 1.0 };
         // On the faces of animals with hoofs it is finer and much shorter.
         let (large, long) = if face && self.species.hoofed() { (large * 0.62, 0.42) } else { (large, 1.0) };
         let fine = { let w = if horse { 0.006 } else { (0.0052 + 0.0018 * c.shag) * large }; cloud(off / w + lie * (along / (w * 7.0 * long)) + 50.0, seed + 11) };
@@ -224,7 +228,7 @@ impl Painter<'_> {
                     }
                 }
             }
-            Marks::Fields | Marks::Fox | Marks::Chamois | Marks::Deer | Marks::Boar => {}
+            Marks::Fields | Marks::Fox | Marks::Chamois | Marks::Deer | Marks::Boar | Marks::Bison | Marks::Bear => {}
             Marks::Calico => {
                 let a = clouds(s.p * 3.6 + 40.0, seed + 70);
                 let b = clouds(s.p * 3.1 + 80.0, seed + 71);
@@ -326,7 +330,7 @@ impl Painter<'_> {
 
         // Bones under a starved hide.
         if self.gaunt > 0.0 && matches!(s.part, Part::Trunk | Part::Fore) && h > 0.52 {
-            let there = step(-0.24, -0.12, s.p.z) * step(0.30, 0.2, s.p.z) * step(0.95, 0.86, h) * step(0.52, 0.62, h) * self.gaunt;
+            let there = step(-0.24, -0.12, s.p.z) * step(0.30, 0.2, s.p.z) * step(0.95, 0.86, h) * step(0.52, 0.62, h) * self.gaunt * if matches!(self.species, Species::Bear | Species::Bison) { 0.45 } else { 1.0 };
             let rib = 0.5 + 0.5 * sin((s.p.z * 1.0 + (h - 0.7) * 0.35) * TAU / 0.062);
             z += there * rib * 0.010;
             col *= 1.0 - there * 0.42 * (1.0 - rib);
@@ -402,6 +406,26 @@ impl Painter<'_> {
                 if self.young && !leg && !face && !tail { v = c.base.lerp(c.light, 0.3).lerp(c.dark, 0.75 * step(0.42, 0.58, 0.5 + 0.5 * sin((h + warp * 0.05) * TAU / 0.125))) }
                 v
             }
+            Marks::Bison => {
+                let cape = step(0.05, 0.30, s.p.z + warp * 0.12) * step(0.50, 0.72, h + warp * 0.10);
+                let mut v = c.base.lerp(c.dark, 0.45 * below + 0.25 * hair).lerp(c.light, 0.70 * cape * (0.55 + 0.45 * hair));
+                if leg { v = v.lerp(c.dark, 0.88 * step(0.58, 0.40, h + warp * 0.12)) }
+                if s.part == Part::Neck { v = v.lerp(c.dark, 0.9 * step(0.50, 0.66, s.p.z + warp * 0.10).max(step(0.74, 0.60, h + warp * 0.10))) }
+                if face || s.part == Part::Ear { v = c.dark.lerp(c.base, 0.25 * hair) }
+                // The lips are pale.
+                if face { v = v.lerp(c.light, 0.55 * step(0.325, 0.350, s.head.z + warp * 0.02)) }
+                if tail { v = v.lerp(c.dark, step(0.4, 0.7, s.t)) }
+                v
+            }
+            Marks::Bear => {
+                let tips = step(0.35, 0.85, hair + 0.3 * warp);
+                let front = step(0.05, 0.35, s.p.z + warp * 0.15) * step(0.55, 0.75, h);
+                let mut v = c.base.lerp(c.dark, 0.40 * below + 0.20).lerp(c.light, (0.22 + 0.30 * front) * tips);
+                if leg { v = v.lerp(c.dark, 0.80 * step(0.62, 0.34, h + warp * 0.14)) }
+                if face { v = c.base.lerp(c.light, 0.35 + 0.35 * step(0.17, 0.24, s.head.z + warp * 0.04)).lerp(c.dark, 0.35 * step(2.4, 1.5, s.eye)) }
+                if s.part == Part::Ear { v = c.base.lerp(c.dark, 0.4) }
+                v
+            }
             _ => return None,
         })
     }
@@ -412,7 +436,9 @@ impl Painter<'_> {
         col = col.lerp(grey * vec3(0.95, 1.0, 0.86), 0.55) * 0.88;
         if matches!(s.tint, Tint::Hoof | Tint::Nose) { return (col, z, rough) }
         // Hair has fallen out in fields.
-        let bald = step(0.55, 0.60, clouds(s.p * 4.2 + 100.0, seed + 100) + warp * 0.12 + (hair - 0.5) * 0.05);
+        let shaggy = matches!(self.species, Species::Bear | Species::Bison);
+        let from = if shaggy { 0.59 } else { 0.55 };
+        let bald = step(from, from + 0.05, clouds(s.p * 4.2 + 100.0, seed + 100) + warp * 0.12 + (hair - 0.5) * 0.05);
         let hide = rgb("#8a7d6c").lerp(rgb("#6d6a60"), cloud(s.p * 14.0, seed + 101)) * (0.85 + 0.25 * cloud(s.p * 60.0, seed + 102));
         col = col.lerp(hide, 0.85 * bald);
         z -= 0.002 * bald;
@@ -443,8 +469,8 @@ impl Painter<'_> {
         let pupil = match self.species {
             Species::Sheep | Species::Goat => vec2(q.x / 0.62, q.y / 0.22).length(),
             Species::Pig => r / 0.5,
-            Species::Horse | Species::Cow | Species::Deer => vec2(q.x / 0.52, q.y / 0.30).length(),
-            Species::Dog => r / 0.46,
+            Species::Horse | Species::Cow | Species::Deer | Species::Bison => vec2(q.x / 0.52, q.y / 0.30).length(),
+            Species::Dog | Species::Bear => r / 0.46,
             Species::Cat => vec2(q.x / 0.34, q.y / 0.66).length(),
         };
         let large = if self.species == Species::Cat { 0.90 } else { 0.78 };

@@ -196,7 +196,13 @@ pub fn build(k: &Animal) -> Result<Scene, Bad> {
     let on_head: Pull = ([s.bone("Head"), 0, 0, 0], [1.0, 0.0, 0.0, 0.0]);
     // Horns take their color from the place where a horse has that of its mane.
     let round = if k.triangles >= 4000 { 7 } else { 4 };
-    for rod in horns::horns(&s.head, kind.horns, kind.horn) {
+    let mut rods: Vec<(horns::Rod, Pull)> = horns::horns(&s.head, kind.horns, kind.horn).into_iter().map(|r| (r, on_head)).collect();
+    if s.claws && k.triangles >= 2500 {
+        for (name, at) in [("LeftFrontToes", s.fore), ("LeftHindToes", s.hind)] {
+            rods.extend(horns::claws(at, if name == "LeftFrontToes" { 1.0 } else { 0.65 }).into_iter().map(|r| (r, ([s.bone(name), 0, 0, 0], [1.0, 0.0, 0.0, 0.0]))));
+        }
+    }
+    for (rod, pull) in rods {
         let every = if k.triangles >= 4000 { 1 } else { 3 };
         let line: Vec<(Vec3, f32)> = rod.line.iter().step_by(every).copied().collect();
         let uv = |i: usize| vec2(0.14 + 0.13 * i as f32 / line.len() as f32, foot + 0.06);
@@ -215,7 +221,7 @@ pub fn build(k: &Animal) -> Result<Scene, Bad> {
                 for t in [[q, r, u], [q, u, v]] {
                     for x in [1.0f32, -1.0] {
                         let flip = vec3(x, 1.0, 1.0);
-                        for p in if x > 0.0 { t } else { [t[0], t[2], t[1]] } { colored(p.0 * flip, p.1 * flip, p.2, p.3, on_head) }
+                        for p in if x > 0.0 { t } else { [t[0], t[2], t[1]] } { colored(p.0 * flip, p.1 * flip, p.2, p.3, if x > 0.0 { pull } else { (pull.0.map(|b| s.other(b)), pull.1) }) }
                     }
                 }
             }

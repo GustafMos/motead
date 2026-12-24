@@ -47,15 +47,15 @@ impl Default for Build {
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Species { Horse, Dog, Cat, Cow, Pig, Sheep, Goat, Deer }
+pub enum Species { Horse, Dog, Cat, Cow, Pig, Sheep, Goat, Deer, Bison, Bear }
 
 impl Species {
     #[cfg(test)]
-    pub const ALL: [Species; 8] = [Species::Horse, Species::Dog, Species::Cat, Species::Cow, Species::Pig, Species::Sheep, Species::Goat, Species::Deer];
+    pub const ALL: [Species; 10] = [Species::Horse, Species::Dog, Species::Cat, Species::Cow, Species::Pig, Species::Sheep, Species::Goat, Species::Deer, Species::Bison, Species::Bear];
     /// Walks on hoofs: the legs of a horse and its ways of moving.
-    pub fn hoofed(self) -> bool { !matches!(self, Species::Dog | Species::Cat) }
+    pub fn hoofed(self) -> bool { !matches!(self, Species::Dog | Species::Cat | Species::Bear) }
     fn plan(self) -> &'static Plan {
-        match self { Species::Horse => &HORSE, Species::Dog => &DOG, Species::Cat => &CAT, Species::Cow => &plans::COW, Species::Pig => &plans::PIG, Species::Sheep => &plans::SHEEP, Species::Goat => &plans::GOAT, Species::Deer => &plans::DEER }
+        match self { Species::Horse => &HORSE, Species::Dog => &DOG, Species::Cat => &CAT, Species::Cow => &plans::COW, Species::Pig => &plans::PIG, Species::Sheep => &plans::SHEEP, Species::Goat => &plans::GOAT, Species::Deer => &plans::DEER, Species::Bison => &plans::BISON, Species::Bear => &plans::BEAR }
     }
     /// How far along the head the bare nose begins.
     pub fn bare(self) -> f32 { self.plan().bare }
@@ -312,6 +312,12 @@ pub struct Shape {
     pub beard: f32,
     /// How far the tail of the made shape stands off from where it hangs, radians.
     pub hang: f32,
+    /// Long hair on the front half only.
+    pub cape: bool,
+    pub claws: bool,
+    /// Where the toes of the front and the hind foot end.
+    pub fore: Vec3,
+    pub hind: Vec3,
 }
 
 fn turn(v: Vec3, a: f32) -> Vec3 { vec3(v.x, v.y * cos(a) - v.z * -sin(a), v.z * cos(a) - v.y * sin(a)) }
@@ -319,6 +325,9 @@ fn turn(v: Vec3, a: f32) -> Vec3 { vec3(v.x, v.y * cos(a) - v.z * -sin(a), v.z *
 pub fn shape(species: Species, b: &Build) -> Shape {
     let p = species.plan();
     let (horse, hoofed) = (species == Species::Horse, species.hoofed());
+    // A coat that is loose all around.
+    let furry = matches!(species, Species::Dog | Species::Bear);
+    let cattle = matches!(species, Species::Cow | Species::Bison);
     // Longer or shorter legs move all that is above them.
     let y = |v: f32| if v < p.elbow { v * b.legs } else { v + p.elbow * (b.legs - 1.0) };
     let withers = y(1.0);
@@ -327,8 +336,8 @@ pub fn shape(species: Species, b: &Build) -> Shape {
     // Trunk.
     let trunk: Vec<Ring> = p.trunk.iter().map(|&[z, top, low, wide, egg]| {
         let middle = exp(-((z + 0.08) / 0.26) * ((z + 0.08) / 0.26));
-        let low = low - b.belly * 0.09 * middle + b.gaunt * 0.045 * middle - b.fur * if species == Species::Dog { 0.045 } else { 0.03 * step(0.0, 0.35, z) } + if species == Species::Cat { (1.0 - b.bulk) * 0.35 } else { 0.0 };
-        let wide = wide * b.bulk * (1.0 + b.belly * 0.22 * middle - b.gaunt * 0.2 * (0.4 + middle)) + b.fur * if species == Species::Dog { 0.028 } else { 0.012 };
+        let low = low - b.belly * 0.09 * middle + b.gaunt * 0.045 * middle - b.fur * if furry { 0.045 } else { 0.03 * step(0.0, 0.35, z) } + if species == Species::Cat { (1.0 - b.bulk) * 0.35 } else { 0.0 };
+        let wide = wide * b.bulk * (1.0 + b.belly * 0.22 * middle - b.gaunt * 0.2 * (0.4 + middle)) + b.fur * if furry { 0.028 } else { 0.012 };
         let mut r = ring(z, y((top + low) * 0.5), 0.0, (top - low) * 0.5, (top - low) * 0.5, wide);
         r.egg = egg - b.belly * 0.15 * middle - b.gaunt * 0.25;
         r
@@ -415,7 +424,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
         let last = ear_line[i - 1];
         ear_line.push(last + way * long * if i == 1 { 0.32 } else { 0.2 });
     }
-    let width: &[f32] = if matches!(species, Species::Cow | Species::Deer) { &[0.55, 0.80, 1.0, 1.0, 0.78, 0.22] } else if hoofed && species != Species::Pig { &[0.66, 0.90, 1.0, 0.84, 0.50, 0.10] } else if b.droop > 0.5 { &[0.8, 0.85, 0.95, 1.0, 0.85, 0.35] } else { &[0.92, 0.98, 0.84, 0.62, 0.37, 0.06] };
+    let width: &[f32] = if species == Species::Bear { &[0.80, 0.98, 1.05, 1.02, 0.84, 0.46] } else if cattle || species == Species::Deer { &[0.55, 0.80, 1.0, 1.0, 0.78, 0.22] } else if hoofed && species != Species::Pig { &[0.66, 0.90, 1.0, 0.84, 0.50, 0.10] } else if b.droop > 0.5 { &[0.8, 0.85, 0.95, 1.0, 0.85, 0.35] } else { &[0.92, 0.98, 0.84, 0.62, 0.37, 0.06] };
     let across = |i: usize| { let along = (ear_line[(i + 1).min(5)] - ear_line[i.max(1) - 1]).normalize(); along.cross(open_to).normalize() };
     let thick = (0.0065 * b.head).max(0.006);
     let leaf: Vec<Ring> = ear_line.iter().zip(width).map(|(&at, w)| Ring { at, up: thick, down: thick, wide: (wide * w).max(thick), egg: 0.0 }).collect();
@@ -470,7 +479,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
 
     // Tail: hangs, and turns up by `curl` over its length. One that hangs close to the thighs is made standing off, or it
     // would grow together with the rump and pull its skin along; every move then lets it hang.
-    let hang = match species { Species::Cow => 1.15, Species::Pig | Species::Sheep => 0.9, Species::Goat | Species::Deer => 0.5, _ => 0.0 };
+    let hang = match species { Species::Cow | Species::Bison => 1.15, Species::Pig | Species::Sheep => 0.9, Species::Goat | Species::Deer => 0.5, _ => 0.0 };
     let (tz, ty, long, thick) = p.tail;
     let long = long * b.tail;
     let mut line = vec![vec3(0.0, y(ty) - 0.01, tz + 0.06), vec3(0.0, y(ty), tz)];
@@ -488,7 +497,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
     let rings: Vec<Ring> = line.iter().enumerate().map(|(i, &at)| {
         let t = i as f32 / m as f32;
         let bone = thick * (1.0 - t * if species == Species::Cat { 0.42 } else { 0.62 }) * if i < 2 { 1.25 } else if horse { 1.0 - 0.75 * step(1.0, 5.0, i as f32) } else { 1.0 };
-        let hair = b.brush * 0.075 * if species == Species::Cow { 0.6 * step(0.62, 0.85, t) } else { step(0.05, 0.4, t) } * (1.0 - 0.72 * step(0.7, 1.0, t));
+        let hair = b.brush * 0.075 * if cattle { 0.6 * step(0.62, 0.85, t) } else { step(0.05, 0.4, t) } * (1.0 - 0.72 * step(0.7, 1.0, t));
         // Hangs below the tail, where that is the front of the curve.
         Ring { at, up: bone + hair * 1.15, down: bone + hair * 0.55, wide: bone + hair * 0.62, egg: 0.0 }
     }).collect();
@@ -508,7 +517,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
     chains.push(Chain { part: Part::Trunk, bones: vec![pelvis, loin, chest], points: vec![spine(trunk[0].at.z), mid[1], mid[2], front] });
     let along = |t: f32| { let v = t * (n - 1) as f32; let i = (v as usize).min(n - 2); neck[i].at.lerp(neck[i + 1].at, v - i as f32) };
     // The neck turns deep between the shoulders, not at its upper edge.
-    let deep = if matches!(species, Species::Cow | Species::Sheep | Species::Goat | Species::Deer) { 0.07 } else { 0.0 };
+    let deep = if cattle || matches!(species, Species::Sheep | Species::Goat | Species::Deer) { 0.07 } else { 0.0 };
     let neck1 = add("Neck", Some(chest), along(0.12) - Vec3::Y * deep);
     let neck2 = add("Neck2", Some(neck1), along(0.55));
     let skull = add("Head", Some(neck2), at);
@@ -531,6 +540,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
         }
         chains.push(Chain { part, bones: of_left, points });
     }
+    let tip = |rows: &[&[[f32; 6]]]| { let [z, h, x, front, _, _] = *rows.last().and_then(|r| r.last()).expect("a foot"); vec3(x * (0.35 + 0.65 * b.bulk), y(h), z + front * 0.6) };
     let mut last = pelvis;
     let below = |k: f32| line[m].lerp(vec3(0.0, y(0.25), line[m].z), k);
     let places = if horse { [line[1], line[m / 2], line[m], below(0.45)] } else { [1, 3, 5, 8].map(|k| line[k]) };
@@ -538,7 +548,7 @@ pub fn shape(species: Species, b: &Build) -> Shape {
     let mut points: Vec<Vec3> = places.to_vec();
     points.push(if horse { vec3(0.0, y(0.25), line[m].z) } else { line[m] });
     chains.push(Chain { part: Part::Tail, bones: tail_bones, points });
-    Shape { body, bones, chains, eye, head, crest, tail: line, open: shut, back: withers, nose: p.skull[0][p.skull[0].len() - 1][0], flesh: match species { Species::Cat => 0.045, Species::Horse | Species::Dog => 0.022, _ => 0.040 }, fold: if matches!(species, Species::Horse | Species::Dog | Species::Cat) { 0.05 } else { 0.10 }, sleek: horse || matches!(species, Species::Cow | Species::Deer | Species::Goat), beard: b.beard, hang }
+    Shape { body, bones, chains, eye, head, crest, tail: line, open: shut, back: withers, nose: p.skull[0][p.skull[0].len() - 1][0], flesh: match species { Species::Cat => 0.045, Species::Horse | Species::Dog => 0.022, _ => 0.040 }, fold: if matches!(species, Species::Horse | Species::Dog | Species::Cat) { 0.05 } else { 0.10 }, sleek: horse || matches!(species, Species::Cow | Species::Deer | Species::Goat), beard: b.beard, hang, cape: species == Species::Bison, claws: species == Species::Bear, fore: tip(p.fore), hind: tip(p.hind) }
 }
 
 impl Shape {

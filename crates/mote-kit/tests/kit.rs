@@ -206,6 +206,13 @@ fn animals_bring_their_moves_and_differ() {
             assert!(has.contains(&"Eat".to_string()) && !has.contains(&"Sit".to_string()), "{of}{more}");
         }
     }
+    // The big ones threaten before they attack.
+    for (of, sits) in [("bison", false), ("bear", true)] {
+        for more in ["", r#", "age": "young""#, r#", "dead": true"#] {
+            let has = names(&format!(r#"{{"kind": "animal", "species": "{of}", "triangles": 500, "texture": 128{more}}}"#));
+            assert!(has.contains(&"Threat".to_string()) && has.contains(&"Sit".to_string()) == sits, "{of}{more}");
+        }
+    }
     let one = |seed: u32| build(&format!(r#"{{"kind": "animal", "breed": "house-cat", "seed": {seed}, "triangles": 500, "texture": 128}}"#)).unwrap();
     assert!(one(1) != one(2));
 }
