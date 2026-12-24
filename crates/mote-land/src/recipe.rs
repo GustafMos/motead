@@ -259,6 +259,9 @@ pub struct Place {
     /// How many metres lanes of the old centre bend aside at most. The houses follow in steps of a metre.
     #[serde(default)]
     pub bends: f32,
+    /// In narrow blocks the row at the wider street is built first, so that boulevards have houses on both sides.
+    #[serde(default)]
+    pub fronts: bool,
     /// Share of the houses `along` a road that show it their gable, with the door on the side to a long yard. They also
     /// stand less in line then, with some set far back.
     #[serde(default)]

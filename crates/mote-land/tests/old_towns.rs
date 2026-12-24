@@ -108,3 +108,29 @@ fn lanes_bend_and_the_houses_follow_them() {
     assert!(close > slanted.len(), "{close} walls along {} bent pieces", slanted.len());
     assert!(mine > 300, "{mine} houses");
 }
+
+/// Metres of the wide streets, inside the ring, that have no wall beside them, on average of a few towns.
+fn bare(recipe: &str) -> usize {
+    [5u64, 6, 7].iter().map(|&seed| {
+        let l = Land::new(Recipe::parse(recipe).unwrap(), seed);
+        let (site, at) = city(&l);
+        let mine: Vec<_> = l.houses.iter().filter(|h| h.site == site).collect();
+        let mut bare = 0;
+        for w in l.streets.iter().filter(|w| w.half > 5.0 && w.a.distance(at) < 300.0 && w.b.distance(at) < 300.0) {
+            let d = (w.b - w.a).normalize_or_zero();
+            for out in [DVec2::new(-d.y, d.x), DVec2::new(d.y, -d.x)] {
+                for k in 0..w.a.distance(w.b) as usize {
+                    let q = w.a + d * k as f64 + out * (w.half + w.walk + 4.0) as f64;
+                    if mine.iter().all(|h| h.distance(q) > 1.5) { bare += 1; }
+                }
+            }
+        }
+        bare
+    }).sum::<usize>() / 3
+}
+#[test]
+fn boulevards_have_houses_on_both_sides() {
+    let closed = RECIPE.replace(r#""around_market""#, r#""fronts": true, "around_market""#);
+    let (before, after) = (bare(RECIPE), bare(&closed));
+    assert!(after < before, "{before} m bare without, {after} m with `fronts`");
+}
