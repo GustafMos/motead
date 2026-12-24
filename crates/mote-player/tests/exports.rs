@@ -108,6 +108,20 @@ fn a_web_release_plays_like_the_project() {
     }
 }
 
+/// Both use the same player: the second must not build it anew while the first still reads it.
+#[test]
+fn two_web_exports_at_once() {
+    let (_, turn) = web_player(true, &mut vec![]).unwrap();
+    std::thread::scope(|s| {
+        let second = s.spawn(|| web_player(true, &mut vec![]).unwrap());
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        assert!(!second.is_finished(), "the second export did not wait");
+        drop(turn);
+        let (folder, _turn) = second.join().unwrap();
+        assert!(std::fs::read(folder.join("mote_player_bg.wasm")).unwrap().starts_with(b"\0asm"));
+    });
+}
+
 /// Another system made here: no scripts, because .NET cannot compile them for it.
 #[test]
 fn a_windows_release_plays_like_the_project() {
