@@ -28,6 +28,34 @@ towns and plants are then made on it as always, and the bands say what grows whe
 picture, and `out.json` with its metres. The picture has the small bumps in it already and the land adds its own again, so
 a land that goes out and comes back is a little rougher; the towns can land in other places.
 
+## Borders and obstacles
+
+Without these keys a land simply ends, and one can walk straight across it. With them a way is rarely straight, yet
+every place can be reached on foot.
+
+```json
+"edge": {"inset": 1300, "river_half": 62, "bridges": 5, "wall": 1100, "climbs": 4, "refuge": "hut"},
+"barriers": [{"kind": "wall", "between": ["hills", "plain"], "breaches": 4500},
+             {"kind": "mines", "between": ["plain", "coast"], "width": 190}],
+"bridges_down": 0.85,
+"forests": [{"names": ["Deep Wood"], "count": 2, "radius": [1400, 2300], "bands": ["hills"]}]
+```
+
+- `edge` puts a river too fast to swim along the -x and the +x side, with roads to broken bridges, and a wall of rock
+  along the -z side. `climbs` trails go up the wall and end there, past a place of the kind `refuge`. The +z side is
+  left to the last band, usually the sea.
+- `barriers` run between two bands: a wall with gates where roads pass and a breach now and then, or a belt of mines
+  with boards at its edge. Roads through mines are clear.
+- `bridges_down` breaks this share of the bridges, but none without which some place could not be reached. Small rivers
+  get fords far from the bridges.
+- `forests` are dense and have names. A place with `"yards": true` stands on trodden ground instead of on a meadow.
+
+The engine says where all this is and the game says what it does to people: `Land.Edges`, `Land.Bridges`,
+`Land.Mines(point)`, `Land.Forests`, and `edge`, `forest`, `woods` and `water` in `Land.Info(point)`. `Land.Route` keeps
+to bridges, fords, gates and breaches and goes around mines and great forests where that is not much longer; its points
+are 100 m apart, so a game that shows the way finds the bridge between two of them with `Land.Bridges`.
+How much longer the ways of a recipe are: `cargo run --release -p mote-land --example ways -- <recipe.json> <seed>`.
+
 ## What is saved
 
 The recipe's path, the seed, which chunks are loaded, changed cells, felled trees and people. The land
@@ -83,8 +111,9 @@ Everyone has one record for ever; nobody is made or removed by coming near. A pe
 
 `LandMesh3D` nodes draw `ground`, `water`, `houses` (with bridges and rails), `trees` (with bushes),
 `plants` and `rocks`, each with its own material. Plants are drawn up to 290 m away and shrink one by one
-before that; give that node `cast_shadow = false`. Squares get larger with the distance; one is made per picture and the coarser one stays until
-then. `detail` sets how far fine ones reach: 2 on a computer, 1 for phones. The shader gets measures:
+before that; give that node `cast_shadow = false`. Squares get larger with the distance. Threads make them, nearest first, and the coarser one
+stays until then; only within 110 m times `detail` a picture waits for them, so that a jump never shows a bare place.
+In a browser there are no threads and the picture makes them itself. `detail` sets how far fine ones reach: 2 on a computer, 1 for phones. The shader gets measures:
 
 | Part | `uv` | `color` | `custom.x` |
 |---|---|---|---|
@@ -123,8 +152,8 @@ ferns in woods, gravel and boulders where it is stony. The same plants, rocks an
 Four cores without a graphics card, 30 km, 30,000 people, somebody who moves 7 m/s through a city and out:
 0.07 ms in the middle tick, 99 % under 3 ms, the slowest 4 ms, at most 2,900 units at once
 (`--example people`). Snapshot 420 to 810 KB in under 1 ms; going back takes about 60 ms. Making the land
-takes 0.7 s, the first picture 3 s, a later one 3 ms, with single ones up to 30 ms while new country comes
-into view. The speed of a graphics card and of a phone has not been measured: with `detail` 2 a picture
+takes 0.7 s, or 4.6 s for 60 km with borders. The first picture takes 0.5 s, one after a jump of 5 km 0.3 s, and
+choosing the squares 2 ms while the camera moves (`--example jumps`); what is far away is complete after 2 s. The speed of a graphics card and of a phone has not been measured: with `detail` 2 a picture
 has 1 to 3.5 million triangles.
 
 ## Not there yet

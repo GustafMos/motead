@@ -85,6 +85,8 @@ pub struct Works {
     pub ends: Vec<[f32; 2]>,
     /// Which road each belongs to: pieces that go straight on share a number.
     pub(crate) line: Vec<u32>,
+    /// Whether that road begins and ends with this piece.
+    pub(crate) tips: Vec<(bool, bool)>,
     pub(crate) near: Bins,
 }
 impl Works {
@@ -96,6 +98,7 @@ impl Works {
         }
         let ends = all.iter().map(|b| if let Built::Way { a, b, .. } = b { [height(*a), height(*b)] } else { [0.0; 2] }).collect();
         let mut line: Vec<u32> = (0..all.len() as u32).collect();
+        let mut tips = vec![(true, true); all.len()];
         let mut starts: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
         let key = |p: DVec2| ((p.x * 4.0).round() as i64, (p.y * 4.0).round() as i64);
         let from = |i: usize| if let Built::Way { a, b, half, .. } = all[i] { (a, b, half) } else { (DVec2::ZERO, DVec2::ZERO, 0.0) };
@@ -115,10 +118,11 @@ impl Works {
                 let (c, d, wide) = from(*k);
                 if wide == half && (d - c).normalize_or_zero().dot(way) > 0.999 {
                     line[*k] = line[i];
+                    (tips[i].1, tips[*k].0) = (false, false);
                 }
             }
         }
-        Works { all, ends, line, near }
+        Works { all, ends, line, tips, near }
     }
     /// A floor or cleared ground is this near to a place.
     pub fn is_near(&self, p: DVec2, metres: f32) -> bool {

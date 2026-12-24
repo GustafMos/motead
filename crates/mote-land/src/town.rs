@@ -1,7 +1,7 @@
 //! Streets and houses. Houses stand on whole metres and are turned by quarters, as the ground that
 //! crowds walk on is made of squares.
 
-use crate::network::Network;
+use crate::network::{Network, Site};
 use crate::noise::{fbm, noise, Rng};
 use crate::recipe::{Layout, Recipe, Road};
 use crate::relief::Relief;
@@ -63,13 +63,15 @@ pub struct Towns<'a> {
     l: &'a Relief,
     pub streets: Vec<Street>,
     pub houses: Vec<House>,
+    /// Open squares: middle and half size.
+    pub squares: Vec<(DVec2, DVec2)>,
     /// First house and street of the place that is being built.
     first: (usize, usize),
 }
 
 impl<'a> Towns<'a> {
     pub fn new(r: &'a Recipe, l: &'a Relief, n: &mut Network) -> Towns<'a> {
-        let mut me = Towns { r, l, streets: vec![], houses: vec![], first: (0, 0) };
+        let mut me = Towns { r, l, streets: vec![], houses: vec![], squares: vec![], first: (0, 0) };
         for i in 0..n.sites.len() {
             me.first = (me.houses.len(), me.streets.len());
             let mut rng = Rng::new(l.seed, 5000, i as i64);
@@ -101,7 +103,11 @@ impl<'a> Towns<'a> {
         let h = &self.r.houses[kind];
         let half = if quarter % 2 == 0 { DVec2::new(h.width as f64, h.depth as f64) } else { DVec2::new(h.depth as f64, h.width as f64) } / 2.0;
         let house = House { kind, site, at: at.round(), y: 0.0, quarter, half, seed: rng.next() };
-        let corners = [DVec2::ZERO, DVec2::ONE, DVec2::new(1.0, -1.0), DVec2::new(-1.0, 1.0), DVec2::NEG_ONE].map(|c| self.l.base(house.at + c * half));
+        if self.l.lines.iter().any(|w| w.off(house.at).abs() < half.max_element() + 6.0 + if w.kind == crate::recipe::BarrierKind::Mines { w.half } else { 0.0 }) {
+            return false;
+        }
+        let shelf = n.shelves.iter().find(|s| s.0.distance(house.at) + half.length() * 0.7 < s.1 as f64);
+        let corners = [DVec2::ZERO, DVec2::ONE, DVec2::new(1.0, -1.0), DVec2::new(-1.0, 1.0), DVec2::NEG_ONE].map(|c| shelf.map_or_else(|| self.l.base(house.at + c * half), |s| s.2));
         let (lo, hi) = corners.iter().fold((f32::MAX, f32::MIN), |(l, h), c| (l.min(*c), h.max(*c)));
         if lo < 1.0 || hi - lo > 5.5 || self.l.rivers_at(house.at).any(|(w, d, _)| d < w[0].half + half.max_element() as f32 + 8.0) {
             return false;
@@ -137,9 +143,9 @@ impl<'a> Towns<'a> {
         true
     }
 
-    fn pick(&self, place: usize, rng: &mut Rng) -> Option<usize> {
-        let p = &self.r.places[place];
-        (!p.houses.is_empty()).then(|| self.r.house(&p.houses[rng.weighted(p.houses.iter().map(|h| h.1))].0))
+    fn pick(&self, s: &Site, rng: &mut Rng) -> Option<usize> {
+        let p = &self.r.places[s.place];
+        (!p.houses.is_empty()).then(|| self.r.house_in(s.band, self.r.house(&p.houses[rng.weighted(p.houses.iter().map(|h| h.1))].0)))
     }
 
     fn streets(&mut self, n: &mut Network, site: usize, rng: &mut Rng) {
@@ -196,7 +202,8 @@ impl<'a> Towns<'a> {
         let next = |v: &[f64]| *v.iter().find(|x| **x > 0.0).unwrap_or(&60.0);
         let (sx, sz) = (next(&xs), next(&zs));
         let middle = s.at + DVec2::new(sx, sz) / 2.0;
-        let mut once = p.once.iter().map(|h| self.r.house(h));
+        self.squares.push((middle, DVec2::new(sx, sz) / 2.0));
+        let mut once = p.once.iter().map(|h| self.r.house_in(s.band, self.r.house(h)));
         if let Some(k) = once.next() {
             self.put(n, site, k, middle + DVec2::new(0.0, sz * 0.5 - 6.0 - self.r.houses[k].depth as f64 / 2.0), 0, rng);
         }
@@ -209,7 +216,7 @@ impl<'a> Towns<'a> {
             for side in [along.perp(), -along.perp()] {
                 let mut at = 5.0 + rng.range(0.0, 3.0) as f64;
                 while at < length - 8.0 {
-                    let Some(kind) = once.last().copied().or_else(|| self.pick(s.place, rng)) else { return };
+                    let Some(kind) = once.last().copied().or_else(|| self.pick(&s, rng)) else { return };
                     let h = &self.r.houses[kind];
                     let q = t.a + along * (at + h.width as f64 / 2.0) + side * (t.half as f64 + 2.2 + h.depth as f64 / 2.0);
                     let far = (q.distance(s.at) / r) as f32;
@@ -231,7 +238,7 @@ impl<'a> Towns<'a> {
     fn along(&mut self, n: &Network, site: usize, rng: &mut Rng) {
         let s = n.sites[site].clone();
         let p = &self.r.places[s.place];
-        let mut once: Vec<usize> = p.once.iter().rev().map(|h| self.r.house(h)).collect();
+        let mut once: Vec<usize> = p.once.iter().rev().map(|h| self.r.house_in(s.band, self.r.house(h))).collect();
         let mut spots: Vec<(DVec2, DVec2, Road)> = vec![];
         for w in &n.near_roads[site] {
             let w = &n.roads[*w];
@@ -245,7 +252,7 @@ impl<'a> Towns<'a> {
         for (at, along, road) in spots {
             for side in [along.perp(), -along.perp()] {
                 for row in 0..2 {
-                    let Some(kind) = once.last().copied().or_else(|| self.pick(s.place, rng)) else { return };
+                    let Some(kind) = once.last().copied().or_else(|| self.pick(&s, rng)) else { return };
                     let far = (at.distance(s.at) / s.radius as f64) as f32;
                     let chance = if once.is_empty() { p.dense * (1.0 - 0.6 * far) * [1.0, 0.35][row] } else { 1.0 };
                     let h = &self.r.houses[kind];
@@ -262,7 +269,7 @@ impl<'a> Towns<'a> {
         let s = n.sites[site].clone();
         let turn = rng.below(4);
         for (i, h) in self.r.places[s.place].once.iter().enumerate() {
-            let kind = self.r.house(h);
+            let kind = self.r.house_in(s.band, self.r.house(h));
             for k in 0..8 {
                 let q = (i + turn + k) % 4;
                 let d = front(q as u8);

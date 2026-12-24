@@ -18,7 +18,7 @@ use mote_crowd::{Cell, Crowd, Given};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::sync::Arc;
 
 type At = (i32, i32);
 
@@ -28,10 +28,15 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.load_now", sig: "(point: Vec3, radius: Float = 200)", doc: "Load the ground around a point at once, before units are put there. For starts and jumps; it can take a moment." },
     GlobalDef { name: "land.is_loaded", sig: "(point: Vec3) -> Bool", doc: "Units can walk there now." },
     GlobalDef { name: "land.height", sig: "(point: Vec3) -> Float", doc: "Height of the ground anywhere, loaded or not." },
-    GlobalDef { name: "land.info", sig: "(point: Vec3) -> Map", doc: "`country`: name of the band of the recipe, `place`: name of the town, village or farm there or \"\", `loaded`." },
-    GlobalDef { name: "land.sketch", sig: "(corner: Vec3, metres: Float, cells: Int) -> List", doc: "A square of the land for a map, from its corner with the smallest x and z: rows of letters, `~` water, `=` road, `-` track, `#` rails, `p` paved, `w` woods, `f` field, `r` bare rock, `.` meadow. At most 256 cells wide." },
+    GlobalDef { name: "land.info", sig: "(point: Vec3) -> Map", doc: "`country`: name of the band of the recipe, `place`: name of the town, village or farm there or \"\", `loaded`, `edge`: \"river\", \"wall\", \"beyond\" or \"\", `forest`: name of the great forest there, `woods`: 0 to 1, `water`: \"river\", \"rapids\", \"sea\" or \"\"." },
+    GlobalDef { name: "land.size", sig: "() -> Float", doc: "Metres from edge to edge." },
+    GlobalDef { name: "land.mines", sig: "(point: Vec3) -> Float", doc: "How thick mines lie there, 0 to 1. Never on roads." },
+    GlobalDef { name: "land.forests", sig: "() -> List", doc: "The great forests as maps: name, position, radius." },
+    GlobalDef { name: "land.edges", sig: "() -> List", doc: "What ends or divides the land, as maps with `kind`. \"river\": `points` on the water in the direction it runs, `half` of the width at each. \"bridge\": `bank`, `end` (both on the deck; the way over is gone), `last` (at the side of the land). \"gap\": a way through a wall, `position`, `half` of its width, `road` leads through. \"ford\": `position`. \"climb\": `foot`, `points`, `iron` (point from where it is steep), `refuge` (position of the place on it, or null), `end`." },
+    GlobalDef { name: "land.bridges", sig: "() -> List", doc: "Bridges of roads and tracks that lead across, each a list of points on the deck from the ground before it to the ground behind it. What is left of broken ones is in `edges`." },
+    GlobalDef { name: "land.sketch", sig: "(corner: Vec3, metres: Float, cells: Int) -> List", doc: "A square of the land for a map, from its corner with the smallest x and z: rows of letters, `~` water, `=` road, `-` track, `#` rails, `p` paved, `w` woods, `f` field, `r` bare rock, `|` wall, `,` ford, `.` meadow. At most 256 cells wide." },
     GlobalDef { name: "land.places", sig: "(kind: Str = \"\") -> List", doc: "Towns, villages and farms as maps: name, kind, position, radius, people. `kind` is a name of the recipe's `places`." },
-    GlobalDef { name: "land.houses", sig: "(point: Vec3, radius: Float) -> List", doc: "Houses as maps: id, kind, position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls." },
+    GlobalDef { name: "land.houses", sig: "(point: Vec3, radius: Float) -> List", doc: "Houses as maps: id, kind, style (kind of the recipe, which can be a variety of another), position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls." },
     GlobalDef { name: "land.show_house", sig: "(id: Int, visible: Bool = true)", doc: "Leave a house out of the picture near the camera, because the game shows its rooms or a model instead." },
     GlobalDef { name: "land.mow", sig: "(point: Vec3, radius: Float)", doc: "No grass, flowers or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again." },
     GlobalDef { name: "land.build", sig: "(works: List)", doc: "What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with `kind`: \"road\" or \"track\" with `from`, `to` and `width`; \"floor\" with `position`, `size` and `turn` in degrees, level ground for a house at the height of the position; \"clear\" with the same, where no trees, boulders and crops are; \"paved\" too, set with stones as in a town. Part of saves." },
@@ -84,7 +89,7 @@ struct Chunk {
 
 #[derive(Default)]
 pub struct Lands {
-    pub land: Option<Rc<Land>>,
+    pub land: Option<Arc<Land>>,
     path: String,
     seed: i64,
     loaded: BTreeSet<At>,
@@ -140,7 +145,7 @@ impl Lands {
         }
         // Going back in time or loading a game usually stays in the same land.
         if self.land.as_ref().is_none_or(|l| l.seed != seed as u64 || l.recipe != recipe) {
-            self.land = Some(Rc::new(Land::new(recipe, seed as u64)));
+            self.land = Some(Arc::new(Land::new(recipe, seed as u64)));
             self.made.clear();
             *self.view.get_mut() = View::default();
             self.heights.get_mut().clear();
@@ -172,8 +177,7 @@ impl Lands {
     }
     /// Change what is built. Ground that is loaded comes anew, with the cells that were changed on it.
     fn build(&mut self, crowd: Option<&mut Crowd>, all: Vec<Built>) {
-        // Nobody else holds the land between two calls.
-        let Some(land) = self.land.as_mut().and_then(Rc::get_mut) else { return };
+        let Some(land) = &self.land else { return };
         let areas = land.build(all);
         if areas.is_empty() {
             return;
@@ -185,9 +189,7 @@ impl Lands {
         }).collect();
         self.made.retain(|c, _| !touched.contains(c));
         self.heights.get_mut().clear();
-        if let Some(land) = &self.land {
-            self.view.get_mut().renew(land, &self.felled, &areas);
-        }
+        self.view.get_mut().renew(land, &self.felled, &areas);
         if let Some(crowd) = crowd {
             for c in touched.into_iter().filter(|c| self.loaded.contains(c)).collect::<Vec<_>>() {
                 self.drop_chunk(crowd, c);
@@ -285,9 +287,30 @@ impl Lands {
             "land.height" => return Ok(land.height(point(0)?).into()),
             "land.info" => {
                 let p = point(0)?;
+                let s0 = land.surface(p, 2.0, 2, crate::ground::For::Sight);
+                let edge = land.edge(p);
+                let forest = if land.forest(p) > 0.5 { land.network.forests.iter().min_by(|a, b| a.at.distance(p).total_cmp(&b.at.distance(p))).map_or("", |f| f.name.as_str()) } else { "" };
+                let water = if edge == "river" { "rapids" } else if s0.river[0] < 0.0 { "river" } else if s0.height[0] < 0.0 { "sea" } else { "" };
                 let s = land.network.sites.iter().find(|s| s.at.distance(p) < s.radius as f64 * 1.1);
-                return Ok(map([("country", land.band(p).into()), ("place", s.map_or("", |s| s.name.as_str()).into()), ("loaded", self.loaded.contains(&chunk_of(p)).into())]));
+                return Ok(map([("country", land.band(p).into()), ("place", s.map_or("", |s| s.name.as_str()).into()), ("loaded", self.loaded.contains(&chunk_of(p)).into()), ("edge", edge.into()), ("forest", forest.into()), ("woods", s0.woods[0].into()), ("water", water.into())]));
             }
+            "land.size" => return Ok((land.half() * 2.0).into()),
+            "land.mines" => return Ok(land.mines(point(0)?).into()),
+            "land.forests" => return Ok(list(land.network.forests.iter().map(|f| map([("name", f.name.as_str().into()), ("position", ground(f.at).into()), ("radius", f.radius.into())])))),
+            "land.edges" => {
+                let v = |p: DVec2, y: f32| Vec3::new(p.x as f32, y, p.y as f32);
+                let n = &land.network;
+                let mut out: Vec<Value> = land.relief.rims.iter().map(|r| map([("kind", "river".into()), ("points", list(r.iter().map(|p| v(p.at, p.level)))), ("half", list(r.iter().map(|p| p.half)))])).collect();
+                out.extend(n.broken.iter().map(|b| map([("kind", "bridge".into()), ("bank", v(b.bank, b.y).into()), ("end", v(b.end, b.y).into()), ("last", b.last.into())])));
+                out.extend(n.gaps.iter().map(|g| map([("kind", "gap".into()), ("position", ground(g.0).into()), ("half", g.1.into()), ("road", g.2.into())])));
+                out.extend(land.relief.fords.iter().map(|f| map([("kind", "ford".into()), ("position", ground(*f).into())])));
+                out.extend(n.climbs.iter().map(|c| {
+                    let w = &n.roads[c.road].points;
+                    map([("kind", "climb".into()), ("foot", v(c.foot, w[0].y).into()), ("points", list(w.iter().map(|p| v(p.at, p.y)))), ("iron", (c.iron as i64).into()), ("refuge", c.refuge.map_or(Value::Nil, |s| ground(n.sites[s].at).into())), ("end", v(c.end, w[w.len() - 1].y).into())])
+                }));
+                return Ok(list(out));
+            }
+            "land.bridges" => return Ok(list(land.network.bridges().iter().map(|b| list(b.iter().map(|p| Vec3::new(p.at.x as f32, p.y, p.at.y as f32)))))),
             "land.sketch" => {
                 let (p, wide, n) = (point(0)?, a[1].as_f64(), a[2].as_i64());
                 if !(2..=256).contains(&n) || !(wide > 0.0 && wide <= land.half() * 2.0) {
@@ -308,7 +331,7 @@ impl Lands {
                     let h = &land.houses[i as usize];
                     let v = |q: DVec2| Vec3::new(q.x as f32, h.y, q.y as f32);
                     let size = Vec3::new(h.half.x as f32 * 2.0, land.recipe.houses[h.kind].height, h.half.y as f32 * 2.0);
-                    map([("id", (i as i64).into()), ("kind", land.recipe.houses[h.kind].name.as_str().into()), ("position", v(h.at).into()), ("size", size.into()), ("quarter", (h.quarter as i64).into()), ("door", v(h.door()).into()), ("color", crate::draw::walls(&land.recipe.houses[h.kind], &mut crate::draw::looks(h)).0.into())])
+                    map([("id", (i as i64).into()), ("kind", land.recipe.houses[h.kind].like.as_ref().unwrap_or(&land.recipe.houses[h.kind].name).as_str().into()), ("style", land.recipe.houses[h.kind].name.as_str().into()), ("position", v(h.at).into()), ("size", size.into()), ("quarter", (h.quarter as i64).into()), ("door", v(h.door()).into()), ("color", crate::draw::walls(&land.recipe.houses[h.kind], &mut crate::draw::looks(h)).0.into())])
                 })));
             }
             "land.trees" => {
@@ -486,8 +509,8 @@ impl Module for Lands {
             return vec![];
         }
         let mut out = bincode::serialize(&Saved { recipe: self.path.clone(), seed: self.seed, loaded: self.loaded.clone(), changes: self.changes.clone(), felled: self.felled.clone(), hidden: self.hidden.clone(), folk: self.folk.save() }).expect("plain data");
-        if let Some(l) = self.land.as_ref().filter(|l| !l.built.all.is_empty()) {
-            out.extend(bincode::serialize::<SavedWorks>(&l.built.all).expect("plain data"));
+        if let Some(l) = self.land.as_ref().filter(|l| !l.built().all.is_empty()) {
+            out.extend(bincode::serialize::<SavedWorks>(&l.built().all).expect("plain data"));
         }
         out
     }

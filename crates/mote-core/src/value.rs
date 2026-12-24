@@ -98,7 +98,7 @@ impl Ty {
     }
 }
 
-#[derive(Clone, PartialEq, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub enum Value {
     #[default]
     Nil,
@@ -115,6 +115,28 @@ pub enum Value {
     Node(NodeId),
     List(Arc<Vec<Value>>),
     Map(Arc<BTreeMap<String, Value>>),
+}
+
+impl PartialEq for Value {
+    fn eq(&self, o: &Value) -> bool {
+        use Value::*;
+        match (self, o) {
+            (Nil, Nil) => true,
+            (Bool(a), Bool(b)) => a == b,
+            (Int(a), Int(b)) => a == b,
+            (Float(a), Float(b)) => a == b,
+            (Str(a), Str(b)) => a == b,
+            (Vec2(a), Vec2(b)) => a == b,
+            (Vec3(a), Vec3(b)) => a == b,
+            (Vec4(a), Vec4(b)) | (Color(a), Color(b)) => a == b,
+            (Quat(a), Quat(b)) => a == b,
+            (Node(a), Node(b)) => a == b,
+            // Shared parts need no look inside: large data in which one entry changed is compared in no time.
+            (List(a), List(b)) => Arc::ptr_eq(a, b) || a == b,
+            (Map(a), Map(b)) => Arc::ptr_eq(a, b) || a == b,
+            _ => false,
+        }
+    }
 }
 
 macro_rules! from_impl {

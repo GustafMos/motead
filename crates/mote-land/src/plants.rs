@@ -39,6 +39,7 @@ const ROCK: i32 = 6;
 impl Land {
     /// Boulders of a chunk. `s` is its surface at any fineness.
     pub fn rocks(&self, c: (i32, i32), s: &Surface) -> Vec<RockAt> {
+        let built = self.built();
         let many = CHUNK / ROCK;
         let corner = DVec2::new(c.0 as f64, c.1 as f64) * CHUNK as f64;
         let mut out = vec![];
@@ -57,11 +58,14 @@ impl Land {
             let shore = smoothstep(6.0, 1.5, y.abs()) * stony;
             let bank = smoothstep(9.0, 0.0, river.abs()) * 0.35;
             let want = (0.02 + heap * (stony * 0.75 + smoothstep(0.25, 0.7, steep) * 0.5 + smoothstep(1100.0, 1700.0, y) * 0.3)).max(shore * 0.5 * (0.3 + heap)).max(bank);
-            if chance > want || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 3.5) || self.built.is_near(at, 3.5) {
+            if chance > want || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 3.5) || built.is_near(at, 3.5) {
                 continue;
             }
             // Many small ones, few as large as a cart.
             let large = lerp(0.38, 1.4 + stony * 1.3 + steep.min(1.0) * 1.8, size * size * size) * if river < 6.0 && y > 3.0 { 0.7 } else { 1.0 };
+            if large > 0.7 && self.network.shelves.iter().any(|c| c.0.distance(at) < c.1 as f64 + 4.0) {
+                continue;
+            }
             let half = Vec3::new(large * rng.range(0.8, 1.35), large * rng.range(0.55, 1.0), large * rng.range(0.75, 1.1));
             out.push(RockAt { at, y: y - half.y * 0.25, half, turn: rng.range(0.0, 6.28), seed: rng.next() });
         }
@@ -114,7 +118,8 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
     let mut f = Field { b: Build::default(), s, corner };
     let houses: Vec<_> = land.near_houses.within(corner, corner + size).into_iter().map(|i| land.houses[i as usize]).collect();
     let mown: Vec<_> = mown.iter().filter(|m| m.0.clamp(corner, corner + size).distance(m.0) < m.1).collect();
-    let built = |p: DVec2| mown.iter().any(|m| m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.7) || land.built.has_floor(p, 0.7);
+    let works = land.built();
+    let built = |p: DVec2| mown.iter().any(|m| m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.7) || works.has_floor(p, 0.7);
     let warm = { let m = mix(&land.recipe, seed, corner + size / 2.0); let b = &land.recipe.bands[if m.2 < 0.5 { m.0 } else { m.1 }]; (b.stony > 0.6, b.relief < 60.0) };
     const CELL: f64 = 1.15;
     let many = (size / CELL) as i64;
@@ -202,16 +207,19 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
                     continue;
                 }
                 let own = rng.next() as u32;
+                // Nobody sows with a ruler: anywhere along the row, a little beside it, and weeds stand where they like.
+                let (aside, ahead) = match crop { 1 => (0.1, 1.2), 5 if sunny => (0.2, 0.6), 5 => (0.08, 1.2), 4 => (0.16, 1.4), 3 => (0.14, 0.55), _ => (1.1, 1.1) };
+                let at = at + across * rng.range(-aside, aside) as f64 + along * rng.range(-ahead, ahead) as f64;
                 let turn = libm::atan2f(along.y as f32, along.x as f32) + rng.range(-0.08, 0.08);
                 let tone = rng.range(0.86, 1.14);
                 match crop {
                     1 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.85, 1.05), rng.range(0.12, 0.3), ink("#c4a766", tone, sort::GRAIN), own),
                     5 if sunny => f.pair(at, turn, long as f32, rng.range(1.2, 1.6), rng.range(0.35, 0.6), ink("#f2bd22", tone, sort::SUNFLOWER), own),
                     5 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.6, 0.8), rng.range(0.2, 0.4), ink("#8a9550", tone, sort::GRAIN), own),
-                    4 => f.pair(at, turn, long as f32, rng.range(0.16, 0.26), 0.4, ink("#b89f68", tone, sort::GRAIN), own),
+                    4 => f.pair(at, turn, long as f32 * rng.range(0.45, 1.05), rng.range(0.14, 0.27), 0.4, ink("#b89f68", tone, sort::GRAIN), own),
                     3 => {
                         // Roots of every size, not quite in line; some never came up.
-                        if rng.f() < 0.12 {
+                        if rng.f() < 0.2 {
                             continue;
                         }
                         let green = ink("#5a7238", tone * rng.range(0.8, 1.15), sort::LEAFY);
@@ -236,7 +244,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
 /// They are made of the same leaves as trees. `full` for close by.
 pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: bool, b: &mut Build) {
     const CELL: f64 = 3.2;
-    let seed = land.seed;
+    let (seed, built) = (land.seed, land.built());
     let many = (size / CELL) as i64;
     let first = (corner / CELL).floor();
     let warm = { let m = mix(&land.recipe, seed, corner + size / 2.0); land.recipe.bands[if m.2 < 0.5 { m.0 } else { m.1 }].stony > 0.6 };
@@ -256,7 +264,7 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
         let row = if s.value(&s.crop, at) > 0.0 || hedge > -2.0 && hedge < 0.0 { smoothstep(-0.25, 0.1, noise(seed ^ 343, at.x / 90.0, at.y / 90.0)) * 0.95 } else { 0.0 };
         let edge = smoothstep(0.04, 0.12, woods) * smoothstep(0.55, 0.25, woods) * 0.6;
         let want = row.max(edge).max(smoothstep(9.0, 2.0, river) * thicket * 0.55).max(if warm { 0.1 + thicket * 0.5 } else { 0.012 + thicket * 0.12 }).max(if woods > 0.3 { 0.09 } else { 0.0 }) * smoothstep(1950.0, 1500.0, y);
-        if dice > want || land.near_houses.at(at).iter().any(|h| land.houses[*h as usize].distance(at) < 1.8) || land.built.is_near(at, 1.8) {
+        if dice > want || land.near_houses.at(at).iter().any(|h| land.houses[*h as usize].distance(at) < 1.8) || built.is_near(at, 1.8) {
             continue;
         }
         let r = rng.range(0.6, 1.35) * if row > 0.3 { 1.25 } else { 1.0 };

@@ -15,7 +15,7 @@
 #![forbid(unsafe_code)]
 pub mod bins;
 pub mod built;
-mod draw;
+pub mod draw;
 pub mod folk;
 pub mod ground;
 pub mod heights;

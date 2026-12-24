@@ -232,7 +232,7 @@ fn drawing_covers_the_land_and_changes_nothing() {
     for i in 0..60 {
         let eye = v + Vec3::new(i as f32 * 30.0, 80.0, 0.0);
         let area: f64 = w.made(ground, eye).iter().map(|m| (m.at.custom[0] as f64 * 32.0).powi(2)).sum();
-        assert_eq!(area, 32768.0f64.powi(2), "picture {i}");
+        assert_eq!(area, 65536.0f64.powi(2), "picture {i}");
     }
     assert_eq!(w.state_hash(), before);
     // Everyone is drawn once, near or far.
