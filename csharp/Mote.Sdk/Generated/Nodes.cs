@@ -1398,7 +1398,7 @@ public partial class Camera3D : Node3D
     public float Near { get => Prop.Float(this, 17); set => Prop.Set(this, 17, value); }
     /// <summary>Farthest visible distance. Range 0.1..10000000. Default 1000.</summary>
     public float Far { get => Prop.Float(this, 18); set => Prop.Set(this, 18, value); }
-    /// <summary>Places that should stay in sight as [[x, y, z, radius], ...], the first 16. Shaders open up in front of them with <c>revealed</c>. Reading gives a copy; assign it again to change it. Default [].</summary>
+    /// <summary>Places that should stay in sight as [[x, y, z, radius], ...], the first 16. A fifth number from 0 to 1 says how far it is open, to fade one in. Shaders open up in front of them with <c>revealed</c>. Reading gives a copy; assign it again to change it. Default [].</summary>
     public List<Variant> Reveal { get => Prop.Variant(this, 19).ToList<Variant>(); set => Prop.Set(this, 19, Variant.FromList(value)); }
     /// <summary>How much of what opens for <c>reveal</c> also lets the light of the sun through, so that such a place in a wood is not dark. 0 keeps the whole shadow. Range 0..1. Default 0.</summary>
     public float RevealLight { get => Prop.Float(this, 20); set => Prop.Set(this, 20, value); }
