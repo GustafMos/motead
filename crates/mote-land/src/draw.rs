@@ -279,9 +279,9 @@ impl View {
     }
 
     /// Read the meshes of houses close by. Without this call all houses are simple.
-    pub fn load_models(&mut self, land: &Land, read: impl Fn(&str) -> Option<Mesh>) {
+    pub fn load_models(&mut self, land: &Land, read: impl Fn(&str) -> Option<Arc<Mesh>>) {
         if self.models.is_none() {
-            self.models = Some(land.recipe.houses.iter().map(|h| h.near.iter().map_while(|f| read(f).map(Arc::new)).collect()).collect());
+            self.models = Some(land.recipe.houses.iter().map(|h| h.near.iter().map_while(|f| read(f)).collect()).collect());
         }
     }
 

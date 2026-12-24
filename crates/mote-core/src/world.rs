@@ -1435,14 +1435,18 @@ impl World {
         if let Some(r) = self.resource_cache.borrow().get(&key) {
             return r.clone();
         }
-        let r = (|| {
-            let bytes = self.assets.read(path).ok_or_else(|| format!("resource file `{path}` not found"))?;
-            let text = std::str::from_utf8(&bytes).map_err(|_| format!("{path}: not UTF-8 text"))?;
-            let json = serde_json::from_str(&strip_comments(text)).map_err(|e| format!("{path}: {e}"))?;
-            resource_def(schema).ok_or("unknown resource schema")?.check(Value::from_json(&json)).map_err(|e| format!("{path}: {e}"))
-        })();
+        let r = self.read_resource(path, schema);
         self.resource_cache.borrow_mut().insert(key, r.clone());
         r
+    }
+
+    /// The same without keeping it, for whoever keeps something smaller made from it: a large mesh takes
+    /// twenty times the room as values.
+    pub fn read_resource(&self, path: &str, schema: &str) -> Result<Value, String> {
+        let bytes = self.assets.read(path).ok_or_else(|| format!("resource file `{path}` not found"))?;
+        let text = std::str::from_utf8(&bytes).map_err(|_| format!("{path}: not UTF-8 text"))?;
+        let json = serde_json::from_str(&strip_comments(text)).map_err(|e| format!("{path}: {e}"))?;
+        resource_def(schema).ok_or("unknown resource schema")?.check(Value::from_json(&json)).map_err(|e| format!("{path}: {e}"))
     }
 
     // ------------------------------------------------------------ scenes

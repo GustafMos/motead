@@ -54,6 +54,21 @@ fn custom_meshes_are_checked() {
 }
 
 #[test]
+fn nodes_with_the_same_mesh_file_share_the_mesh() {
+    let node = |n: &str| format!("  [MeshInstance3D] {n}\n    mesh = \"custom\"\n    custom = \"wall.mesh\"\n");
+    let a = Rc::new(MemoryAssets::new(&[("main.scene", &format!("[Node3D] Root\n{}{}", node("A"), node("B"))), ("wall.mesh", "{\"positions\": [[0,0,0],[1,0,0],[0,1,0]]}")]));
+    let mut w = World::new(Settings::default(), a.clone());
+    w.start().unwrap();
+    let mesh = |w: &World, n: &str| node_parts(w, w.find(w.scene_root(), n).unwrap()).unwrap()[0].mesh.clone();
+    let first = mesh(&w, "A");
+    assert_eq!(first.id, mesh(&w, "B").id);
+    // A changed file is read again.
+    a.0.borrow_mut().insert("wall.mesh".into(), b"{\"positions\": [[0,0,0],[2,0,0],[0,1,0]]}"[..].into());
+    invalidate("wall.mesh");
+    assert_eq!((mesh(&w, "A").max.x, mesh(&w, "A").id), (2.0, mesh(&w, "B").id));
+}
+
+#[test]
 fn robot_moves_and_blends() {
     let w = world(SCENE);
     let m = load(&w.assets, "robot.glb").unwrap();
