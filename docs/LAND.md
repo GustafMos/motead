@@ -163,6 +163,8 @@ and `"towers": [{"at": [x, z], "width": 5, "height": 25, "cap": 9, "color": "#..
 as `emission_texture` (its strength stays 0, the shader reads it) with the normals in `normal_texture`. Columns are four
 sides of a tree, turned by 0, 90, 45 and 135 degrees. Rows count from the bottom: the trees in the order of the recipe,
 then a row of woods with pointed trees and one with round ones, whose four columns are one strip of 80 m without an end and 20 m high.
+Along a card of a grove the green of the vertex color runs from 0 to 1 (a single tree has 0.5), so that the shader can let it
+get lower towards both ends.
 A picture shows 1.35 times the width and 1.12 times the height of its tree. To make such pictures, set up the trees before an
 orthogonal camera, with `show` in the environment as `color` and then as `normals`, `tonemap` `none` and no fog.
 Leave out the card that is seen from its edge, and raise the alpha of small copies a little, or woods get thin with the distance.
