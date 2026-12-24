@@ -32,6 +32,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.places", sig: "(kind: Str = \"\") -> List", doc: "Towns, villages and farms as maps: name, kind, position, radius, people. `kind` is a name of the recipe's `places`." },
     GlobalDef { name: "land.houses", sig: "(point: Vec3, radius: Float) -> List", doc: "Houses as maps: id, kind, position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls." },
     GlobalDef { name: "land.show_house", sig: "(id: Int, visible: Bool = true)", doc: "Leave a house out of the picture near the camera, because the game shows its rooms or a model instead." },
+    GlobalDef { name: "land.mow", sig: "(point: Vec3, radius: Float)", doc: "No grass, flowers or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again." },
     GlobalDef { name: "land.trees", sig: "(point: Vec3, radius: Float) -> List", doc: "Trees as maps: id, kind, position, size. Felled ones are left out." },
     GlobalDef { name: "land.remove", sig: "(id: Int)", doc: "Fell a tree for good." },
     GlobalDef { name: "land.route", sig: "(from: Vec3, to: Vec3) -> List", doc: "A way on foot as points about 100 m apart, along roads where that is not much longer. Empty when there is none." },
@@ -290,6 +291,10 @@ impl Lands {
             "land.show_house" => {
                 let id = u32::try_from(a[0].as_i64()).ok().filter(|i| (*i as usize) < land.houses.len()).ok_or_else(|| format!("{func}: there is no house {}", a[0].as_i64()))?;
                 if a[1].as_bool() { self.hidden.remove(&id) } else { self.hidden.insert(id) };
+                return Ok(Value::Nil);
+            }
+            "land.mow" => {
+                self.view.get_mut().mow(point(0)?, a[1].as_f64());
                 return Ok(Value::Nil);
             }
             "land.remove" => {
