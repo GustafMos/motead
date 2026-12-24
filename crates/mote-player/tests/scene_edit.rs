@@ -188,6 +188,10 @@ fn what_a_scene_file_names_is_moved_copied_removed_and_undone() {
     assert!(d.p.session.held, "the game stands still");
     let first = d.read("main.scene");
 
+    // The ground stays where it is.
+    d.drag(Vec3::new(-9.0, 0.0, 5.0), Vec3::new(-7.0, 0.0, 5.0));
+    assert_eq!(d.read("main.scene"), first);
+
     // Select, then drag along the ground.
     d.click(Vec3::new(0.0, 1.0, 0.0));
     d.shot("selected");
