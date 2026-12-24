@@ -44,8 +44,8 @@ step tools "The tools compile for Windows" cargo check --target x86_64-pc-window
   echo "|---|---|---|---|"
   printf '%s' "$rows"
   echo
-  echo "Not covered: macOS; a real Windows (Wine ran a game without scripts and the tests of the simulation, the"
-  echo "tools were only compiled, and C# scripts for Windows can only be built there); a real graphics card"
+  echo "Not covered: macOS; a real Windows (Wine ran two games and the tests of the simulation, the"
+  echo "tools were only compiled, and NativeAOT scripts for Windows can only be built there); a real graphics card"
   echo "(pictures come from a software renderer); gamepads and sound cards."
 } > "$out/report.md"
 cat "$out/report.md"

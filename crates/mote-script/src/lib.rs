@@ -3,7 +3,7 @@
 //!
 //! | Bridge | Where | Code |
 //! |---|---|---|
-//! | `CoreClr` | desktop development, hot reload | JIT, in this process |
+//! | `CoreClr` | desktop development, hot reload; games that bring .NET along | JIT, in this process |
 //! | `NativeLibrary` | shipped desktop games | NativeAOT shared library |
 //! | `StaticBridge` (feature `static`) | consoles | NativeAOT static library |
 //! | `BrowserBridge` (wasm32) | web | .NET's own wasm module, joined by `csharp/web/mote-script.js` |

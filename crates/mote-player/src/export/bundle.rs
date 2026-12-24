@@ -1,7 +1,7 @@
 //! Laying out the files of a release.
 
 use super::{pack, player, scripts, web_player, Job};
-use crate::release::PACK;
+use crate::release::{ASSEMBLIES, DOTNET, PACK};
 use mote_script::project;
 use std::io::Write;
 use std::path::Path;
@@ -47,8 +47,9 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
         Some(p) => p.clone(),
         None => player(target)?,
     };
+    let across = has_scripts && job.options.scripts.is_none() && target != super::host();
     let library = match &job.options.scripts {
-        _ if !has_scripts => None,
+        _ if !has_scripts || across => None,
         Some(p) => Some(p.clone()),
         None => Some(scripts(project::publish_native(job.root, &project::host_rid(), false))?),
     };
@@ -61,6 +62,9 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
             write(&out.join(PACK), data)?;
             if let Some(l) = library {
                 write(&out.join("scripts.dll"), read(&l)?)?;
+            }
+            if across {
+                bring_dotnet(job, "win-x64")?;
             }
             job.notes.push("the program is not signed, so Windows warns when it was downloaded; sign it with signtool and your certificate".into());
         }
@@ -85,6 +89,18 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
             job.notes.push("the program needs a C library at least as new as this system's; build on an old distribution to reach more computers".into());
         }
     }
+    Ok(())
+}
+
+/// Scripts as .NET assemblies and the runtime for them, for a system that NativeAOT cannot compile for here.
+fn bring_dotnet(job: &mut Job, rid: &str) -> Result<(), String> {
+    let made = scripts(project::publish_bundled(job.root, rid))?;
+    let mut files = Default::default();
+    super::list(&made, "", &mut files);
+    for f in files.keys().filter(|f| [ASSEMBLIES, DOTNET].iter().any(|d| f.starts_with(&format!("{d}/")))) {
+        write(&job.out.join(f), read(&made.join(f))?)?;
+    }
+    job.notes.push("scripts were made on another system than the game is for, so .NET's runtime comes along (about 70 MB, 30 compressed); an export on that system is smaller".into());
     Ok(())
 }
 

@@ -1,4 +1,5 @@
-<!-- Settings of every Mote game. MoteTarget: empty for development (CoreCLR), `native` or `web`. -->
+<!-- Settings of every Mote game. MoteTarget: empty for development (CoreCLR), `native`, `web`, or
+     `bundled` for releases that bring .NET's own runtime along. -->
 <Project>
   <PropertyGroup>
     <MoteKind>$(MoteTarget)</MoteKind>
@@ -34,6 +35,17 @@
     <!-- Optimised also in development: scripts run every tick. -->
     <Optimize>true</Optimize>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <GenerateDependencyFile>true</GenerateDependencyFile>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MoteTarget)' == 'bundled'">
+    <OutputType>Library</OutputType>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <SelfContained>false</SelfContained>
+    <!-- Machine code for a quick start; what runs often is compiled again while playing. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <DebugType>none</DebugType>
+    <PublishDocumentationFile>false</PublishDocumentationFile>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
     <GenerateDependencyFile>true</GenerateDependencyFile>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MoteTarget)' == 'native'">

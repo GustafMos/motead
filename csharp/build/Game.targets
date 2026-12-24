@@ -13,6 +13,32 @@
     <CompilerVisibleProperty Include="MSBuildProjectDirectory" />
   </ItemGroup>
 
+  <!-- .NET for the players' system, in the folders in which its starter looks for it. Without the parts for
+       debuggers, one of which may not be passed on. The SDK fetches the package itself, because it needs it for
+       ReadyToRun, in the version that fits the target framework and not always its own. -->
+  <Target Name="MoteRuntime" AfterTargets="Publish" DependsOnTargets="ResolveFrameworkReferences" Condition="'$(MoteTarget)' == 'bundled'">
+    <ItemGroup>
+      <_MotePackage Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_MotePack>@(_MotePackage->'%(PackageDirectory)')</_MotePack>
+      <_MoteVersion>@(_MotePackage->'%(NuGetPackageVersion)')</_MoteVersion>
+      <_MoteFiles>$(_MotePack)/runtimes/$(RuntimeIdentifier)</_MoteFiles>
+      <_MoteDotnet>$(PublishDir)/../dotnet</_MoteDotnet>
+    </PropertyGroup>
+    <Error Condition="'$(_MotePack)' == '' Or '$(_MoteVersion)' == ''" Text="The .NET SDK did not provide its runtime for $(RuntimeIdentifier)." />
+    <ItemGroup>
+      <_MoteStarter Include="$(_MoteFiles)/native/*hostfxr.*" />
+      <_MoteRuntime Include="$(_MoteFiles)/native/*;$(_MoteFiles)/lib/net10.0/*"
+                    Exclude="$(_MoteFiles)/native/*hostfxr.*;$(_MoteFiles)/native/*DiaSymReader*;$(_MoteFiles)/native/*mscordaccore*;$(_MoteFiles)/native/*mscordbi*;$(_MoteFiles)/native/createdump*;$(_MoteFiles)/native/*clrgc*;$(_MoteFiles)/native/*.a;$(_MoteFiles)/native/*.lib;$(_MoteFiles)/native/*.dbg" />
+      <_MoteNotices Include="$(_MotePack)/LICENSE.TXT;$(_MotePack)/THIRD-PARTY-NOTICES.TXT" />
+    </ItemGroup>
+    <RemoveDir Directories="$(_MoteDotnet)" />
+    <Copy SourceFiles="@(_MoteStarter)" DestinationFolder="$(_MoteDotnet)/host/fxr/$(_MoteVersion)" />
+    <Copy SourceFiles="@(_MoteRuntime)" DestinationFolder="$(_MoteDotnet)/shared/Microsoft.NETCore.App/$(_MoteVersion)" />
+    <Copy SourceFiles="@(_MoteNotices)" DestinationFolder="$(_MoteDotnet)" />
+  </Target>
+
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" Condition="'$(MoteTarget)' != 'web'" />
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk.WebAssembly" Condition="'$(MoteTarget)' == 'web'" />
 </Project>
