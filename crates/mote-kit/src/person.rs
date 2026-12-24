@@ -71,12 +71,18 @@ pub struct Person {
     dead: Dead,
     /// Adds the 52 shapes of face capture.
     faces: bool,
-    /// Bones for the fingers.
-    fingers: bool,
+    /// Bones for the fingers: all, none, or `few`, where the four fingers of a hand move as one.
+    fingers: Fingers,
     /// About how many triangles.
     triangles: usize,
 }
 
+#[derive(Deserialize, Clone, Copy)]
+#[serde(untagged)]
+enum Fingers { Are(bool), Some(Few) }
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum Few { Few }
 /// `true`, or how rotten: 0..1.
 #[derive(Deserialize, Clone, Copy)]
 #[serde(untagged)]
@@ -113,7 +119,7 @@ impl Default for Person {
             kind: String::new(), seed: 1, outfit: None, figure: None, age: Age::Adult, family: None, height: None, weight: None, muscle: None, features: Features::European, character: 0.7,
             skin: None, hair: None, eyes: None, hair_style: None, beard: None, shirt: None, jacket: None, vest: None, legs: None, shoes: None, boots: false, barefoot: false, sleeves: Sleeves::Long,
             coat: 0.0, skirt: 0.0, stockings: None, hat: None, hat_style: HatStyle::Cap, scarf: None, gloves: None, pack: None, apron: None, belt: None, strap: None, armband: None, gas_mask: false,
-            without: None, dirt: 0.3, dead: Dead::Is(false), faces: false, fingers: true, triangles: 8000,
+            without: None, dirt: 0.3, dead: Dead::Is(false), faces: false, fingers: Fingers::Are(true), triangles: 8000,
         }
     }
 }
@@ -918,7 +924,18 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     // Everything as points, each with its shares of the bones.
     let count = body.head.len();
     let fingers = k.fingers;
-    let hand = |i: usize| if fingers { i } else { let n = d.bones().nth(i).expect("bone"); let mut i = i; let mut p = n.1; while d.bones().nth(i).is_some_and(|b| ["Thumb", "Index", "Middle", "Ring", "Little"].iter().any(|f| b.0.contains(f))) { i = p.expect("a hand"); p = d.bones().nth(i).expect("bone").1; } i };
+    let hand = |mut i: usize| {
+        let bone = |i: usize| d.bones().nth(i).expect("bone");
+        let (name, _) = bone(i);
+        match fingers {
+            Fingers::Are(true) => {}
+            Fingers::Some(Few::Few) => {
+                if let Some(f) = ["Index", "Ring", "Little"].iter().find(|f| name.contains(**f)) { i = d.bone(&name.replace(f, "Middle")); }
+            }
+            Fingers::Are(false) => while ["Thumb", "Index", "Middle", "Ring", "Little"].iter().any(|f| bone(i).0.contains(f)) { i = bone(i).1.expect("a hand"); },
+        }
+        i
+    };
     let to_bone: Vec<usize> = (0..count).map(hand).collect();
     let (mut ps, mut ns, mut cs, mut ws, mut from_skin): (Vec<Vec3>, Vec<Vec3>, Vec<Vec3>, Vec<([u8; 4], [f32; 4])>, Vec<u32>) = Default::default();
     let mut care: Vec<f32> = vec![];

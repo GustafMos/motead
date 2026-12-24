@@ -23,6 +23,7 @@ pub struct Crowds {
 /// The units that share a model.
 struct Troupe {
     moves: Value,
+    grips: Value,
     shape: [f32; 2],
     cast: Cast,
     shown: HashMap<i64, Shown>,
@@ -90,12 +91,13 @@ impl Walk<'_> {
         let n = self.w.node(id);
         let simple = if n.str(CrowdInstance3D::far_model).is_empty() { None } else { self.simple(id, &model) };
         let far_pixels = n.f32(CrowdInstance3D::far_pixels);
-        let (moves, shape) = (n.v(CrowdInstance3D::moves), [n.f32(CrowdInstance3D::model_turn), n.f32(CrowdInstance3D::model_scale)]);
-        let same = crowds.troupes.get(&id).is_some_and(|t| Arc::ptr_eq(&t.cast.model, &model) && t.shape == shape && t.moves == *moves);
+        let (moves, grips, shape) = (n.v(CrowdInstance3D::moves), n.v(CrowdInstance3D::grips), [n.f32(CrowdInstance3D::model_turn), n.f32(CrowdInstance3D::model_scale)]);
+        let same = crowds.troupes.get(&id).is_some_and(|t| Arc::ptr_eq(&t.cast.model, &model) && t.shape == shape && t.moves == *moves && t.grips == *grips);
         if !same {
-            let (cast, problems) = Cast::new(model.clone(), moves, shape[0], shape[1]);
+            let (mut cast, mut problems) = Cast::new(model.clone(), moves, shape[0], shape[1]);
+            problems.extend(cast.hold(grips));
             problems.into_iter().for_each(|p| self.sh.error(id, p));
-            crowds.troupes.insert(id, Troupe { moves: moves.clone(), shape, cast, shown: HashMap::new(), pictures: 0 });
+            crowds.troupes.insert(id, Troupe { moves: moves.clone(), grips: grips.clone(), shape, cast, shown: HashMap::new(), pictures: 0 });
         }
         crowds.troupes.retain(|n, _| self.w.alive(*n));
         crowds.held.retain(|n, _| self.w.alive(*n));
@@ -127,7 +129,7 @@ impl Walk<'_> {
         let height = (model.max - model.min).max_element() * shape[1];
         // Limbs swing out of the resting shape.
         let (center, radius) = ((model.min + model.max) / 2.0, model.min.distance(model.max) / 2.0 * 1.6 * shape[1]);
-        let mut first_joint: HashMap<Key, u32> = HashMap::new();
+        let mut first_joint: HashMap<(Key, u64), u32> = HashMap::new();
         for (u, m) in units {
             let m = m * t.cast.turn;
             let middle = m.transform_point3(center);
@@ -143,11 +145,13 @@ impl Walk<'_> {
                 baked = std::rc::Rc::new(t.cast.between(key, to, k));
                 first = self.s.joints.len() as u32;
                 self.s.joints.extend(&baked.joints);
+                t.cast.close(u.look, &mut self.s.joints[first as usize..]);
             } else {
                 baked = t.cast.pose(key);
-                first = *first_joint.entry(key).or_insert_with(|| {
+                first = *first_joint.entry((key, t.cast.holds(u.look))).or_insert_with(|| {
                     let at = self.s.joints.len() as u32;
                     self.s.joints.extend(&baked.joints);
+                    t.cast.close(u.look, &mut self.s.joints[at as usize..]);
                     at
                 });
             }
@@ -202,7 +206,7 @@ impl Walk<'_> {
                 mirrored: false,
                 casts: style.casts,
                 depth: (center - self.s.cam.pos).dot(self.s.cam.forward),
-                part: self.s.cam.level(c, center, c.radius * scale, scale, style.off),
+                part: self.s.cam.level(c, center, c.radius * scale, scale, style.off), shade: self.s.cam.level(c, center, c.radius * scale, scale, style.off * crate::scene3d::SHADE_ERROR),
             });
         }
     }

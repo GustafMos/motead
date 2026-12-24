@@ -663,6 +663,7 @@ CrowdInstance3D: MeshInstance3D {
         "A simpler version of `model` with the same bones, drawn for units that are small in the picture." far_model: Asset = "", File(MODEL);
         "Height in pixels under which a unit is drawn with `far_model`." far_pixels: Float = 90.0, Range(0.0, 4096.0);
         "Moves of the model by pose: `{\"0\": {\"stand\": \"Idle\", \"walk\": \"Walk\", \"run\": \"Run\"}, \"1\": \"Aim\"}`. A list of moves is spread over the units. A move can also be `{\"move\": \"Walk\", \"speed\": 1.3, \"rate\": 1, \"loop\": true}`; `speed` is what fits the feet, in metres per second, and is found out for people. Without pose 0 the usual names are looked for." moves: Map = map();
+        "Hands that hold something: `{\"RightHand\": {\"move\": \"Sword_Idle\", \"look\": 4}}`. Whatever the arm does, all bones below the named one stay as they are at the start of that move, for units whose `look` shares a bit. Several for one bone go in a list." grips: Map = map();
         "Seconds of cross-fade between moves." blend_time: Float = 0.2, Range(0.0, 2.0);
         "Names of the materials of the model that take the color of the unit, separated by commas; empty for all." tint: Str = "";
         "Degrees to turn the model by. People turn the right way by themselves, other models should look along +z." model_turn: Float = 0.0;

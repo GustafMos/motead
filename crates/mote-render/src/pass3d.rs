@@ -344,7 +344,7 @@ impl Pass3d {
         let mut order: Vec<u32> = (0..s.draws.len() as u32).filter(|i| opaque(&s.draws[*i as usize])).collect();
         order.sort_by_cached_key(|i| {
             let d = &s.draws[*i as usize];
-            (meshes.material(d.material).shader, d.skinned, d.mirrored, d.material, d.mesh, d.part.start)
+            (meshes.material(d.material).shader, d.skinned, d.mirrored, d.material, d.mesh, d.part.start, d.part.end)
         });
         let mut insts: Vec<MeshInst> = Vec::with_capacity(s.draws.len());
         let mut sprite_insts: Vec<SpriteInst> = vec![];
@@ -597,9 +597,10 @@ impl Pass3d {
                 None => insts.push(d.inst),
             }
             let end = insts.len() as u32;
+            let part = if pass == Pass::Shadow { &d.shade } else { &d.part };
             match (last, out.last_mut()) {
-                (Some(l), Some(c)) if (l.mesh, l.part.start, l.material, l.skinned, l.mirrored) == (d.mesh, d.part.start, d.material, d.skinned, d.mirrored) => c.range.end = end,
-                _ => out.push(Call { pipeline: self.pipeline(gpu, meshes, (d.material, d.skinned, d.mirrored), pass, samples), mesh: d.mesh, part: d.part.clone(), material: d.material, skinned: d.skinned, mirrored: d.mirrored, range: n..end, wire: pass == Pass::Wire }),
+                (Some(l), Some(c)) if (l.mesh, &c.part, l.material, l.skinned, l.mirrored) == (d.mesh, part, d.material, d.skinned, d.mirrored) => c.range.end = end,
+                _ => out.push(Call { pipeline: self.pipeline(gpu, meshes, (d.material, d.skinned, d.mirrored), pass, samples), mesh: d.mesh, part: part.clone(), material: d.material, skinned: d.skinned, mirrored: d.mirrored, range: n..end, wire: pass == Pass::Wire }),
             }
             last = Some(d);
         }

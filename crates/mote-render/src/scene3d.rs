@@ -337,6 +337,9 @@ pub struct MeshInst {
     pub ids: [u32; 4],
 }
 
+/// How much coarser than for the picture a mesh may be in shadow maps.
+pub const SHADE_ERROR: f32 = 2.5;
+
 pub struct Draw {
     pub inst: MeshInst,
     /// Neighbours drawn together instead of `inst`.
@@ -351,6 +354,8 @@ pub struct Draw {
     pub depth: f32,
     /// Which indices of the mesh.
     pub part: Range<u32>,
+    /// The same for shadow maps, whose edges are soft: simpler, so that single tiles of a roof are not drawn into each.
+    pub shade: Range<u32>,
 }
 
 /// Some of the ready instances of a `MultiMeshInstance3D`.
@@ -648,7 +653,7 @@ impl Walk<'_> {
                 mirrored: f.mirrored,
                 casts,
                 depth: (f.center - self.s.cam.pos).dot(self.s.cam.forward),
-                part: self.s.cam.level(&p.chunks[f.chunk], f.center, f.radius, f.scale, off),
+                part: self.s.cam.level(&p.chunks[f.chunk], f.center, f.radius, f.scale, off), shade: self.s.cam.level(&p.chunks[f.chunk], f.center, f.radius, f.scale, off * SHADE_ERROR),
             });
         }
     }
@@ -701,7 +706,7 @@ impl Walk<'_> {
             for c in p.chunks.iter() {
                 self.s.draws.push(Draw {
                     inst, many: (heap.count > 1).then(|| Flock { insts: insts.clone(), range: 0..heap.count }), mesh: p.mesh, material: p.material, center: heap.center, radius: heap.radius, skinned: false, mirrored: false, casts,
-                    depth: (heap.center - self.s.cam.pos).dot(self.s.cam.forward), part: self.s.cam.level(c, heap.center, heap.radius, heap.scale, off),
+                    depth: (heap.center - self.s.cam.pos).dot(self.s.cam.forward), part: self.s.cam.level(c, heap.center, heap.radius, heap.scale, off), shade: self.s.cam.level(c, heap.center, heap.radius, heap.scale, off * SHADE_ERROR),
                 });
             }
         }
@@ -732,7 +737,7 @@ impl Walk<'_> {
                 mirrored,
                 casts,
                 depth: (center - self.s.cam.pos).dot(self.s.cam.forward),
-                part: self.s.cam.level(c, center, c.radius * scale, scale, off),
+                part: self.s.cam.level(c, center, c.radius * scale, scale, off), shade: self.s.cam.level(c, center, c.radius * scale, scale, off * SHADE_ERROR),
             });
         }
     }
