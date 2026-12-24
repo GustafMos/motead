@@ -63,6 +63,20 @@ follows from the first two, so changing the recipe changes the land under a save
 middle of the world; -z is the first band of the recipe. Going 15 km out stays exact enough, see
 "Large worlds" in ENGINE.md; the crowd counts in 64 bits.
 
+## Building on it
+
+`Land.Build(works)` says what stands on the land that the seed did not make: roads and tracks between two points, level
+floors for houses, ground that is cleared or paved. Roads look and are walked on like those of the recipe and lie in the slope with
+banks; ends that meet at a point are as high as the ground there, so long ways are given in pieces of about 10 m. The
+list replaces the one before, so taking something away is leaving it out. It is part of saves.
+
+```csharp
+Land.Build([
+    new Dictionary<string, Variant> { ["kind"] = "road", ["from"] = a, ["to"] = b, ["width"] = 6 },
+    new Dictionary<string, Variant> { ["kind"] = "floor", ["position"] = house, ["size"] = new Vector3(12, 0, 10), ["turn"] = 90 },
+]);
+```
+
 ## Ground around people
 
 Chunks of 128 m are loaded within `reach` of the watched units and given up 128 m farther out, one per
