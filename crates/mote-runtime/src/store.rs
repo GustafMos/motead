@@ -370,6 +370,9 @@ pub struct Begin {
     /// State of the host's computer, when the game was joined.
     #[serde(default, with = "text", skip_serializing_if = "<[u8]>::is_empty")]
     pub moment: Arc<[u8]>,
+    /// What was known of Steam.
+    #[serde(default, skip_serializing_if = "mote_steam::Facts::is_empty")]
+    pub steam: mote_steam::Facts,
 }
 
 /// Bytes as base64.
@@ -385,7 +388,7 @@ mod text {
 }
 impl Begin {
     pub fn is_plain(&self) -> bool {
-        self.user.is_empty() && self.save.is_empty() && self.moment.is_empty()
+        self.user.is_empty() && self.save.is_empty() && self.moment.is_empty() && self.steam.is_empty()
     }
 }
 

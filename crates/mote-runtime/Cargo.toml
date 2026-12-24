@@ -18,6 +18,7 @@ mote-model = { path = "../mote-model" }
 mote-render = { path = "../mote-render", optional = true }
 mote-audio = { path = "../mote-audio", optional = true }
 mote-script = { path = "../mote-script" }
+mote-steam = { path = "../mote-steam" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 base64 = "0.22"

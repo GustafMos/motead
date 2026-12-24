@@ -43,6 +43,9 @@ impl Game {
     pub fn set_wires(&mut self, make: MakeWire) {
         self.net.make = Some(make);
     }
+    pub fn wires(&self) -> Option<MakeWire> {
+        self.net.make.clone()
+    }
     /// Reach others over the local network and the internet. `key` is the file that says who this computer is;
     /// it is only made and read when somebody plays with others.
     #[cfg(feature = "internet")]

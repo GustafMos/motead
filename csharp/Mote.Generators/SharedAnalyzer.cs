@@ -107,7 +107,7 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
             if (t.InSdk())
             {
                 if (t.Name == "Net") { if (m.Name is "Seat" or "Link" or "On") Add(c, Does.ReadsLocal, m); }
-                else if (t.Name == "Input" && !m.ReturnsVoid) Add(c, Does.ReadsLocal, m);
+                else if (t.Name is "Input" or "Steam" && !m.ReturnsVoid) Add(c, Does.ReadsLocal, m);
                 // Random numbers come from one shared row.
                 else if (t.Name == "GD" && m.Name.StartsWith("Rand", StringComparison.Ordinal) || t.Name == "GD" && m.Name is "Pick" or "Shuffle") Add(c, Does.WritesShared, m);
                 else if (IsLocal(m) && !m.ReturnsVoid) Add(c, Does.ReadsLocal, m);

@@ -1623,7 +1623,7 @@ impl World {
 
         let scripted = self.scripted_nodes();
         if let Some(h) = self.host.clone() {
-            for e in self.input.events.clone().into_iter().filter(|e| !matches!(e, InputEvent::Screen { .. } | InputEvent::Order(_) | InputEvent::Waiting | InputEvent::Link(_))) {
+            for e in self.input.events.clone().into_iter().filter(|e| !matches!(e, InputEvent::Screen { .. } | InputEvent::Service { .. } | InputEvent::Order(_) | InputEvent::Waiting | InputEvent::Link(_))) {
                 h.input(self, &scripted, &e);
             }
             h.callback(self, &scripted, Callback::PhysicsProcess, dt);
