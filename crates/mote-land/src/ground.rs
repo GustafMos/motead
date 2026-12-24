@@ -40,6 +40,7 @@ pub struct Land {
 }
 
 /// Values at `n` x `n` points, `step` metres apart, rows along +x.
+#[derive(Clone)]
 pub struct Surface {
     pub at: DVec2,
     pub step: f64,
@@ -116,6 +117,10 @@ pub enum For {
 }
 
 const FAR: f32 = 99.0;
+/// Water that runs faster than this never freezes.
+const RUSHES: f32 = 0.6;
+/// Ice that carries: ground without anything on it, a little slower than grass.
+pub const ICE: Kind = b'3';
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TreeAt {
@@ -474,8 +479,19 @@ impl Land {
         }
     }
 
-    /// Height and kind of ground for walking in one chunk, as tiles for the crowd.
-    pub fn tiles(&self, c: (i32, i32), s: &Surface) -> Vec<((i32, i32), Given)> {
+    /// The surface with still water frozen: the ice is ground. Rapids and the sea stay open. `None` where nothing freezes.
+    pub fn frozen(&self, s: &Surface) -> Option<Surface> {
+        let still = |i: usize| s.river[i] < 2.0 && s.flow[i].length() < RUSHES && s.water[i] > s.height[i];
+        if !(0..s.height.len()).any(still) {
+            return None;
+        }
+        let height = (0..s.height.len()).map(|i| if still(i) { s.water[i] } else { s.height[i] }).collect();
+        Some(Surface { height, ..s.clone() })
+    }
+
+    /// Height and kind of ground for walking in one chunk, as tiles for the crowd. `iced` as [`Land::frozen`] gives it,
+    /// where water is ice now.
+    pub fn tiles(&self, c: (i32, i32), s: &Surface, iced: Option<&Surface>) -> Vec<((i32, i32), Given)> {
         let corner = DVec2::new(c.0 as f64, c.1 as f64) * CHUNK as f64;
         let n = s.n;
         let mut kinds = vec![b'2'; (CHUNK * CHUNK) as usize];
@@ -497,6 +513,8 @@ impl Land {
                     SOLID
                 } else if road < 0.0 {
                     b'0'
+                } else if deep > 0.0 && iced.is_some() && [i, i + 1, i + n, i + n + 1].iter().all(|k| s.flow[*k].length() < RUSHES) && mid(&s.height, x, z) > -0.15 {
+                    ICE
                 } else if deep > 0.6 {
                     WATER
                 } else if rise > 0.95 || self.relief.is_wall(p) && !self.network.shelves.iter().any(|c| c.0.distance(p) < c.1 as f64 + 2.0) {
@@ -522,7 +540,7 @@ impl Land {
         for w in self.relief.lines.iter().filter(|w| w.kind == BarrierKind::Wall && [lo, (lo + hi) / 2.0, hi].iter().any(|x| { let z = w.z(*x); z > corner.y - 300.0 && z < corner.y + 300.0 + size as f64 })) {
             for i in 0..size * size {
                 let p = corner + DVec2::new((i % size) as f64 + 0.5, (i / size) as f64 + 0.5);
-                if w.off(p).abs() < 0.8 && kinds[i] != WATER && !self.network.gaps.iter().any(|g| g.0.distance(p) < g.1 as f64) {
+                if w.off(p).abs() < 0.8 && kinds[i] != WATER && kinds[i] != ICE && !self.network.gaps.iter().any(|g| g.0.distance(p) < g.1 as f64) {
                     kinds[i] = SOLID;
                 }
             }
@@ -559,7 +577,7 @@ impl Land {
         (0..TILES * TILES).map(|t| {
             let (tx, tz) = ((t % TILES) as usize * tile, (t / TILES) as usize * tile);
             let k: Vec<Kind> = (0..tile * tile).map(|i| kinds[tx + i % tile + (tz + i / tile) * size]).collect();
-            let heights = std::array::from_fn::<f32, { HEIGHTS * HEIGHTS }, _>(|i| s.height[tx / 2 + i % HEIGHTS + (tz / 2 + i / HEIGHTS) * n]);
+            let heights = std::array::from_fn::<f32, { HEIGHTS * HEIGHTS }, _>(|i| iced.unwrap_or(s).height[tx / 2 + i % HEIGHTS + (tz / 2 + i / HEIGHTS) * n]);
             ((c.0 * TILES + t % TILES, c.1 * TILES + t / TILES), Given { kinds: k.into_boxed_slice().try_into().expect("whole tile"), heights: Box::new(heights) })
         }).collect()
     }
