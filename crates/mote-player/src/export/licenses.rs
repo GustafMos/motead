@@ -19,6 +19,9 @@ pub fn text(root: &Path, settings: &Settings, scripts: bool) -> String {
         part(".NET (MIT)\n  https://github.com/dotnet/runtime", &read("LICENSE.txt").unwrap_or_else(|| "Copyright (c) .NET Foundation and Contributors. The text: https://github.com/dotnet/runtime/blob/main/LICENSE.TXT".into()));
         part("Parts of .NET by others", &read("ThirdPartyNotices.txt").unwrap_or_else(|| "https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT".into()));
     }
+    if settings.steam.app_id != 0 {
+        part("Steamworks", "The library steam_api64.dll, libsteam_api.so or libsteam_api.dylib, where it comes with the game, is by Valve Corporation, all rights reserved.");
+    }
     let assets = DirAssets(root.into());
     let all = assets.list();
     let texts = texts(root, &all);

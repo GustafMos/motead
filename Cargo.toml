@@ -14,6 +14,7 @@ members = [
     "crates/mote-render",
     "crates/mote-audio",
     "crates/mote-script",
+    "crates/mote-steam",
     "crates/mote-runtime",
     "crates/mote-agent",
     "crates/mote-player",

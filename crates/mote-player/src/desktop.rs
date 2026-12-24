@@ -2,8 +2,10 @@
 
 use crate::play::{Play, Session};
 use crate::release::{data_dir, Release};
+use crate::steam::{self, Found};
 use crate::{crash, keys, pads::Pads, PlayOptions};
 use mote_core::input::{InputEvent, TouchPhase};
+use mote_core::Settings;
 use mote_render::Renderer;
 use mote_runtime::{Game, Options};
 use std::path::{Path, PathBuf};
@@ -24,25 +26,51 @@ const WHEEL_STEP: f64 = 40.0;
 pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
     let what = what.as_ref();
     let mut o = Options { scene: options.scene.clone(), ..Default::default() };
+    let scripted = options.scripted.is_some();
+    // Before the window, because Steam's overlay looks for the graphics device that comes with it, and before
+    // the game, so that its first scripts know the player.
+    let facts = o.steam.clone();
+    let mut found = Ok(Found::NotUsed);
+    let mut connect = |s: &Settings| {
+        if !scripted {
+            found = steam::connect(&s.steam, what);
+        }
+        if let Ok(Found::On(c)) = &found {
+            *facts.borrow_mut() = c.borrow().facts().clone();
+        }
+        !matches!(found, Ok(Found::Again))
+    };
     let game = if what.is_dir() {
-        if options.scripted.is_some() {
+        if scripted {
             // Snapshots cost time that a release does not spend.
             o.rewind_memory = 0;
         } else {
             o.store = mote_runtime::project_storage(what);
         }
-        Game::open(what, o)?
+        // `Game::open` tells what is wrong with the file.
+        if let Some(s) = std::fs::read_to_string(what.join("mote.toml")).ok().and_then(|t| Settings::parse(&t).ok()) {
+            connect(&s);
+        }
+        Some(Game::open(what, o)?)
     } else if what.extension().is_some_and(|e| e == "pack") {
-        Release::of_pack(what).open(o, options.scripted.is_some())?
+        Release::of_pack(what).open(o, scripted, connect)?
     } else {
         let r = Release::beside(what).ok_or_else(|| format!("{} is missing next to {}. A game consists of all files that were delivered together.", crate::release::PACK, what.display()))?;
-        r.open(o, options.scripted.is_some())?
+        r.open(o, scripted, connect)?
+    };
+    let Some(game) = game else { return Ok(()) };
+    let (steam, no_steam) = match found {
+        Ok(Found::On(c)) => (Some(c), None),
+        Ok(_) => (None, None),
+        Err(e) => (None, Some(e)),
     };
     let events = EventLoop::new().map_err(|e| format!("no window can be opened: {e}"))?;
     let mut app = App {
         root: what.is_dir().then(|| what.to_path_buf()),
         options,
         game: Some(game),
+        steam,
+        no_steam,
         view: None,
         failed: None,
     };
@@ -57,6 +85,9 @@ struct App {
     root: Option<PathBuf>,
     options: PlayOptions,
     game: Option<Game>,
+    steam: Option<steam::Shared>,
+    /// Why a game that wants Steam has to do without.
+    no_steam: Option<String>,
     view: Option<View>,
     failed: Option<String>,
 }
@@ -113,6 +144,10 @@ impl App {
         session.renderer = Some(renderer);
         let mut play = Play::new(session, self.options.scripted.take());
         play.mute = self.options.mute;
+        play.steam = self.steam.take();
+        if let Some(e) = self.no_steam.take() {
+            play.warn("steam", format!("Steam is off: {e}"));
+        }
         #[cfg(feature = "tools")]
         if let (Some(root), false) = (&self.root, play.is_scripted()) {
             play.start_tools(root, self.options.playtest.take())?;

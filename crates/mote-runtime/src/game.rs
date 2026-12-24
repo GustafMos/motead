@@ -10,7 +10,6 @@ use mote_core::{AssetSource, NodeId, Settings, World};
 #[cfg(feature = "view")]
 use mote_render::{Renderer, View};
 use mote_script::CSharpHost;
-#[cfg(feature = "view")]
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
@@ -36,6 +35,9 @@ pub struct Options {
     pub store: Storage,
     /// Start with this user data and saved game instead of those in the store.
     pub begin: Option<crate::Begin>,
+    /// What is known of Steam when the game starts, so that `_Ready` can use it. The host keeps it up to date
+    /// for a restart.
+    pub steam: Rc<RefCell<mote_steam::Facts>>,
 }
 
 #[derive(Clone)]
@@ -53,7 +55,7 @@ impl Default for Storage {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { scene: None, seed: None, scripts: true, rewind_memory: 256 << 20, snapshot_every: 60, clock: default_clock, date: default_date, store: Storage::default(), begin: None }
+        Options { scene: None, seed: None, scripts: true, rewind_memory: 256 << 20, snapshot_every: 60, clock: default_clock, date: default_date, store: Storage::default(), begin: None, steam: Rc::default() }
     }
 }
 
@@ -195,6 +197,8 @@ impl Game {
         world.add_module(Box::new(mote_land::Lands::new()));
         world.add_module(Box::new(mote_crowd::Crowd::new()));
         world.add_module(Box::new(mote_model::Models));
+        let steam = options.begin.as_ref().map_or_else(|| options.steam.borrow().clone(), |b| b.steam.clone());
+        world.add_module(Box::new(mote_steam::Steam::knowing(steam.clone())));
         #[cfg(feature = "view")]
         {
             world.add_module(Box::new(mote_ui::Ui::new(text.clone())));
@@ -241,6 +245,7 @@ impl Game {
         if game.world.user != Default::default() {
             game.time.begin.user = crate::store::pack(&game.world.user.to_value());
         }
+        game.time.begin.steam = steam;
         game.world.requests.clear();
         game.snapshot();
         if let Some(b) = game.options.begin.take().filter(|b| !b.save.is_empty()) {
@@ -383,8 +388,14 @@ impl Game {
             self.advance(events, false);
             // What they did is in the edits.
             self.world.requests.clear();
+            self.steam(|s| s.take_orders());
             self.repeat_edits(next);
         }
+    }
+
+    /// What the game knows of Steam, and what it wants from it.
+    pub fn steam<R>(&mut self, f: impl FnOnce(&mut mote_steam::Steam) -> R) -> R {
+        self.world.with_module(|_, s| f(s)).expect("steam module")
     }
 
     fn repeat_edits(&mut self, tick: u64) {

@@ -32,6 +32,7 @@ Read this first. It explains how the engine is put together and which file to op
 | `mote-link` | Works with RSMPS, Blender, Aseprite and others: their files, their MCP tools, films. Tools only, not in releases. |
 | `mote-render` | wgpu renderer: 2D, 3D, UI, post effects, screenshots, node picking. |
 | `mote-audio` | Mixer, buses, positional sound, synthesised effects; output device optional. |
+| `mote-steam` | Steam, optional: what scripts see of it, and the connection to Valve's library, which is loaded at run time. See `STEAM.md`. |
 | `mote-script` | C# hosting: the one bridge function each way, CoreCLR, NativeAOT and browser hosts. |
 | `mote-runtime` | A game: project folder or pack + world + modules. Hot reload, replay, rewind. |
 | `mote-agent` | Commands for agents, MCP and HTTP server, project check, `.test` runner, playtest with in-game chat. |
@@ -110,7 +111,7 @@ interpolates between ticks, so motion is smooth on any display.
 - Property reads in engine code use index constants: `n.f32(nodes::Timer::time_left)`.
 - Everything must build for `wasm32-unknown-unknown`, except device and process code, which sits
   behind features.
-- No platform calls outside `mote-player`, `mote-script` hosts and `mote-audio`'s device feature,
+- No platform calls outside `mote-player`, `mote-script` hosts, `mote-steam`'s client and `mote-audio`'s device feature,
   so a console port replaces only those.
 
 ## Large worlds
