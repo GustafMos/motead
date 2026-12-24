@@ -75,7 +75,7 @@ internal sealed class VariantCodec : Codec<Variant>
     {
         var t = (Variant.Type)l.B.Get<byte>();
         if (t == Variant.Type.String) return l.B.GetStr();
-        if (t is Variant.Type.List or Variant.Type.Map or Variant.Type.Node) return Variant.From(l.Ref(null));
+        if (t is Variant.Type.List or Variant.Type.Map or Variant.Type.Node) return Variant.From(l.Ref(null, out _));
         var v = l.B.Get<Vector4>();
         return new Variant(t, v.X, v.Y, v.Z, v.W);
     }
@@ -104,6 +104,8 @@ public abstract class Field
     internal abstract string Sig { get; }
     internal abstract void Save(Saver s, object? o);
     internal abstract void Load(Loader l, object? o);
+    /// <summary>Give <paramref name="to"/> the value that <paramref name="from"/> has.</summary>
+    internal abstract void Copy(object? from, object? to);
     internal abstract Variant Inspect(object? o, int depth);
     internal abstract void Assign(object? o, Variant v);
 }
@@ -117,6 +119,7 @@ internal sealed class Field<T, F>(Getter<T, F> get) : Field where T : class?
         ref var f = ref At(ref o);
         f = Codec<F>.Need.Read(l, f);
     }
+    internal override void Copy(object? from, object? to) => At(ref to) = At(ref from);
     internal override Variant Inspect(object? o, int depth) => Codec<F>.Need.Inspect(At(ref o), depth);
     internal override void Assign(object? o, Variant v) => At(ref o) = Codec<F>.Need.Parse(v);
 }
@@ -131,6 +134,7 @@ internal sealed class PropField<T, F>(Func<T, F> get, Action<T, F>? set) : Field
         if (set == null) l.RefInto(old);
         else set(Unsafe.As<T>(o)!, Codec<F>.Need.Read(l, old));
     }
+    internal override void Copy(object? from, object? to) => set?.Invoke(Unsafe.As<T>(to)!, get(Unsafe.As<T>(from)!));
     internal override Variant Inspect(object? o, int depth) => Codec<F>.Need.Inspect(get(Unsafe.As<T>(o)!), depth);
     internal override void Assign(object? o, Variant v)
     {
@@ -175,10 +179,12 @@ internal sealed class RefCodec<T> : Codec<T?> where T : class
     public override void Write(Saver s, T? v) => s.Ref(v);
     public override T? Read(Loader l, T? old)
     {
-        var o = l.Ref(old);
+        var o = l.Ref(old, out var gone);
         if (o is T t) return t;
+        if (o == null && !gone) return null;
         if (o != null) l.Note($"a {o.GetType().Name} no longer fits a field of type {typeof(T).Name}");
-        return null;
+        l.Lost = true;
+        return old;
     }
     public override Variant Inspect(T? v, int depth) => Heap.InspectRef(v, depth);
 }
@@ -238,7 +244,7 @@ internal sealed class ClassHeap(
             try { return make(); } catch (Exception) { }
         return RuntimeHelpers.GetUninitializedObject(type);
     }
-    internal override void Fill(Loader l, object o) => l.Fields(Fields, o, name);
+    internal override void Fill(Loader l, object o) => l.Fields(Fields, o, name, make);
     internal override Variant Inspect(object o, int depth) => InspectFields(Fields, o, depth);
     internal static Dictionary<string, Variant> InspectFields(Field[] fields, object? o, int depth)
     {

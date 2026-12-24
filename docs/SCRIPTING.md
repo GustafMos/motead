@@ -96,7 +96,7 @@ the player leaves, into the slot `auto`; `exclude = ["menu.scene"]` names scenes
 Saved games survive updates of the game. Nodes, properties and fields are found by name. What a new version
 changed in the scenes is applied when an old game is loaded: new nodes appear, removed ones go, and changed
 values take effect unless the game had changed them itself. New fields start with their initial value. A field
-that got a new name or type starts again; to convert something, give a script this method, which runs after
+that got a new name or type starts again, also a list or dictionary whose items have another type now; to convert something, give a script this method, which runs after
 loading: `public void _SaveLoaded(string version)`, with the version in `mote.toml` that wrote the file.
 
 Files are written in the background, checked when read, and the one before is kept and used when the newest is
