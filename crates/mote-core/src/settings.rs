@@ -41,6 +41,8 @@ pub struct Settings {
     pub make: BTreeMap<String, Make>,
     /// Saving by itself.
     pub save: Save,
+    /// Steam: achievements, leaderboards, friends. Off without an `app_id`.
+    pub steam: Steam,
     /// Bindings by action: `jump = ["key:Space", "pad:south", "mouse:right", "axis:left_y-"]`. `api topic=input` lists
     /// all names. The `ui_*` actions have built-in defaults.
     pub input: BTreeMap<String, Vec<String>>,
@@ -80,6 +82,23 @@ pub struct Save {
     pub autosave: f64,
     /// Scenes that are not saved by themselves, such as the main menu.
     pub exclude: Vec<String>,
+}
+
+/// The game on Steam; `docs/STEAM.md`. Needs Valve's library, which every developer gets from Valve.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Steam {
+    /// Number of the game on Steam; 0 leaves Steam out. Valve's example has 480, for trying things.
+    pub app_id: u32,
+    /// Stats of the partner site that scripts use, by their API names.
+    pub stats: Vec<String>,
+    /// A release that was not started by Steam lets Steam start it.
+    pub relaunch: bool,
+}
+impl Default for Steam {
+    fn default() -> Steam {
+        Steam { app_id: 0, stats: vec![], relaunch: true }
+    }
 }
 
 /// Animation packs in the engine's folder; `mote packs` lists them.
@@ -228,6 +247,7 @@ impl Default for Settings {
             models: Models::default(),
             make: BTreeMap::new(),
             save: Save::default(),
+            steam: Steam::default(),
             input: BTreeMap::new(),
             deadzone: 0.2,
         }

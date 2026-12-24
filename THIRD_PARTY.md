@@ -21,6 +21,12 @@ The [Universal Animation Library](https://quaternius.itch.io/universal-animation
 [Universal Animation Library 2](https://quaternius.itch.io/universal-animation-library-2) by
 [Quaternius](https://quaternius.com), CC0 1.0. Users get them from the author.
 
+The [Steamworks SDK](https://partner.steamgames.com) by Valve, all rights reserved, for games on Steam. Developers get it
+from Valve, whose agreement lets them pass on its library with their game only. This repository has
+no file of it. The names of its functions and the layout of its messages come from the public documentation and from
+[steamworks-rs](https://github.com/Noxime/steamworks-rs) (MIT or Apache-2.0), whose code is not used. Mote is not
+made or endorsed by Valve.
+
 ## Libraries
 
 Cargo fetches these when the engine is built; they are not in this repository.

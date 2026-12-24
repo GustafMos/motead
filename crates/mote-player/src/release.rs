@@ -5,6 +5,7 @@
 //!   Game[.exe]                             MacOS/Game
 //!   game.pack                              Resources/game.pack
 //!   scripts.dll|so                         Frameworks/scripts.dylib
+//!   steam_api64.dll|libsteam_api.so        Frameworks/libsteam_api.dylib     with Steam
 //! ```
 //!
 //! Instead of the library there may be `scripts/` with .NET assemblies and `dotnet/` with the runtime for them.
@@ -48,17 +49,21 @@ impl Release {
     }
 
     /// `scripted`: a recording must not depend on the player's saved games, nor change them.
-    pub fn open(&self, mut options: Options, scripted: bool) -> Result<Game, String> {
+    /// `first` sees the settings before the game starts; when it says no, there is no game.
+    pub fn open(&self, mut options: Options, scripted: bool, first: impl FnOnce(&mote_core::Settings) -> bool) -> Result<Option<Game>, String> {
         let data = std::fs::read(&self.pack).map_err(|e| format!("{}: {e}", self.pack.display()))?;
         // Players do not rewind; crash reports keep the input themselves.
         options.rewind_memory = 0;
         let data: std::sync::Arc<[u8]> = data.into();
+        let toml = mote_runtime::PackAssets::open(data.clone())?;
+        let toml = mote_core::AssetSource::read(&toml, "mote.toml").unwrap_or_default();
+        let settings = mote_core::Settings::parse(&String::from_utf8_lossy(&toml))?;
+        if !first(&settings) {
+            return Ok(None);
+        }
         if scripted {
             options.date = || 0;
         } else {
-            let toml = mote_runtime::PackAssets::open(data.clone())?;
-            let toml = mote_core::AssetSource::read(&toml, "mote.toml").unwrap_or_default();
-            let settings = mote_core::Settings::parse(&String::from_utf8_lossy(&toml))?;
             options.store = mote_runtime::Storage(Rc::new(mote_runtime::FileStore::new(data_dir(&settings.id).join("saves"))));
         }
         let host = match &self.scripts {
@@ -66,8 +71,16 @@ impl Release {
             Some(p) => Some(Rc::new(CSharpHost::new(mote_script::NativeLibrary::load(p)?)?)),
             None => None,
         };
-        Game::from_pack(data, host, options)
+        Game::from_pack(data, host, options).map(Some)
     }
+}
+
+/// Where Valve's library lies in a release that uses Steam.
+#[cfg(feature = "window")]
+pub fn steam_library(what: &Path) -> Option<PathBuf> {
+    let dir = what.parent()?;
+    let name = mote_steam::library_name();
+    [dir.join(name), dir.join("../Frameworks").join(name)].into_iter().find(|p| p.is_file())
 }
 
 /// Folder for files the player's computer keeps for a game, by its `id` in mote.toml.
