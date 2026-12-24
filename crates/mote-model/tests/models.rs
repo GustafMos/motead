@@ -261,3 +261,18 @@ fn glass_is_clear() {
     assert!(m.materials[0].transparency == Transparency::Blend && m.materials[0].albedo.w < 0.2);
     assert!(m.materials[1..].iter().all(|m| m.transparency == Transparency::Opaque));
 }
+
+#[test]
+fn a_mesh_of_a_project_can_leave_out_its_last_triangles_far_away() {
+    let mesh = |far: serde_json::Value| {
+        let v = serde_json::json!({"positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1]], "far": far});
+        mote_core::resources::resource_def("mesh").unwrap().check(Value::from_json(&v)).and_then(|v| Mesh::from_value(&v))
+    };
+    let m = mesh(serde_json::json!([{"count": 3, "off": 0.04}])).unwrap();
+    assert_eq!((m.indices.len(), m.chunks.len()), (6, 1));
+    assert!(m.chunks[0].indices.is_empty());
+    assert_eq!((&m.chunks[0].levels[0].indices[..], m.chunks[0].levels[0].error), (&[0, 1, 2][..], 0.04));
+    for bad in [serde_json::json!([{"count": 4, "off": 1}]), serde_json::json!([{"count": 9, "off": 1}]), serde_json::json!([{"count": 3, "off": 0}])] {
+        assert!(mesh(bad).unwrap_err().contains("`far`"));
+    }
+}
