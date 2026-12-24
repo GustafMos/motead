@@ -304,3 +304,28 @@ fn eight_play_and_one_comes_late() {
     t.run(60);
     assert!(t.games[3].world.input.link.text.contains("does not want"), "{:?}", t.games[3].world.input.link);
 }
+
+/// Over a poor connection a guest's world still moves evenly: it stands still in few ticks, and never falls far behind.
+#[test]
+fn a_poor_connection_hardly_shows() {
+    let dir = project("smooth");
+    for (name, weather, most) in [
+        ("usual", rough(), 0.01),
+        ("poor", Weather { delay: 110.0, jitter: 60.0, lost: 0.05, spike: 300.0, speed: 200.0, cut: false }, 0.03),
+    ] {
+        let mut t = Table::new(&dir, 2, weather);
+        t.open();
+        t.join(1);
+        t.run(600);
+        let before = t.games[1].session().unwrap().stats.waited;
+        let mut furthest = 0;
+        for _ in 0..600 {
+            t.run(6);
+            furthest = furthest.max(t.games[0].world.beat() - t.games[1].world.beat());
+        }
+        let still = (t.games[1].session().unwrap().stats.waited - before) as f64 / 3600.0;
+        println!("{name}: stood still in {:.2}% of ticks, at most {furthest} beats behind", still * 100.0);
+        assert!(still < most && furthest < 60, "{name}: {still}, {furthest}");
+        t.agree();
+    }
+}

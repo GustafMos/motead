@@ -546,10 +546,11 @@ impl Session {
         if ahead > w.settings.tick_rate as u64 / 2 {
             return true;
         }
-        // Beats that stayed in hand for two seconds were never needed: give one back.
-        if self.now - g.since > 2000.0 {
+        // Beats that stayed in hand for long were never needed: give one back. Slowly, because a connection that was
+        // late once is late again, and standing still is worse than a tenth of a second more until an order runs.
+        if self.now - g.since > 8000.0 {
             let spare = g.least != u64::MAX && g.least > 2;
-            (g.least, g.since) = (u64::MAX, if spare { self.now - 1700.0 } else { self.now });
+            (g.least, g.since) = (u64::MAX, if spare { self.now - 7000.0 } else { self.now });
             return spare && ahead > 0;
         }
         false
