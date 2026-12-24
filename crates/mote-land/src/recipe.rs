@@ -242,6 +242,16 @@ pub struct Place {
     pub corners: Vec<(String, f32)>,
     #[serde(default)]
     pub around_market: Vec<(String, f32)>,
+    /// Share of the houses `along` a road that show it their gable, with the door on the side to a long yard. They also
+    /// stand less in line then, with some set far back.
+    #[serde(default)]
+    pub gables: f32,
+    /// What stands in the yards behind the houses `along` a road, with weights: barns, stables.
+    #[serde(default)]
+    pub behind: Vec<(String, f32)>,
+    /// Metres from the middle of a place `along` a road that stay open, with grass and two large trees. 0: nothing.
+    #[serde(default)]
+    pub green: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default, Deserialize)]
