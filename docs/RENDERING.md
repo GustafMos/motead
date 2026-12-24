@@ -169,6 +169,21 @@ fn surface(in: SurfaceIn, base: Surface) -> Surface {
 }
 ```
 
+For a whole wall or roof that thins out like mist, set `s.veil`: 0 is solid, 1 is gone, and everything between is
+smooth, without dots. Only the nearest layer of what is veiled stays as a trace, so the inside of a house does not
+shine through its own roof. `hiding(at, reach)` fits it: 1 and more in the middle of an opening, falling softly to 0
+at `reach` (up to 4) times the radius, and openings near each other flow together. The veil works within four radii
+of a place in `Camera3D.reveal`; the shadow stays whole.
+
+```wgsl
+fn surface(in: SurfaceIn, base: Surface) -> Surface {
+    var s = base;
+    let cloud = noise3(in.world_position * 0.5) - 0.5;
+    s.veil = 0.92 * smoothstep(0.1, 0.6, hiding(in.world_position, 3.0) + 0.5 * cloud);
+    return s;
+}
+```
+
 A line `#include "shaders/shared.wgsl"` adds another file of the project, for functions that several shaders
 use. Each file is added once, whoever asks for it, and a change to it renews all shaders that include it.
 

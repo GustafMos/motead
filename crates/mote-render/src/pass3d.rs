@@ -52,6 +52,9 @@ enum Pass {
     Id,
     /// Edges of the triangles instead of surfaces.
     Wire,
+    /// What thins out in front of `Camera3D.reveal`: its foremost depth, then its color over the rest.
+    VeilDepth,
+    Veil,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -68,6 +71,9 @@ struct Key {
     soft: bool,
     samples: u32,
 }
+
+/// How far `hiding` may be asked, in radii.
+const VEIL_REACH: f32 = 4.0;
 
 /// Whether materials with holes can use the samples of a pixel for their edges.
 fn soft_edges(gpu: &Gpu, samples: u32) -> bool {
@@ -228,7 +234,7 @@ impl Pass3d {
         let holes = m.transparency == Transparency::Mask;
         let key = Key {
             shader: m.shader, version: meshes.shaders.version(m.shader), pass, skinned, mirrored, double_sided: m.double_sided,
-            blend: pass == Pass::Main && matches!(m.transparency, Transparency::Blend | Transparency::Add), holes: holes && pass == Pass::Shadow, soft: holes && pass == Pass::Main && soft_edges(gpu, samples), samples,
+            blend: pass == Pass::Veil || pass == Pass::Main && matches!(m.transparency, Transparency::Blend | Transparency::Add), holes: holes && pass == Pass::Shadow, soft: holes && pass == Pass::Main && soft_edges(gpu, samples), samples,
         };
         if let Some(p) = self.pipelines.get(&key) {
             return p.clone();
@@ -248,11 +254,13 @@ impl Pass3d {
             Pass::Prepass => ("fs_prepass", Some(gpu.hdr)),
             Pass::Id => ("fs_id", Some(SCREEN)),
             Pass::Wire => ("fs_wire", Some(gpu.hdr)),
+            Pass::VeilDepth => ("fs_veil_depth", Some(gpu.hdr)),
+            Pass::Veil => ("fs_veil", Some(gpu.hdr)),
         };
-        let targets = [format.map(|format| wgpu::ColorTargetState { format, blend: key.blend.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })];
+        let targets = [format.map(|format| wgpu::ColorTargetState { format, blend: key.blend.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: if pass == Pass::VeilDepth { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL } })];
         let p = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("mesh"),
-            layout: Some(&self.pipeline_layouts[(pass != Pass::Main) as usize]),
+            layout: Some(&self.pipeline_layouts[!matches!(pass, Pass::Main | Pass::Veil) as usize]),
             vertex: wgpu::VertexState { module, entry_point: Some(if key.skinned { "vs_skinned" } else { "vs_main" }), compilation_options: Default::default(), buffers: &buffers },
             primitive: wgpu::PrimitiveState {
                 topology: if pass == Pass::Wire { wgpu::PrimitiveTopology::LineList } else { wgpu::PrimitiveTopology::TriangleList },
@@ -365,6 +373,23 @@ impl Pass3d {
         let surface = if meshes.wire() { Pass::Wire } else { Pass::Main };
         let main = self.calls(gpu, meshes, s, &order, surface, samples, &mut insts, |d| f.sees(d.center, d.radius));
         let prepass = if wants_prepass { self.again(gpu, meshes, &main, Pass::Prepass) } else { vec![] };
+        // What stands between the camera and the places that should stay in sight.
+        let places: Vec<(Vec3, f32)> = s.cam.reveal.iter().filter(|r| r.w > 0.0).map(|r| (r.truncate(), r.w)).collect();
+        let hides = |c: Vec3, r: f32| {
+            places.iter().any(|(to, wide)| {
+                let (p, dir, far) = if s.cam.orthogonal { (c - *to, s.cam.forward, 0.0) } else { (c - s.cam.pos, (*to - s.cam.pos).normalize_or(s.cam.forward), to.distance(s.cam.pos)) };
+                let along = p.dot(dir);
+                along - r < far && (p - dir * along).length() < r + wide * VEIL_REACH
+            })
+        };
+        let veil = if places.is_empty() || surface == Pass::Wire {
+            vec![]
+        } else {
+            self.calls(gpu, meshes, s, &order, Pass::Veil, samples, &mut insts, |d| meshes.shaders.veils(meshes.material(d.material).shader) && f.sees(d.center, d.radius) && hides(d.center, d.radius))
+        };
+        let veil_depth: Vec<Call> = veil.iter().map(|c| Call { pipeline: self.pipeline(gpu, meshes, (c.material, c.skinned, c.mirrored), Pass::VeilDepth, samples), ..c.clone() }).collect();
+        // See-through things behind the veil come before it.
+        let behind = places.iter().map(|(to, _)| (*to - s.cam.pos).dot(s.cam.forward)).fold(f32::MAX, f32::min) - 4.0;
         let mut late: Vec<(f32, Late)> = vec![];
         let see_through: Vec<u32> = (0..s.draws.len() as u32).filter(|i| !opaque(&s.draws[*i as usize]) && f.sees(s.draws[*i as usize].center, s.draws[*i as usize].radius)).collect();
         for i in &see_through {
@@ -475,13 +500,22 @@ impl Pass3d {
             p.set_pipeline(&sky);
             p.set_bind_group(1, &self.empty_material, &[]);
             p.draw(0..3, 0..1);
-            for (_, l) in &late {
-                match l {
-                    Late::Mesh(c) => {
-                        count(c);
-                        self.run(&mut p, meshes, std::iter::once(c));
+            let first = if veil.is_empty() { 0 } else { late.partition_point(|(depth, _)| *depth > behind) };
+            for (part, over) in [(&late[..first], true), (&late[first..], false)] {
+                for (_, l) in part {
+                    match l {
+                        Late::Mesh(c) => {
+                            count(c);
+                            self.run(&mut p, meshes, std::iter::once(c));
+                        }
+                        Late::Sprite(i) => self.run_sprites(&mut p, std::iter::once(&sprite_calls[*i])),
                     }
-                    Late::Sprite(i) => self.run_sprites(&mut p, std::iter::once(&sprite_calls[*i])),
+                }
+                if over {
+                    for calls in [&veil_depth, &veil] {
+                        calls.iter().for_each(&mut count);
+                        self.run(&mut p, meshes, calls.iter());
+                    }
                 }
             }
         }
@@ -698,7 +732,7 @@ impl Pass3d {
             sky_horizon: sky(e.horizon),
             ground: sky(e.ground),
             counts: [s.suns.len() as u32, GRID[0], GRID[1], GRID[2]],
-            grid: [range.0, range.1, soft as u32 as f32, 0.0],
+            grid: [range.0, range.1, soft as u32 as f32, c.reveal_light],
             origin: rgb(c.origin, 1.0),
             wind: [e.wind.x, e.wind.y, e.clouds, e.wetness],
             suns,

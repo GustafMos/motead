@@ -44,6 +44,9 @@ struct Surface {
     normal: vec3<f32>,
     emission: vec3<f32>,
     occlusion: f32,
+    /// How far it thins out like mist, 0 to 1, so that one sees what is behind. Only the foremost layer is left as a
+    /// trace over it. For things that hide what `Camera3D.reveal` names; costs nothing where it is 0.
+    veil: f32,
 }
 
 /// Metres along the line of sight from this surface to the solid thing behind it.
@@ -186,6 +189,7 @@ fn surface_of(v: Varying, front: bool) -> Surface {
     s.roughness = v.roughness * orm.g;
     s.emission = v.emission.rgb * sample_material(emission_tex, uv, v.world, gn).rgb;
     s.occlusion = sample_material(occlusion_tex, uv, v.world, gn).r * v.shade;
+    s.veil = 0.0;
     s.normal = gn;
     if mat.b.x > 0.5 {
         if mat.a.w > 0.5 {
@@ -220,7 +224,28 @@ fn surface_of(v: Varying, front: bool) -> Surface {
 
 @fragment
 fn fs_main(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    var s = surface_of(v, front);
+    // What thins out is drawn once more over the rest, see `fs_veil`. See-through things just fade.
+    if mat.b.y > 0.5 { s.alpha *= 1.0 - s.veil; } else if s.veil > VEILED { discard; }
+    return shaded(v, s);
+}
+
+const VEILED: f32 = 0.004;
+/// The foremost layer of what thins out, first only its depth, then its color over what is behind.
+@fragment
+fn fs_veil_depth(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let s = surface_of(v, front);
+    if s.veil <= VEILED || s.veil >= 0.996 || s.alpha < mat.a.x { discard; }
+    return vec4<f32>(0.0);
+}
+@fragment
+fn fs_veil(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let s = surface_of(v, front);
+    if s.veil <= VEILED || s.veil >= 0.996 || s.alpha < mat.a.x { discard; }
+    return vec4<f32>(shaded(v, s).rgb, 1.0) * (1.0 - s.veil);
+}
+
+fn shaded(v: Varying, s: Surface) -> vec4<f32> {
     // Sparkling highlights: where the normal changes within a pixel, treat the surface as rougher.
     let dn = fwidth(s.normal);
     // Edges of holes: hard where a pixel is one sample, soft over a pixel where it is several.
@@ -263,7 +288,7 @@ fn fs_main(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<
 @fragment
 fn fs_shadow(v: Varying, @builtin(front_facing) front: bool) {
     let s = surface_of(v, front);
-    if s.alpha < mat.a.x { discard; }
+    if s.alpha < mat.a.x || s.veil > fract(52.9829189 * fract(dot(floor(v.pos.xy), vec2<f32>(0.06711056, 0.00583715)))) + VEILED { discard; }
 }
 
 /// Normal and depth, for ambient occlusion and `scene_depth`: the normal as a place on an unfolded
@@ -271,7 +296,7 @@ fn fs_shadow(v: Varying, @builtin(front_facing) front: bool) {
 @fragment
 fn fs_prepass(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let s = surface_of(v, front);
-    if s.alpha < mat.a.x { discard; }
+    if s.alpha < mat.a.x || s.veil > VEILED { discard; }
     let n = normalize(v.normal) * select(-1.0, 1.0, front);
     let o = n / (abs(n.x) + abs(n.y) + abs(n.z));
     let depth = view_depth(v.world);
@@ -282,7 +307,7 @@ fn fs_prepass(v: Varying, @builtin(front_facing) front: bool) -> @location(0) ve
 @fragment
 fn fs_id(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let s = surface_of(v, front);
-    if s.alpha < max(mat.a.x, 0.1) || v.id == 0u { discard; }
+    if s.alpha < max(mat.a.x, 0.1) || s.veil > 0.5 || v.id == 0u { discard; }
     return unpack4x8unorm(v.id);
 }
 
