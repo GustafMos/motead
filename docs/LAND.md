@@ -193,11 +193,12 @@ beside it. From a door in a village a path leads to the road, as a narrow track.
 
 A kind of house in the recipe can name meshes of the project for close by: `"near": ["meshes/inn.mesh"]`, with the
 front along -z and the middle of the floor at the origin. A `LandMesh3D` with the part `near_houses`, placed before
-the one with `houses`, draws them within 130 m times the node's `detail`, on every picture setting, colored through the instance; farther away stands
+the one with `houses`, draws them within 300 m times the node's `detail`, on every picture setting, colored through the instance; farther away stands
 the simple shape. `"pitch": 0.4` makes its ridge 0.4 m higher for each metre from the eaves (without it 0.75 to 1), `"gabled": true`
 turns the gable to the street, `"solid": 8.5` says that nobody can see through the house up to 8.5 m above its floor (what stands
 wholly behind such houses is not drawn, only its shadow; leave it out for halls and arcades), and `"hip": 3.5` gives it a roof with four slopes, 3.5 m high,
-and `"towers": [{"at": [x, z], "width": 5, "height": 25, "cap": 9, "color": "#..."}]` towers with a round roof (`"pointed": true` for a spire).
+and `"towers": [{"at": [x, z], "width": 5, "height": 25, "cap": 9, "color": "#..."}]` towers with a round roof (`"pointed": true` for a spire, `"round": true` when it is round from the ground up), `"open": true`
+leaves broken walls around rubble, for ruins.
 
 **Trees far away** are pictures on two upright cards across each other, up to 512 m squares one for each tree, and from there to
 4096 m squares one for a grove, wherever the ground knows of woods. The material of `trees` holds the pictures, for example

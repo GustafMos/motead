@@ -40,8 +40,8 @@ const HOUSES: i32 = 2048;
 const HIDING: i32 = 256;
 /// Metres from the camera within which houses are drawn with the recipe's own meshes, at a node's detail of 1, and the
 /// largest tile there. A slow computer sees them as far, in simpler shapes that the renderer picks.
-const MODELS: f32 = 130.0;
-const MODELED: i32 = 128;
+const MODELS: f32 = 300.0;
+const MODELED: i32 = 256;
 /// Largest tile with boulders.
 const ROCKS: i32 = 256;
 /// Metres between two rows of vines.
@@ -1543,25 +1543,41 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
     let c = [Vec3::new(-hx, 0.0, -hz), Vec3::new(hx, 0.0, -hz), Vec3::new(hx, 0.0, hz), Vec3::new(-hx, 0.0, hz)].map(|p| p + at);
     let tall = kind_.height;
     let up = Vec3::Y;
+    // The walls of a ruin are whole only so far up.
+    let whole = if kind_.open { tall * 0.45 } else { tall };
     // The sides look along -z, +x, +z, -x; fronts are numbered -z, -x, +z, +x.
     let front_side = [0, 3, 2, 1][h.quarter as usize % 4];
     for i in 0..4 {
         let (p, q) = (c[(i + 1) % 4], c[i]);
         let half = p.distance(q) / 2.0;
         // Down into the ground, so slopes show no gap.
-        b.quad([p - up * 2.5, q - up * 2.5, q + up * tall, p + up * tall], [Vec2::new(-half, -2.5), Vec2::new(half, -2.5), Vec2::new(half, tall), Vec2::new(-half, tall)], if i == front_side { front } else if kind_.row && (i + front_side) % 2 == 1 { blank } else { wall }, [0.35, 0.35, 1.0, 1.0]);
+        b.quad([p - up * 2.5, q - up * 2.5, q + up * whole, p + up * whole], [Vec2::new(-half, -2.5), Vec2::new(half, -2.5), Vec2::new(half, whole), Vec2::new(-half, whole)], if i == front_side { front } else if kind_.row && (i + front_side) % 2 == 1 { blank } else { wall }, [0.35, 0.35, 1.0, 1.0]);
     }
     for t in &kind_.towers {
         let (x, z) = match h.quarter % 4 { 0 => t.at, 1 => (t.at.1, -t.at.0), 2 => (-t.at.0, -t.at.1), _ => (-t.at.1, t.at.0) };
         let (m, half) = (at + Vec3::new(x, 0.0, z), t.width / 2.0);
-        b.block(m, Vec3::X * half, Vec3::Z * half, 0.0, t.height, wall, wall);
-        let sheet = paint(&t.color, 1.0, kind::FLAT);
+        // Eight sides, whose middles are as far out as the walls.
+        const SIDES: usize = 8;
+        let ring = |(r, y): (f32, f32)| -> [Vec3; SIDES] {
+            std::array::from_fn(|i| { let (s, c) = libm::sincosf((i as f32 + 0.5) / SIDES as f32 * std::f32::consts::TAU); m + Vec3::new(c * r * half * 1.05, y, s * r * half * 1.05) })
+        };
+        if t.round {
+            let (lo, hi) = (ring((1.0, -2.5)), ring((1.0, t.height)));
+            for i in 0..SIDES {
+                let j = (i + 1) % SIDES;
+                let wide = lo[i].distance(lo[j]) / 2.0;
+                b.quad([lo[j], lo[i], hi[i], hi[j]], [Vec2::new(-wide, -2.5), Vec2::new(wide, -2.5), Vec2::new(wide, t.height), Vec2::new(-wide, t.height)], wall, [0.55, 0.55, 1.0, 1.0]);
+            }
+        } else {
+            b.block(m, Vec3::X * half, Vec3::Z * half, 0.0, t.height, wall, wall);
+        }
+        let sheet = paint(&t.color, 0.8, kind::FLAT);
         let rings: &[(f32, f32)] = if t.pointed { &[(1.2, 0.0), (0.8, 0.22), (0.0, 1.0)] } else { &[(1.12, 0.0), (0.88, 0.14), (1.06, 0.3), (0.26, 0.6), (0.0, 1.0)] };
         for w in rings.windows(2) {
-            let ring = |(r, y): (f32, f32)| [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(x, z)| m + Vec3::new(x * r * half, t.height + y * t.cap, z * r * half));
-            let (lo, hi) = (ring(w[0]), ring(w[1]));
-            for i in 0..4 {
-                let (p, q, r, o) = (lo[(i + 1) % 4], lo[i], hi[i], hi[(i + 1) % 4]);
+            let (lo, hi) = (ring((w[0].0, t.height + w[0].1 * t.cap)), ring((w[1].0, t.height + w[1].1 * t.cap)));
+            for i in 0..SIDES {
+                let j = (i + 1) % SIDES;
+                let (p, q, r, o) = (lo[j], lo[i], hi[i], hi[j]);
                 if w[1].0 == 0.0 { b.tri([p, q, r], [Vec2::ZERO; 3], sheet) } else { b.quad([p, q, r, o], [Vec2::ZERO; 4], sheet, [1.0; 4]) }
             }
         }
@@ -1581,6 +1597,28 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
             let len = p.distance(q);
             let uv = [Vec2::ZERO, Vec2::new(len, 0.0), Vec2::new(len / 2.0, slope), Vec2::new(len / 2.0, slope)];
             if r.distance(t) < 0.01 { b.tri([p, q, r], [uv[0], uv[1], uv[2]], roof) } else { b.quad([p, q, r, t], uv, roof, [0.9, 0.9, 1.0, 1.0]) }
+        }
+        return;
+    }
+    if kind_.open {
+        let rubble = paint(&kind_.roof, 1.5, kind::STONE);
+        b.quad([3, 2, 1, 0].map(|i| c[i] + up * tall * 0.5), [Vec2::ZERO; 4], rubble, [0.7; 4]);
+        let brick = paint("#8d5a48", 0.8, kind::STONE);
+        for i in 0..4 {
+            let (p, q) = (c[(i + 1) % 4], c[i]);
+            let half = p.distance(q) / 2.0;
+            let mut last = tall;
+            // From corner to corner in four pieces, none as high as the one before it.
+            for k in 0..4 {
+                let (a, z) = (k as f32 / 4.0, (k + 1) as f32 / 4.0);
+                let next = if k == 3 { tall } else { tall * rng.range(0.55, 1.05) };
+                let (u, v) = (p.lerp(q, a), p.lerp(q, z));
+                let foot = tall * 0.45;
+                let uv = [Vec2::new(half * (a * 2.0 - 1.0), foot), Vec2::new(half * (z * 2.0 - 1.0), foot), Vec2::new(half * (z * 2.0 - 1.0), next), Vec2::new(half * (a * 2.0 - 1.0), last)];
+                b.quad([u + up * foot, v + up * foot, v + up * next, u + up * last], uv, if i == front_side { front } else { wall }, [1.0; 4]);
+                b.quad([v + up * foot, u + up * foot, u + up * last, v + up * next], [Vec2::ZERO; 4], brick, [0.6, 0.6, 1.0, 1.0]);
+                last = next;
+            }
         }
         return;
     }
@@ -1620,7 +1658,7 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
         let half = wide.length();
         b.tri([g + up * tall + wide * turn, g + up * tall - wide * turn, g + up * (tall + rise)], [Vec2::new(-half, tall), Vec2::new(half, tall), Vec2::new(0.0, tall + rise)], if kind_.row { blank } else { wall });
     }
-    if kind_.name == "church" {
+    if kind_.name == "church" && kind_.towers.is_empty() {
         let front = Vec3::new(crate::town::front(h.quarter).x as f32, 0.0, crate::town::front(h.quarter).y as f32);
         let t = at + front * (long.length() - 2.6);
         let high = tall + rise + 9.0;
@@ -1630,7 +1668,7 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
         for i in 0..4 {
             b.tri([q[(i + 1) % 4], q[i], t + up * (high + 8.5)], [Vec2::new(0.0, 0.0), Vec2::new(6.2, 0.0), Vec2::new(3.1, 9.0)], roof);
         }
-    } else {
+    } else if kind_.towers.is_empty() {
         let side = if rng.f() < 0.5 { 0.5 } else { -0.5 };
         let brick = paint("#8d5a48", 0.8, kind::STONE);
         b.block(at + long * side + wide * 0.25, Vec3::X * 0.45, Vec3::Z * 0.45, tall + rise * 0.5, tall + rise + 0.9, brick, paint("#2a2420", 1.0, kind::STONE));
