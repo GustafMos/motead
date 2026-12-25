@@ -262,13 +262,18 @@ iridescence, are left out unless the file calls them required, which is an error
   buffers, bulk data in float textures. Four samples of MSAA at most there.
 - In a browser use the `_async` functions, and call `recover().await` when `is_lost()`. Native
   programs recover by themselves in `render`.
-- `Renderer::detail` takes 3D work away on slow devices (`Detail::LEVELS`: resolution, MSAA, shadows, ambient
-  occlusion). Players choose the level by themselves; a game can fix it with `tree.set_detail`, in C#
-  `Engine.Detail` (0 everything, 4 the least, -1 as the computer allows). On a desktop a step down that does not make
-  frames shorter is taken back, and after three pictures in a row of over 100 ms everything down to level 3 goes at once and
-  comes back step by step. The web page starts at level 3 on phones. It takes more away while half of the frames take
+- `Renderer::detail` takes 3D work away on slow devices (`Detail::LEVELS`: resolution, MSAA, ambient occlusion,
+  size, number and reach of the sun's shadow maps, simpler shapes). Players choose the level by themselves; a game can fix
+  it with `tree.set_detail`, in C# `Engine.Detail` (0 everything, 4 the least, -1 as the computer allows), and pictures
+  without a window follow that too. On a desktop the aim is 50 pictures a second. Steps down that do not make frames
+  shorter are taken back, and after three pictures in a row of over 100 ms everything goes at once and comes back step by
+  step. The web page starts at level 3 on phones. It takes more away while half of the frames take
   over 40 ms and drawing, not the game, is what takes them, and gives it back when there is time again.
 - A WebGL context that was taken away and given back needs `recover_on(canvas)`, because nothing of the old one works.
+- Shadow maps of the sun begin where the nearest visible thing is, so a camera high above the ground wastes none on air,
+  and reach at least twice as far, even beyond `shadow_max_distance`.
+  They draw shapes as coarse as their texels allow, and nothing smaller than one. `Stats` has the triangles that go into
+  them, `Renderer::memory` the megabytes on the graphics card.
 - `shadow_resolution` is limited to half of the largest texture.
 - One sun casts shadows. No reflections of the scene itself, only of the sky.
 

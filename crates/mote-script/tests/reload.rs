@@ -111,6 +111,67 @@ fn code_is_replaced_while_the_game_runs() {
     assert_eq!(field(&w, p, "Count"), Value::Int(count + 2700));
 }
 
+/// `Item` becomes `Thing`, so collections of it have another type, although each field is still a reference.
+const OLDER: &str = r#"
+public partial class Piece : Node2D
+{
+    public class Item { public int N; }
+    public class Bag { public int Size = 1; public List<Item> In = new() { new Item { N = 1 } }; }
+    public struct Pair { public int A; public List<Item> L; }
+    public List<Item> Items = new();
+    public Dictionary<string, Item> ByName = new() { ["first"] = new() };
+    public List<Item>? None = new();
+    public Item? One = new();
+    public List<int> Numbers = new() { 1 };
+    public HashSet<int> Other = new() { 1 };
+    public Bag Sack = new();
+    public Pair Two = new() { A = 1, L = new() };
+    static readonly List<Item> s_all = new();
+    public int Count;
+    public void Fill(int n)
+    {
+        Count = n;
+        for (var i = 0; i < n; i++) { Items.Add(new() { N = i }); ByName["n" + i] = new(); s_all.Add(new()); Sack.In.Add(new()); Two.L.Add(new()); Numbers.Add(i); Other.Add(100 + i); }
+        None = null;
+        Sack.Size = n;
+        Two.A = n;
+    }
+    public string Say() => $"{Count} {Items.Count} {ByName.Count} {None == null} {One != null} {Numbers.Count} {Other.Count} {Sack.Size} {Sack.In.Count} {Two.A} {Two.L.Count} {s_all.Count}";
+}
+"#;
+
+#[test]
+fn what_no_longer_fits_in_an_older_save_starts_again() {
+    let Some(dir) = project("older") else { return };
+    let write = |text: &str| std::fs::write(dir.join("scripts/Piece.cs"), text).unwrap();
+    write(OLDER);
+    let host = Rc::new(CSharpHost::new(CoreClr::load(&build(&dir)).unwrap()).unwrap());
+    let mut w = start(host.clone(), Some(SCENE));
+    let p = at(&w, "P");
+    call(&mut w, p, "Fill", &[Value::Int(5)]);
+    let said = call(&mut w, p, "Say", &[]).as_str().to_string();
+    assert_eq!(said, "5 5 6 True True 6 6 5 6 5 5 5");
+    let save = w.save_snapshot();
+    call(&mut w, p, "Fill", &[Value::Int(2)]);
+    w.load_snapshot(&save).unwrap();
+    assert_eq!(call(&mut w, p, "Say", &[]).as_str(), said, "nothing is lost while the code is the same");
+
+    // Also a list that is a set now, and the other way round: both types still exist.
+    let newer = OLDER.replace("Item ", "Thing ").replace("Item>", "Thing>").replace("Item?", "Thing?");
+    write(&newer.replace("List<int> Numbers", "HashSet<int> Numbers").replace("HashSet<int> Other", "List<int> Other"));
+    host.reload(&mut w, &build(&dir)).unwrap();
+    // The running game has values of its own. They must not get into the older save.
+    call(&mut w, p, "Fill", &[Value::Int(9)]);
+    let all = call(&mut w, p, "Say", &[]).as_str().rsplit(' ').next().unwrap().to_string();
+    w.load_snapshot(&save).unwrap();
+    assert_eq!(call(&mut w, p, "Say", &[]).as_str(), format!("5 0 1 True True 1 1 5 1 5 0 {all}"));
+    let log = log(&w);
+    for f in ["Piece.Items", "Piece.ByName", "Piece.One", "Piece.Numbers", "Piece.Other", "Piece.Two", "Bag.In"] {
+        assert!(log.iter().any(|l| l.contains(&format!("{f} holds something that the code no longer has"))), "{f}: {log:?}");
+    }
+    assert!(!log.iter().any(|l| l.contains("Piece.None") || l.contains("Piece.Sack")), "{log:?}");
+}
+
 /// Lines and ids of Mote's messages about one file.
 fn advice(dir: &std::path::Path, code: &str) -> Vec<(u32, String)> {
     std::fs::write(dir.join("scripts/Bad.cs"), code).unwrap();

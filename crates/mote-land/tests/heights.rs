@@ -8,7 +8,7 @@ const RECIPE: &str = r#"{"size": 6000, "heights": {"file": "h.png", "low": LOW, 
 fn land(map: &HeightMap) -> Land {
     let (png, low, high) = map.to_png().unwrap();
     let mut r = Recipe::parse(&RECIPE.replace("LOW", &low.to_string()).replace("HIGH", &high.to_string())).unwrap();
-    r.load(|f| (f == "h.png").then_some(png)).unwrap();
+    r.load(|f| (f == "h.png").then_some(png.clone())).unwrap();
     Land::new(r, 3)
 }
 

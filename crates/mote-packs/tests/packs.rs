@@ -397,6 +397,11 @@ fn a_zip_is_read_once_and_followed() {
     std::thread::sleep(std::time::Duration::from_millis(30));
     assert_eq!(names(&sync(&d.0, &set)), ["Walks", "Wave"]);
     assert_eq!(time(&made), before);
+    // Another computer makes the same file from the same pack, or the two could not play together.
+    let other = Dir::new("zip-elsewhere");
+    other.write("packs/My Set[Pro].zip", zip("Wave"));
+    sync(&other.0, &set);
+    assert!(std::fs::read(other.0.join(".mote/packs/my-set-pro.moves")).unwrap() == std::fs::read(&made).unwrap());
     d.write("packs/My Set[Pro].zip", zip("Wave_Again"));
     assert_eq!(names(&sync(&d.0, &set)), ["Walks", "Wave_Again"]);
     std::fs::remove_file(d.0.join("packs/My Set[Pro].zip")).unwrap();

@@ -388,15 +388,23 @@ impl Towns<'_> {
                     taken[k] = size;
                 }
             }
-            for k in 0..4 {
+            // Where a block is too narrow for two rows, the one at the wider street comes first.
+            let mut order = [0, 1, 2, 3];
+            if p.fronts { order.sort_by(|a, b| sides[*b].unwrap_or(0.0).total_cmp(&sides[*a].unwrap_or(0.0))); }
+            for k in order {
                 let Some(half) = sides[k] else { continue };
                 // Along the side with the wall on the left hand: from its corner k to corner k - 1.
                 let after = [3, 0, 1, 2][k];
                 let (from, to) = (spots[k], spots[after]);
                 let along = (to - from).normalize();
                 let deep = |i: usize| r.houses[i].depth as f64;
-                // The rows on the sides 1 and 3 give way to those on 0 and 2 where there is no corner house.
-                let own = |c: usize| if taken[c] > 0.0 { taken[c] } else if k % 2 == 1 && sides[[1, 0, 3, 2][c]].is_some() { 14.0 } else { 0.0 };
+                // The rows on the sides 1 and 3 give way to those on 0 and 2 where there is no corner house, or all to a wider street.
+                let gives = |c: usize| if p.fronts {
+                    sides[if c == k { [1, 2, 3, 0][k] } else { after }].is_some_and(|h| if h == half { k % 2 == 1 } else { h > half })
+                } else {
+                    k % 2 == 1 && sides[[1, 0, 3, 2][c]].is_some()
+                };
+                let own = |c: usize| if taken[c] > 0.0 { taken[c] } else if gives(c) { 14.0 } else { 0.0 };
                 let (mut t, last) = (own(k), from.distance(to) - own(after));
                 let out = -crate::town::front(k as u8);
                 let faces = {

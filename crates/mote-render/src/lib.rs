@@ -5,6 +5,7 @@
 //! The world is never changed; `docs/RENDERING.md` has the features and shader interfaces.
 
 mod canvas;
+mod covers;
 mod crowd3d;
 mod debug;
 mod gpu;
@@ -67,8 +68,13 @@ pub struct Stats {
     /// Sprites, glyphs, boxes and copies of meshes.
     pub instances: u32,
     pub triangles: u64,
+    /// Those of `triangles` that only make shadow maps.
+    pub shadow_triangles: u64,
     pub lights: u32,
     pub shadow_maps: u32,
+    /// Pixels of the 3D picture before it is scaled to the window, and samples in each.
+    pub pixels: u32,
+    pub samples: u32,
 }
 
 /// How much of the 3D work is done, for devices that are too slow for all of it. The project's
@@ -82,16 +88,21 @@ pub struct Detail {
     pub ssao: bool,
     /// Times the `detail` of a `LandMesh3D`: how far away hills, trees and grass are drawn finely.
     pub land: f32,
+    /// Times `render.model_error`; also how coarse shapes may be in shadow maps, and how small what casts none.
+    pub coarse: f32,
+    /// Shadow maps for the sun, 1 to 3, and times its `shadow_max_distance`.
+    pub cascades: usize,
+    pub shadow_reach: f32,
 }
 
 impl Detail {
     /// From everything to the least that still looks like the game.
     pub const LEVELS: [Detail; 5] = [
-        Detail { scale: 1.0, msaa: 8, shadow_resolution: u32::MAX, ssao: true, land: 1.0 },
-        Detail { scale: 1.0, msaa: 4, shadow_resolution: 1024, ssao: false, land: 1.0 },
-        Detail { scale: 0.8, msaa: 4, shadow_resolution: 1024, ssao: false, land: 0.8 },
-        Detail { scale: 0.65, msaa: 4, shadow_resolution: 512, ssao: false, land: 0.65 },
-        Detail { scale: 0.5, msaa: 1, shadow_resolution: 512, ssao: false, land: 0.5 },
+        Detail { scale: 1.0, msaa: 8, shadow_resolution: u32::MAX, ssao: true, land: 1.0, coarse: 1.0, cascades: 3, shadow_reach: 1.0 },
+        Detail { scale: 1.0, msaa: 4, shadow_resolution: 1024, ssao: false, land: 1.0, coarse: 1.0, cascades: 3, shadow_reach: 1.0 },
+        Detail { scale: 0.8, msaa: 4, shadow_resolution: 1024, ssao: false, land: 0.8, coarse: 1.5, cascades: 3, shadow_reach: 0.9 },
+        Detail { scale: 0.67, msaa: 4, shadow_resolution: 1024, ssao: false, land: 0.65, coarse: 2.0, cascades: 2, shadow_reach: 0.75 },
+        Detail { scale: 0.6, msaa: 4, shadow_resolution: 1024, ssao: false, land: 0.5, coarse: 3.0, cascades: 2, shadow_reach: 0.65 },
     ];
     /// Pixels up to which a scale above 1 may fill the picture, those of a 4K screen. On such a screen edges are fine.
     const FINEST: f32 = 3840.0 * 2160.0;
@@ -252,6 +263,10 @@ impl Renderer {
     pub fn stats(&self) -> Stats {
         self.stats
     }
+    /// Megabytes that the driver gave to pictures, meshes and everything else. `None` where it does not tell.
+    pub fn memory(&self) -> Option<f64> {
+        self.e.sh.gpu.device.generate_allocator_report().map(|r| r.total_allocated_bytes as f64 / 1e6)
+    }
     /// Target size in pixels.
     pub fn size(&self) -> (u32, u32) {
         self.e.sh.size
@@ -358,6 +373,9 @@ impl Renderer {
             return Err("the graphics device was lost; call Renderer::recover".into());
         }
         self.ids = None;
+        if let Some(level) = w.detail {
+            self.detail = Detail::LEVELS[(level as usize).min(Detail::LEVELS.len() - 1)];
+        }
         let Engine { sh, meshes, canvas_pass, pass3d, post, screen, spare } = &mut self.e;
         let size = sh.size;
         sh.interp.after_tick(w);
@@ -373,7 +391,7 @@ impl Renderer {
 
         // Read the world.
         let (mut env, has_env) = scene3d::Env::find(w, sh);
-        env.land = self.detail.land;
+        (env.land, env.coarse) = (self.detail.land, self.detail.coarse);
         let cam = scene3d::Camera::find(w, sh, &vp, view.camera_3d);
         let mut scene = cam.map(|cam| scene3d::collect(w, sh, meshes, text, cam, env.clone(), time));
         let canvas = &mut self.canvas;
@@ -416,13 +434,16 @@ impl Renderer {
             }
             let k = self.detail.of(w.settings.render.scale_3d, area[2] as f32 * area[3] as f32);
             let fit = |v: u32| ((v as f32 * k).round() as u32).clamp(1, gpu.max_texture);
-            let r = pass3d.draw(gpu, &mut e, &sh.textures, meshes, s, (fit(area[2]), fit(area[3])), gpu.msaa(w.settings.render.msaa.min(self.detail.msaa)), w.settings.render.shadow_resolution.min(self.detail.shadow_resolution), |e, src, cam, k| post.ssao(gpu, e, src, cam, k));
+            let samples = gpu.msaa(w.settings.render.msaa.min(self.detail.msaa));
+            let r = pass3d.draw(gpu, &mut e, &sh.textures, meshes, s, (fit(area[2]), fit(area[3])), samples, (w.settings.render.shadow_resolution.min(self.detail.shadow_resolution), self.detail.cascades, self.detail.shadow_reach), |e, src, cam, k| post.ssao(gpu, e, src, cam, k));
             post.finish(gpu, &mut e, &sh.textures, pass3d.color(), &s.env, false, time as f32, screen, area);
             self.stats.draw_calls += r.draws;
             self.stats.instances += r.instances;
             self.stats.triangles += r.triangles;
             self.stats.lights += (s.suns.len() + s.lamps.len()) as u32;
+            self.stats.shadow_triangles = r.shadow_triangles;
             self.stats.shadow_maps = r.shadow_maps;
+            (self.stats.pixels, self.stats.samples) = (fit(area[2]) * fit(area[3]), samples);
         }
         canvas_pass.draw_lights(gpu, &mut e, &sh.textures);
         let mut blur = |e: &mut wgpu::CommandEncoder, t: &Target, sigma: f32, exact: bool| post.blur(gpu, e, t, sigma, exact);
@@ -615,7 +636,7 @@ mod tests {
         assert_eq!(Detail::LEVELS[0].of(1.5, full), 1.5);
         assert_eq!(Detail::LEVELS[0].of(1.5, uhd), 1.0);
         assert_eq!(Detail::LEVELS[1].of(1.5, full), 1.0);
-        assert_eq!(Detail::LEVELS[4].of(1.5, full), 0.5);
+        assert_eq!(Detail::LEVELS[4].of(1.5, full), 0.6);
         assert_eq!(Detail::LEVELS[2].of(0.5, full), 0.4);
     }
 }

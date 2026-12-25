@@ -23,9 +23,19 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 base64 = "0.22"
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+mote-net = { path = "../mote-net", optional = true, default-features = false }
+
 [features]
-default = ["view"]
+default = ["view", "net"]
+# Playing together over a network. Not for browsers.
+net = ["dep:mote-net"]
+# The connection over the local network and the internet.
+internet = ["net", "mote-net/internet"]
 # Picture, interface and sound. A game server is built without them.
 view = ["dep:mote-text", "dep:mote-ui", "dep:mote-render", "dep:mote-audio"]
 # Sound card output.
 device = ["view", "mote-audio/device"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+mote-net = { path = "../mote-net", default-features = false }

@@ -41,6 +41,8 @@ public static partial class Crowd
 {
     /// <summary>New unit; returns its id. <c>team</c> is 0..31. <c>look</c> is a set of 64 bits, in C# <c>1L &lt;&lt; n</c>: every <c>CrowdInstance3D</c> whose <c>look</c> shares a bit draws the unit. <c>seed</c> only reaches the shader.</summary>
     public static int Add(Vector3 position, int team = 0, double speed = 1.5, double radius = 0.3, long look = 1, Color? color = null, double seed = 0, double scale = 1) { using var c = new Call("crowd.add"u8, 8); c.Add(position); c.Add(team); c.Add(speed); c.Add(radius); c.Add(look); c.Add(color ?? new Color(1f, 1f, 1f, 1f)); c.Add(seed); c.Add(scale); return c.Int(); }
+    /// <summary>Take a unit along in a boat or on a cart: at that height instead of on the ground, turned that way, and drawn smoothly between ticks. Make it a ghost first and call this each tick; <c>place</c> puts it back on the ground.</summary>
+    public static void Carry(int id, Vector3 position, double yaw) { using var c = new Call("crowd.carry"u8, 3); c.Add(id); c.Add(position); c.Add(yaw); c.Run(); }
     /// <summary>Follow another unit until the gap between both is <c>reach</c>, and stay with it.</summary>
     public static void Chase(int id, int target, double reach = 0.5, bool breaks = false) { using var c = new Call("crowd.chase"u8, 4); c.Add(id); c.Add(target); c.Add(reach); c.Add(breaks); c.Run(); }
     /// <summary>Remove all units and all ground.</summary>
@@ -169,8 +171,8 @@ public static partial class Land
     public static void LoadNow(Vector3 point, double radius = 200) { using var c = new Call("land.load_now"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
     /// <summary>How thick mines lie there, 0 to 1. Never on roads.</summary>
     public static float Mines(Vector3 point) { using var c = new Call("land.mines"u8, 1); c.Add(point); return c.Float(); }
-    /// <summary>No grass, flowers, bushes or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point.</summary>
-    public static void Mow(Vector3 point, double radius) { using var c = new Call("land.mow"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
+    /// <summary>No grass, flowers, bushes or crops are drawn this near to a point any more, because something stands there, or with <c>stubble</c> because grain was cut. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point.</summary>
+    public static void Mow(Vector3 point, double radius, bool stubble = false) { using var c = new Call("land.mow"u8, 3); c.Add(point); c.Add(radius); c.Add(stubble); c.Run(); }
     /// <summary>Make the landscape of a recipe file, see LAND.md. Takes about a second; people and changes of an earlier one are dropped.</summary>
     public static void Open(string recipe, int seed = 1) { using var c = new Call("land.open"u8, 2); c.Add(recipe); c.Add(seed); c.Run(); }
     /// <summary>Towns, villages and farms as maps: name, kind, position, radius, people. <c>kind</c> is a name of the recipe's <c>places</c>.</summary>
@@ -208,6 +210,33 @@ public static partial class Models
     public static Dictionary<string, Variant> MoveInfo(string file, string name) { using var c = new Call("models.move_info"u8, 2); c.Add(file); c.Add(name); return c.Map(); }
     /// <summary>Names of the moves that animation packs add to every person.</summary>
     public static List<Variant> Moves(string pack = "") { using var c = new Call("models.moves"u8, 1); c.Add(pack); return c.Run().ToList<Variant>(); }
+}
+
+/// <summary>Functions of <c>net</c>.</summary>
+public static partial class Net
+{
+    /// <summary>Ticks in which the shared game went on: the same on every computer.</summary>
+    public static int Beat() { using var c = new Call("net.beat"u8, 0); return c.Int(); }
+    /// <summary>Let others join the running game. <c>name</c> is this player's. Without <c>internet</c> only computers in the same network find it.</summary>
+    public static void Host(string name, bool internet = false, int most = 8) { using var c = new Call("net.host"u8, 3); c.Add(name); c.Add(internet); c.Add(most); c.Run(); }
+    /// <summary>Join the game that somebody hosts. Its state replaces the one here.</summary>
+    public static void Join(string code, string name) { using var c = new Call("net.join"u8, 2); c.Add(code); c.Add(name); c.Run(); }
+    /// <summary>The host sends a player away. They can join again only with the host's consent.</summary>
+    public static void Kick(int seat) { using var c = new Call("net.kick"u8, 1); c.Add(seat); c.Run(); }
+    /// <summary>End playing together. The game goes on alone from where it is.</summary>
+    public static void Leave() { using var c = new Call("net.leave"u8, 0); c.Run(); }
+    /// <summary>State of the connection: state, text, code, seat, players, found. It differs between computers.</summary>
+    public static Dictionary<string, Variant> Link() { using var c = new Call("net.link"u8, 0); return c.Map(); }
+    /// <summary>Others can take part now: this computer hosts or has joined.</summary>
+    public static bool On() { using var c = new Call("net.on"u8, 0); return c.Bool(); }
+    /// <summary>Look for games in the same network; see <c>found</c> in <c>net.link</c>.</summary>
+    public static void Search(bool on = true) { using var c = new Call("net.search"u8, 1); c.Add(on); c.Run(); }
+    /// <summary>Seat of this computer: 0 for the host and for whoever plays alone.</summary>
+    public static int Seat() { using var c = new Call("net.seat"u8, 0); return c.Int(); }
+    /// <summary>Give an order: call a method marked [Order] on every computer in the same beat. Alone it runs at once.</summary>
+    public static void Send(Node node, string method, List<Variant>? args = null) { using var c = new Call("net.send"u8, 3); c.Add(node); c.Add(method); c.Add(args); c.Run(); }
+    /// <summary>In this tick the shared game stands still, because orders of the others are still on their way.</summary>
+    public static bool Waiting() { using var c = new Call("net.waiting"u8, 0); return c.Bool(); }
 }
 
 /// <summary>Functions of <c>physics2d</c>.</summary>

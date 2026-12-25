@@ -200,6 +200,8 @@ impl Game {
                 self.live.job = Some(project::start_build(&root));
             }
         }
+        #[cfg(all(feature = "net", not(target_arch = "wasm32")))]
+        self.became_another(&out.iter().map(|c| c.file.as_str()).collect::<Vec<_>>());
         out
     }
 

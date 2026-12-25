@@ -154,8 +154,13 @@ impl World {
         };
         // Keys held when it was saved are not held now.
         let captured = self.input.mouse_captured;
+        // The seats stay, so that everybody gets theirs back; nobody is connected any more.
+        let (beat, mut link) = (self.input.beat, std::mem::take(&mut self.input.link));
+        link.players.iter_mut().for_each(|p| (p.here, p.ping, p.behind) = (false, 0, 0));
         self.input = Input::new(self.bindings(), self.settings.deadzone);
         self.input.mouse_captured = captured;
+        self.input.beat = beat;
+        self.input.link = crate::net::Link { seat: link.seat, players: link.players, ..Default::default() };
         for id in self.subtree(self.root) {
             if self.alive(id) && self.host.as_ref().is_some_and(|h| h.has_method(self, id, "_SaveLoaded")) {
                 if let Err(e) = self.call(id, "_SaveLoaded", &[(&info.version).into()]) {

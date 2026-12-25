@@ -87,10 +87,18 @@ systems, and one override each for macOS (`MacAppSupport`) and Linux (`LinuxXdgD
 Steam, gets the event `join`, also when Steam has to start the game for that. `Steam.Lobby()` has the members and
 the texts of `Steam.SetLobbyData`. `Steam.FindLobbies` finds public lobbies.
 
-Engine code gets connections from `mote_steam::net::SteamWire`: whoever hosts opens a lobby, only its
-members get in, and Steam has proved who each of them is. Steam finds the way through routers and
-does not show addresses. There are two lanes, one for small urgent messages and one for large ones, which
-wait for the small ones.
+A game shared with `Net.Host(name, internet: true)` is open to Steam friends too: it opens a lobby, or takes the one the
+player owns, next to the ways that work without Steam. The friend joins with the `code` of the event:
+
+```csharp
+foreach (var e in Steam.Events().Select(e => e.AsDictionary()))
+    if (e["event"].AsString() == "join") Net.Join(e["code"].AsString(), Steam.UserName());
+```
+
+Only members of the lobby get in, and Steam has proved who each of them is. It finds the way through routers and does
+not show addresses. A player who comes through Steam once and with a code the next time counts as somebody else, so stay
+with one way in a game that remembers its players. `Steam` tells every player something else: read it only in
+`[Local]` methods, see [MULTIPLAYER.md](MULTIPLAYER.md).
 
 ## Releases
 

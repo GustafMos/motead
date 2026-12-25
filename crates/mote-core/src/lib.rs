@@ -9,6 +9,7 @@ pub mod draw;
 pub mod input;
 mod live;
 pub mod methods;
+pub mod net;
 pub mod nodes;
 pub mod registry;
 pub mod resources;

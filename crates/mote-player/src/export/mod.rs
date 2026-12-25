@@ -221,7 +221,9 @@ fn texts(root: &Path, all: &[String]) -> Vec<String> {
 
 /// The files a player needs, as one pack.
 fn pack(root: &Path, settings: &Settings, notes: &mut Vec<String>) -> Result<Vec<u8>, String> {
-    let files = files(root, settings, false, notes)?;
+    let mut files = files(root, settings, false, notes)?;
+    // Stands for the scripts when two computers compare whether they have the same game.
+    files.insert(mote_runtime::net::SCRIPTS_ID.into(), mote_runtime::net::scripts_id(&DirAssets(root.into())).into_bytes());
     Ok(mote_runtime::build_pack(files.iter().map(|(n, d)| (n.as_str(), d.as_slice()))))
 }
 

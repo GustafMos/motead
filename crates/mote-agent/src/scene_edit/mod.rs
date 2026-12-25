@@ -176,6 +176,11 @@ pub fn is_open(s: &Session) -> bool {
     s.editor.as_ref().is_some_and(|e| e.open)
 }
 
+/// Whether the game will stand still once the open editor closes. None when it is not open.
+pub(crate) fn held_after(s: &mut Session) -> Option<&mut bool> {
+    s.editor.as_mut().filter(|e| e.open).map(|e| &mut e.held_before)
+}
+
 pub fn toggle(s: &mut Session) {
     if s.editor.is_none() {
         match Editor::new(s) {

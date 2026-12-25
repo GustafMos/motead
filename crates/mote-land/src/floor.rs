@@ -238,7 +238,7 @@ fn roots(b: &mut Build, m: Vec3, face: Vec3, r: f32, bark: [u8; 4], rng: &mut Rn
 }
 
 /// Young trees crowd in the gaps between the old ones, `old`, in thickets that one can't see through.
-pub(crate) fn young(land: &Land, s: &Surface, corner: DVec2, size: f64, full: bool, mown: &[(DVec2, f64)], old: &[TreeAt], b: &mut Build) {
+pub(crate) fn young(land: &Land, s: &Surface, corner: DVec2, size: f64, full: bool, mown: &[(DVec2, f64, bool)], old: &[TreeAt], b: &mut Build) {
     const CELL: f64 = 2.1;
     let (seed, built, r) = (land.seed, land.built(), &land.recipe);
     let many = (size / CELL) as i64 + 1;

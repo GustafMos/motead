@@ -122,6 +122,7 @@ impl Network {
         for i in ends.1 {
             n.climb(r, l, i);
         }
+        n.islands(r, l);
         n.unfinished(l);
         n.at_node.resize(n.nodes.len(), vec![]);
         n.near_roads = n.sites.iter().map(|s| {
@@ -526,6 +527,36 @@ impl Network {
         let length = points.windows(2).map(|w| w[0].at.distance(w[1].at) as f32).sum();
         self.roads.push(Way { kind, ends, points, length });
         self.roads.len() - 1
+    }
+
+    /// Places and roads that plans of islands bring with them.
+    fn islands(&mut self, r: &Recipe, l: &Relief) {
+        for isle in &l.isles {
+            for s in &isle.plan.sites {
+                let place = r.places.iter().position(|p| p.kind == s.kind).expect("checked");
+                let at = isle.at + DVec2::from(s.at);
+                self.nodes.push(at);
+                self.sites.push(Site { place, band: isle.band, name: s.name.clone(), at, radius: s.radius, angle: 0.0, people: s.people, node: self.nodes.len() - 1 });
+            }
+            for w in &isle.plan.roads {
+                let mut points: Vec<WayPoint> = w.points.iter().map(|p| isle.at + DVec2::from(*p)).map(|at| WayPoint { at, y: l.base(at).max(1.2), free: false, town: false }).collect();
+                level(&mut points, 6, false);
+                for q in points.windows(2) {
+                    let (a, b) = (l.index(q[0].at), l.index(q[1].at));
+                    for (i, p) in [(a, q[0].at), (b, q[1].at)] {
+                        let at = self.on_road.entry(i as u32).or_insert(p);
+                        if p.distance(l.at(i)) < at.distance(l.at(i)) {
+                            *at = p;
+                        }
+                    }
+                    if a != b {
+                        self.links.insert((a.min(b) as u32, a.max(b) as u32));
+                    }
+                }
+                self.nodes.push(points[0].at);
+                self.add_way(w.kind, self.nodes.len() - 1, points);
+            }
+        }
     }
 
     /// Turn after turn up the wall, as steep as a path can be, to a hut; from there steeper; and then no farther.

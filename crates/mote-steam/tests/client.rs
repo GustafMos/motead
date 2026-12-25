@@ -4,7 +4,8 @@
 use mote_core::input::InputEvent;
 use mote_core::world::{Level, World};
 use mote_core::{AssetSource, Settings, Value};
-use mote_steam::net::{Lane, PeerEvent, SteamWire};
+use mote_net::{HostOptions, Lane, Wire, WireEvent};
+use mote_steam::net::{SteamWire, WithSteam};
 use mote_steam::{Client, Start, Steam};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -331,7 +332,7 @@ fn games_connect_over_steam() {
     let d = folder("wire");
     all_well(vec![player("wire_host", &d, 201, &[]), player("wire_guest", &d, 202, &[]), player("wire_stranger", &d, 203, &[])]);
 }
-fn wire_until(g: &mut Game, w: &mut SteamWire, seen: &mut Vec<PeerEvent>, what: &str, f: impl Fn(&PeerEvent) -> bool) -> PeerEvent {
+fn wire_until(g: &mut Game, w: &mut SteamWire, seen: &mut Vec<WireEvent>, what: &str, f: impl Fn(&WireEvent) -> bool) -> WireEvent {
     let end = Instant::now() + Duration::from_secs(40);
     loop {
         if let Some(i) = seen.iter().position(&f) {
@@ -363,12 +364,12 @@ fn long() -> Vec<u8> {
 fn wire_host() {
     let (mut g, mut seen) = (Game::new(), vec![]);
     let mut w = SteamWire(g.client.clone());
-    w.host().unwrap();
+    w.host(&HostOptions::default()).unwrap();
     assert_eq!(w.key(), "steam:201", "as the guest sees it");
-    let PeerEvent::Open { code } = wire_until(&mut g, &mut w, &mut seen, "open", |e| matches!(e, PeerEvent::Open { .. })) else { unreachable!() };
+    let WireEvent::Open { code } = wire_until(&mut g, &mut w, &mut seen, "open", |e| matches!(e, WireEvent::Open { .. })) else { unreachable!() };
     tell("code", &code);
-    let e = wire_until(&mut g, &mut w, &mut seen, "joined", |e| matches!(e, PeerEvent::Joined { .. }));
-    assert_eq!(e, PeerEvent::Joined { peer: 202, key: "steam:202".into() });
+    let e = wire_until(&mut g, &mut w, &mut seen, "joined", |e| matches!(e, WireEvent::Joined { .. }));
+    assert_eq!(e, WireEvent::Joined { peer: 202, key: "steam:202".into() });
     assert_eq!(w.ping(202), Some(20));
     // A whole game and, while it is under way, small orders that must not wait for it.
     w.send(202, Lane::Bulk, long());
@@ -376,10 +377,10 @@ fn wire_host() {
     for i in 0..20u8 {
         w.send(202, Lane::Now, vec![i; 100]);
     }
-    let e = wire_until(&mut g, &mut w, &mut seen, "answer", |e| matches!(e, PeerEvent::Message { .. }));
-    assert_eq!(e, PeerEvent::Message { peer: 202, lane: Lane::Now, data: b"got all".to_vec() });
-    let e = wire_until(&mut g, &mut w, &mut seen, "left", |e| matches!(e, PeerEvent::Left { .. }));
-    assert_eq!(e, PeerEvent::Left { peer: 202, why: "the other side left".into() });
+    let e = wire_until(&mut g, &mut w, &mut seen, "answer", |e| matches!(e, WireEvent::Message { .. }));
+    assert_eq!(e, WireEvent::Message { peer: 202, lane: Lane::Now, data: b"got all".to_vec() });
+    let e = wire_until(&mut g, &mut w, &mut seen, "left", |e| matches!(e, WireEvent::Left { .. }));
+    assert_eq!(e, WireEvent::Left { peer: 202, why: "the other side left".into() });
     assert!(seen.is_empty(), "the stranger got in: {seen:?}");
     tell("over", "yes");
 }
@@ -390,10 +391,10 @@ fn wire_guest() {
     let mut w = SteamWire(g.client.clone());
     assert!(w.join("192.168.0.4:7000").is_err());
     w.join(&wait_for("code")).unwrap();
-    wire_until(&mut g, &mut w, &mut seen, "joined", |e| *e == PeerEvent::Joined { peer: 201, key: "steam:201".into() });
+    wire_until(&mut g, &mut w, &mut seen, "joined", |e| *e == WireEvent::Joined { peer: 201, key: "steam:201".into() });
     let mut order = vec![];
     while order.len() < 22 {
-        let PeerEvent::Message { lane, data, .. } = wire_until(&mut g, &mut w, &mut seen, "message", |e| matches!(e, PeerEvent::Message { .. })) else { unreachable!() };
+        let WireEvent::Message { lane, data, .. } = wire_until(&mut g, &mut w, &mut seen, "message", |e| matches!(e, WireEvent::Message { .. })) else { unreachable!() };
         order.push((lane, data));
     }
     // Everything of the quick lane came before the end of the long message, in order.
@@ -404,7 +405,7 @@ fn wire_guest() {
     w.send(201, Lane::Now, b"got all".to_vec());
     // Closing lets that go out first.
     w.close(201);
-    wire_until(&mut g, &mut w, &mut seen, "left", |e| matches!(e, PeerEvent::Left { peer: 201, .. }));
+    wire_until(&mut g, &mut w, &mut seen, "left", |e| matches!(e, WireEvent::Left { peer: 201, .. }));
     wait_for("over");
 }
 /// Knows the host but is not in the lobby.
@@ -414,6 +415,70 @@ fn wire_stranger() {
     let (mut g, mut seen) = (Game::new(), vec![]);
     let mut w = SteamWire(g.client.clone());
     w.join("steam:12345").unwrap();
-    let e = wire_until(&mut g, &mut w, &mut seen, "failed", |e| matches!(e, PeerEvent::Failed { .. }));
-    assert_eq!(e, PeerEvent::Failed { why: "the lobby does not exist any more".into() });
+    let e = wire_until(&mut g, &mut w, &mut seen, "failed", |e| matches!(e, WireEvent::Failed { .. }));
+    assert_eq!(e, WireEvent::Failed { why: "the lobby does not exist any more".into() });
+}
+
+#[test]
+fn friends_play_one_game_over_steam() {
+    let d = folder("together");
+    std::fs::create_dir(d.join("game")).unwrap();
+    std::fs::write(d.join("game/mote.toml"), "name = \"Yard\"\n").unwrap();
+    std::fs::write(d.join("game/main.scene"), "[Node2D] Main\n  [Timer] Bell\n    autostart = true\n").unwrap();
+    all_well(vec![player("shared_host", &d, 301, &[]), player("shared_guest", &d, 302, &[])]);
+}
+/// A game as in the player, whose other way to join is one that nobody uses here.
+fn shared(start: impl Fn(&mut mote_runtime::Game), mut until: impl FnMut(&mote_runtime::Game) -> bool, then: &str) {
+    let Start::On(c) = Client::start(&library(), 480, &[], false).unwrap() else { panic!("again") };
+    let c = Rc::new(RefCell::new(*c));
+    let mut g = mote_runtime::Game::open(dir().join("game"), Default::default()).unwrap();
+    let (nobody, client) = (mote_net::local::LocalNet::default(), c.clone());
+    g.set_wires(Rc::new(move |code| {
+        Ok(match code {
+            Some(_) => Box::new(SteamWire(client.clone())) as Box<dyn Wire>,
+            None => Box::new(WithSteam::new(Box::new(nobody.wire("here")), client.clone())),
+        })
+    }));
+    start(&mut g);
+    let end = Instant::now() + Duration::from_secs(40);
+    let frame = |g: &mut mote_runtime::Game| {
+        let news = g.steam(|s| c.borrow_mut().frame(s));
+        g.step(news);
+        std::thread::sleep(Duration::from_millis(4));
+        assert!(Instant::now() < end, "never: {:?}", g.world.input.link);
+    };
+    while !until(&g) {
+        frame(&mut g);
+    }
+    tell(then, "yes");
+    while file("host_done").is_empty() || file("guest_done").is_empty() {
+        frame(&mut g);
+    }
+    // Everybody knows only of their own Steam, and nothing was found to differ.
+    assert_eq!(g.steam(|s| s.facts()["id"].clone()), std::env::var("PRETEND_STEAM_USER").unwrap());
+    assert_eq!(g.session().unwrap().stats.parted, 0);
+}
+fn here(g: &mote_runtime::Game) -> usize {
+    g.world.input.link.players.iter().filter(|p| p.here).count()
+}
+#[test]
+#[ignore = "started by another test"]
+fn shared_host() {
+    shared(|g| _ = g.world.call_global("net.host", &["Ada".into(), true.into(), 8i64.into()]).unwrap(), |g| here(g) == 2 && g.world.beat() > 600, "host_done");
+}
+#[test]
+#[ignore = "started by another test"]
+fn shared_guest() {
+    let lobby = || std::fs::read_dir(dir()).unwrap().flatten().find_map(|e| Some(e.file_name().to_str()?.strip_prefix("lobby-")?.strip_suffix(".json")?.to_string()));
+    let end = Instant::now() + Duration::from_secs(20);
+    let code = loop {
+        if let Some(l) = lobby() {
+            break format!("steam:{l}");
+        }
+        assert!(Instant::now() < end, "no lobby");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    // Until the host lets people in, too.
+    std::thread::sleep(Duration::from_millis(500));
+    shared(move |g| _ = g.world.call_global("net.join", &[code.as_str().into(), "Ben".into()]).unwrap(), |g| here(g) == 2 && g.world.beat() > 600 && g.world.input.link.state == "playing", "guest_done");
 }

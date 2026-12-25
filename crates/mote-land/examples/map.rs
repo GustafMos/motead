@@ -15,6 +15,9 @@ fn main() {
     let n = &l.network;
     println!("{:.2} s, {} rivers, {} places, {} houses, {:.0} km of roads, {:.0} km of rails", t.elapsed().as_secs_f32(), l.relief.rivers.len(), n.sites.len(), l.houses.len(), n.roads.iter().map(|r| r.length).sum::<f32>() / 1000.0, n.rails.len() as f32 * 0.015);
     println!("{} bridges broken, {} left, {} gaps in walls, {} fords, {} climbs, {} forests", n.broken.len(), n.roads.iter().map(|w| w.points.windows(2).filter(|p| !p[0].free && p[1].free).count()).sum::<usize>() - n.broken.len(), n.gaps.len(), l.relief.fords.len(), n.climbs.len(), n.forests.len());
+    for i in &l.recipe.islands {
+        println!("island {} at {:.0} {:.0}", i.name, i.at.x, i.at.y);
+    }
     let v: Vec<f64> = a[3..].iter().map(|x| x.parse().expect("a number")).collect();
     let (at, across) = if v.len() == 3 { (DVec2::new(v[0], v[1]), v[2]) } else { (DVec2::ZERO, l.half() * 2.0) };
     if v.is_empty() {

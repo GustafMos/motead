@@ -54,7 +54,7 @@ impl Walk<'_> {
         let style = Style {
             casts: n.bool(GeometryInstance3D::cast_shadow),
             pick: self.sh.pick_id(id),
-            off: if bias > 0.0 { self.w.settings.render.model_error / bias } else { 0.0 },
+            off: if bias > 0.0 { self.w.settings.render.model_error * self.s.env.coarse / bias } else { 0.0 },
         };
         let mut crowds = std::mem::take(&mut self.sh.crowds);
         let on_bone = self.w.get_node(n.parent).filter(|p| p.is(BoneAttachment3D::ID)).filter(|p| self.w.get_node(p.parent).is_some_and(|g| g.is(CrowdInstance3D::ID)));
@@ -189,9 +189,10 @@ impl Walk<'_> {
     /// `skin`: first texel of the joints, and a ball around the whole unit.
     fn part(&mut self, p: &NodePart, u: &Placed, m: Mat4, tint: Vec4, style: &Style, skin: Option<(u32, Vec3, f32)>) {
         let scale = m.x_axis.length().max(m.y_axis.length()).max(m.z_axis.length());
-        for c in p.chunks.iter() {
+        for (i, c) in p.chunks.iter().enumerate() {
             let own = (m.transform_point3(c.center), c.radius * scale * 1.3);
             let (center, radius) = skin.map_or(own, |s| (s.1, s.2));
+            let metres = self.s.cam.allows(center, c.radius * scale, style.off);
             self.s.draws.push(Draw {
                 inst: MeshInst {
                     m: rows(m), albedo: (p.albedo * tint).into(), emission: p.emission.extend(p.metallic).into(),
@@ -206,7 +207,7 @@ impl Walk<'_> {
                 mirrored: false,
                 casts: style.casts,
                 depth: (center - self.s.cam.pos).dot(self.s.cam.forward),
-                part: self.s.cam.level(c, center, c.radius * scale, scale, style.off), shade: self.s.cam.level(c, center, c.radius * scale, scale, style.off * crate::scene3d::SHADE_ERROR),
+                part: c.simplest(metres / scale), chunk: i as u32, scale, off: metres,
             });
         }
     }
