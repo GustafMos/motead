@@ -438,7 +438,9 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     // One that is tucked in at the waist, one that falls from the chest past the hips.
     let tucked = trunk_of(waist - 0.05 * u, nape.y + 0.03 * u, waist - 0.05 * u, edge);
     let falling = trunk_of(crotch - 0.03 * u, nape.y + 0.03 * u, crotch - 0.03 * u, edge + 0.004 * u);
-    let seat = trunk_of(crotch - 0.01 * u, waist + 0.05 * u, crotch - 0.01 * u, xh);
+    // On other measures the legs stay joined a little further down, so that no fold opens between them in a step.
+    let joined_to = crotch - if measured { 0.08 } else { 0.01 } * u;
+    let seat = trunk_of(joined_to, waist + 0.05 * u, joined_to, xh);
     let limb = |line: [Vec3; 3], front: Vec3, own: &dyn Fn(Vec3) -> f32, most: f32| {
         let rings = wear::rings(&line, front, 0.012 * u);
         let n = rings.len();
@@ -446,7 +448,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     };
     let sleeves = arms.map(|(a, b, c, _, x)| {
         let way = (b - a).normalize();
-        limb([a - way * 0.02 * u, b, c + (c - b).normalize() * 0.02 * u], Vec3::Z, &move |q| (a.x * x - 0.02 * u) - q.x * x, 0.085 * u)
+        // On other measures the arm may hang close by the body: what of the body lies below the armpit is not the sleeve's.
+        limb([a - way * 0.02 * u, b, c + (c - b).normalize() * 0.02 * u], Vec3::Z, &move |q| ((a.x * x - 0.02 * u) - q.x * x).max(if measured && q.y < pit - 0.02 * u { torso - q.x * x } else { -1.0 }), 0.085 * u)
     });
     let trousers = legs_at.map(|(a, b, c, _)| {
         let x = a.x.signum();
@@ -544,8 +547,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let open = if q.z > neck.z - 0.02 * u { (q.y - vest_from) * 0.34 - q.x.abs() } else { -0.2 };
         // Points in front, below.
         let hem = vest_low - if q.z > hips.z { 0.03 * u * bump(q.x.abs(), 0.045 * u, 0.03 * u) } else { 0.0 };
-        let high = step_at(pit - 0.04 * u, pit + 0.03 * u, q.y);
-        let side = (edge.max(torso) + 0.012 * u) * (1.0 - high) + (edge - 0.022 * u - 0.10 * (q.y - chest.y).abs()) * high;
+        // The arm holes are round, and the straps stay broad enough to lie over the shoulders, also over narrow ones.
+        let high = step_at(pit - 0.04 * u, pit + 0.06 * u, q.y);
+        let strap = (edge - 0.012 * u).max(0.15 * u);
+        let side = (edge.max(torso) + 0.012 * u) * (1.0 - high) + strap * high;
         (hem - q.y).max(open).max((q - nape).dot(up_neck) + 0.004 * u).max(q.x.abs() - side)
     };
     // Few triangles cut corners, so a waistcoat lies further from the shirt, but stays well below a jacket.
@@ -569,7 +574,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let shirt_collar = move |q: Vec3| {
         let high = (q - nape).dot(up_neck);
         let lean = 0.006 * step_at(0.02 * u, -0.01 * u, high);
-        (vest_shape(q).min(s1.at(q)) - (0.0165 + lean) * u).max(high - 0.027 * u).max(-0.06 * u - high).max((q - nape - up_neck * high).length() - (0.078 + 0.022 * step_at(0.0, 0.06 * u, q.z - neck.z)) * u).max(if q.z > neck.z { 0.004 * u + (0.02 * u - high) * 0.35 - q.x.abs() } else { -1.0 })
+        (vest_shape(q).min(s1.at(q)) - (0.0165 + lean) * u).max(high - if measured { 0.012 } else { 0.027 } * u).max(-0.06 * u - high).max((q - nape - up_neck * high).length() - (0.078 + 0.022 * step_at(0.0, 0.06 * u, q.z - neck.z)) * u).max(if q.z > neck.z && !measured { 0.004 * u + (0.02 * u - high) * 0.35 - q.x.abs() } else { -1.0 })
     };
     let around_neck = (nape - vec3(0.17, 0.12, 0.15) * u, nape + vec3(0.17, 0.10, 0.17) * u);
     let shirt_piece = pieces.len();
