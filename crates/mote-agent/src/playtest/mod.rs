@@ -492,7 +492,7 @@ impl Playtest {
             self.banner = None;
         }
         if self.shown() || s.held {
-            let data = self.view();
+            let data = self.view(s);
             self.ui.show(data);
             for a in self.ui.update(dt, false) {
                 self.act(s, a);
@@ -578,7 +578,7 @@ impl Playtest {
         self.open || self.inspecting || self.noting.is_some() || !self.toasts.is_empty() || self.banner.is_some() || self.link.busy.is_some() || self.t < self.help_until
     }
 
-    fn view(&self) -> Json {
+    fn view(&self, s: &Session) -> Json {
         const LINES: usize = 60;
         let lines: Vec<Json> = self.lines[self.lines.len().saturating_sub(LINES)..].iter().map(|l| {
             let mut j = json!({"kind": l.kind, "text": l.text, "change": null, "live": false, "retry": false, "state": ""});
