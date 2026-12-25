@@ -12,6 +12,7 @@
 //! | trees, with bushes | across and along the leaf or stem | color, kind of surface | |
 //! | plants, rocks | see `plants.rs` | | `custom.y`: metres from which they are left out |
 
+use crate::floor::young;
 use crate::ground::{For, Land, Surface, TreeAt, CHUNK};
 use crate::noise::{lerp, smoothstep, Rng};
 use crate::old_town::{LineKind, TRACKS};
@@ -1376,7 +1377,7 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
 }
 
 /// A round piece of wood from `p` to `q`, three sides.
-fn limb(b: &mut Build, p: Vec3, q: Vec3, thick: f32, thin: f32, bark: [u8; 4]) {
+pub(crate) fn limb(b: &mut Build, p: Vec3, q: Vec3, thick: f32, thin: f32, bark: [u8; 4]) {
     let color = [bark[0], bark[1], bark[2], byte(kind::BRANCH)];
     let along = (q - p).normalize_or(Vec3::Y);
     let u = along.cross(if along.y.abs() > 0.9 { Vec3::X } else { Vec3::Y }).normalize_or(Vec3::X);
@@ -1677,6 +1678,7 @@ fn woods(land: &Land, felled: &BTreeSet<i64>, mown: &[(DVec2, f64)], k: Key) -> 
         let mut b = Build::default();
         let s = land.surface(corner - 2.0, k.0 as f64 / 32.0, 35, For::Sight);
         bushes(land, &s, corner, k.0 as f64, k.0 == LEAF, mown, &mut b);
+        young(land, &s, corner, k.0 as f64, k.0 == LEAF, mown, &found, &mut b);
         return Woods { all: b.done(), single };
     }
     let mut b = Build::default();

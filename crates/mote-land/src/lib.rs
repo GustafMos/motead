@@ -17,6 +17,7 @@
 pub mod bins;
 pub mod built;
 pub mod draw;
+pub mod floor;
 pub mod folk;
 pub mod ground;
 pub mod heights;

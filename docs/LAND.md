@@ -191,7 +191,11 @@ counts all people, so nobody is ever lost unnoticed.
 
 Each wants a shader of the game's own. What grows where follows from the ground: tall
 grass, flowers and hedges at the edges of fields, reeds and willows (`"wet": true` in the recipe) at water,
-ferns in woods, gravel and boulders where it is stony. The same plants, rocks and trees as single files:
+ferns in woods, gravel and boulders where it is stony. The floor of a wood is dark: ferns in groups, low shrubs under
+conifers, dead branches, mushrooms (the shader decides in which season), hardly any grass, and young trees that crowd into the
+gaps between the old ones, except along winding passages. `rocks` also holds stumps and fallen trees, some with their roots:
+blue of the vertex color is 0 for bark (`uv` in metres around and along), 0.16 for sawn or broken wood, 0.31 for the earth
+between roots, and 0.5 for stones; alpha says how much moss. Walkers go round a fallen trunk (`Land::fallen`). The same plants, rocks and trees as single files:
 `cargo run --release -p mote-land --example plants -- <recipe.json> <folder>`.
 
 ## Measured

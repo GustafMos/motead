@@ -5,6 +5,7 @@
 //! [`sort`], and the color is that of its blossom, grain or leaves; grass is given the color of the ground
 //! by its shader. Stones have moss in `color.a`.
 
+use crate::floor::{deadwood, needles, passage};
 use crate::draw::{byte, kind, paint, vertex, Build};
 use crate::ground::{Land, Surface, CHUNK};
 use crate::noise::{lerp, noise, smoothstep, Rng};
@@ -20,6 +21,12 @@ pub mod sort {
     pub const REED: u8 = 4;
     pub const LEAFY: u8 = 5;
     pub const SUNFLOWER: u8 = 6;
+    /// They come in autumn.
+    pub const MUSHROOM: u8 = 7;
+    /// A dead branch that lies on the ground.
+    pub const BRANCH: u8 = 8;
+    /// A low shrub with small leaves, such as bilberries.
+    pub const SHRUB: u8 = 9;
 }
 
 /// A stone too large to be overlooked.
@@ -102,10 +109,39 @@ impl Field<'_> {
         let up = back + Vec3::Y * high;
         // Grass spreads from its root.
         let (l, r) = if color[3] / 17 <= sort::FLOWER || color[3] / 17 == sort::REED { (p.lerp(q, 0.36), p.lerp(q, 0.64)) } else { (p, q) };
-        let u = (own % 512) as f32 * 2.0;
+        // The wind leaves alone what has a number above 511.
+        let u = (own % 512 + if color[3] / 17 == sort::MUSHROOM { 512 } else { 0 }) as f32 * 2.0;
         // They are lit as the ground is, on both sides.
         let normal = (Vec3::Y + back.normalize_or(Vec3::ZERO) * 0.25).normalize();
         self.b.quad_with([normal; 4], [l, r, q + up, p + up], [Vec2::new(u, 0.0), Vec2::new(u + 1.0, 0.0), Vec2::new(u + 1.0, 1.0), Vec2::new(u, 1.0)], color, [0.75, 0.75, 1.0, 1.0]);
+    }
+    /// One frond of a fern: up from the root, and over.
+    fn frond(&mut self, at: DVec2, turn: f32, long: f32, color: [u8; 4], own: u32) {
+        let (sin, cos) = libm::sincosf(turn);
+        let (out, side) = (Vec3::new(cos, 0.0, sin), Vec3::new(-sin, 0.0, cos) * long * 0.17);
+        let foot = Vec3::new((at.x - self.corner.x) as f32, self.s.value(&self.s.height, at) - 0.03, (at.y - self.corner.y) as f32);
+        let bow = [(0.0, 0.0), (0.5, 0.52), (1.0, 0.42)].map(|(o, u)| foot + (out * o + Vec3::Y * u) * long);
+        let u = (own % 512) as f32 * 2.0;
+        for (i, lean) in [0.75, -0.1].into_iter().enumerate() {
+            let (p, q, v) = (bow[i], bow[i + 1], i as f32 * 0.5);
+            let normal = (Vec3::Y - out * lean * 0.4).normalize();
+            self.b.quad_with([normal; 4], [p - side, p + side, q + side, q - side], [Vec2::new(u, v), Vec2::new(u + 1.0, v), Vec2::new(u + 1.0, v + 0.5), Vec2::new(u, v + 0.5)], color, [0.45 + v, 0.45 + v, 0.75 + v * 0.5, 0.75 + v * 0.5]);
+        }
+    }
+    fn fern(&mut self, at: DVec2, turn: f32, long: f32, fronds: usize, color: [u8; 4], own: u32) {
+        for i in 0..fronds {
+            let k = own.wrapping_add(i as u32 * 7);
+            self.frond(at, turn + (i as f32 + (k % 5) as f32 * 0.09) * std::f32::consts::TAU / fronds as f32, long * (0.75 + (k % 7) as f32 * 0.06), color, k);
+        }
+    }
+    /// A card that lies on the ground.
+    fn lying(&mut self, at: DVec2, turn: f32, long: f32, wide: f32, color: [u8; 4], own: u32) {
+        let (sin, cos) = libm::sincosf(turn);
+        let (along, side) = (DVec2::new(cos as f64, sin as f64) * long as f64 / 2.0, DVec2::new(-sin as f64, cos as f64) * wide as f64 / 2.0);
+        let on = |p: DVec2| Vec3::new((p.x - self.corner.x) as f32, self.s.value(&self.s.height, p) + 0.06, (p.y - self.corner.y) as f32);
+        let p = [on(at - along - side), on(at - along + side), on(at + along + side), on(at + along - side)];
+        let u = (own % 512 + 512) as f32 * 2.0;
+        self.b.quad_with([Vec3::Y; 4], p, [Vec2::new(u, 0.0), Vec2::new(u + 1.0, 0.0), Vec2::new(u + 1.0, 1.0), Vec2::new(u, 1.0)], color, [1.0; 4]);
     }
 }
 
@@ -140,7 +176,7 @@ pub(crate) fn turf(land: &Land, corner: DVec2, size: f64, mown: &[(DVec2, f64)])
         let bare = smoothstep(0.55, 0.9, s.slope(at)).max(paved * 2.2).max(smoothstep(1500.0, 1850.0, y)).max(s.value(&s.stony, at) * smoothstep(0.6, 0.3, patch));
         // Thin beside roads and in the shade of woods, with small gaps everywhere.
         let gaps = 0.62 + 0.5 * noise(seed ^ 342, at.x / 1.7, at.y / 1.7);
-        let want = gaps * (1.0 - bare) * smoothstep(0.1, 1.6, road) * lerp(1.0, 0.3, smoothstep(0.1, 0.35, s.value(&s.woods, at)));
+        let want = gaps * (1.0 - bare) * smoothstep(0.1, 1.6, road) * lerp(1.0, 0.06, smoothstep(0.15, 0.5, s.value(&s.woods, at)));
         if rng.f() > want || built(at) {
             continue;
         }
@@ -170,6 +206,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
     let built = |p: DVec2| mown.iter().any(|m| m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.7) || works.has_floor(p, 0.7);
     let warm = { let m = mix(&land.recipe, seed, corner + size / 2.0); let b = &land.recipe.bands[if m.2 < 0.5 { m.0 } else { m.1 }]; (b.stony > 0.6, b.relief < 60.0) };
     let ways = land.ways(corner, corner + size, true);
+    let cool = if warm.0 { 0.0 } else { needles(land, corner + size / 2.0) };
     const CELL: f64 = 1.15;
     let many = (size / CELL) as i64;
     let first = (corner / CELL).floor();
@@ -225,14 +262,28 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
             continue;
         }
         if woods > 0.22 {
-            // Under trees: ferns in the damp, a little grass, leaves.
-            if patch > 0.42 && dice < 0.75 && !warm.0 {
-                let high = rng.range(0.45, 0.95);
-                let green = ink("#54743a", rng.range(0.7, 1.25), sort::FERN);
-                f.card(at, turn, high * 2.1, high * 0.7, 1.15, green, own);
-                f.card(at, turn + std::f32::consts::PI, high * 2.1, high * 0.7, 1.15, green, own + 1);
-            } else if dice < 0.5 {
+            let dark = smoothstep(0.25, 0.6, woods);
+            // Ferns stand together in the damp, with nothing between one group and the next.
+            let damp = noise(seed ^ 326, at.x / 9.0, at.y / 9.0) + 0.5 * (patch - 0.5);
+            let low = noise(seed ^ 327, at.x / 12.0, at.y / 12.0);
+            if !warm.0 && damp > 0.3 && !passage(seed, at) {
+                if dice < 0.62 {
+                    let near = smoothstep(0.3, 0.55, damp);
+                    f.fern(at, turn, rng.range(0.45, 0.72) * lerp(0.75, 1.25, near), 5 + rng.below(3), ink("#4d6b34", rng.range(0.7, 1.15), sort::FERN), own);
+                }
+            } else if cool > 0.35 && low > 0.12 && dice < 0.8 * smoothstep(0.12, 0.3, low) * dark {
+                // Bilberries cover the ground under firs.
+                f.pair(at, turn, rng.range(1.0, 1.5), rng.range(0.26, 0.46), 0.9, ink("#4a6330", rng.range(0.7, 1.1), sort::SHRUB), own);
+            } else if dice < lerp(0.5, 0.05, dark) {
                 f.card(at, turn, rng.range(1.0, 1.6), rng.range(0.25, 0.5), 0.9, colored(Vec3::splat(rng.range(0.4, 0.55)), sort::GRASS), own);
+            } else if dice > 0.93 && dark > 0.5 {
+                f.lying(at, turn, rng.range(0.8, 2.6), rng.range(0.4, 1.0), ink("#544638", rng.range(0.5, 1.0), sort::BRANCH), own);
+            }
+            // Mushrooms in rings and rows, and single ones.
+            let spawn = noise(seed ^ 328, at.x / 5.0, at.y / 5.0);
+            if rng.f() < 0.015 + 0.6 * smoothstep(0.42, 0.55, spawn) {
+                let cap = ["#8a5a30", "#a8743c", "#7a4a2a", "#a5301a", "#b98a44"][(noise(seed ^ 329, at.x / 40.0, at.y / 40.0) * 2.5 + 2.5).clamp(0.0, 4.99) as usize];
+                f.card(at + DVec2::new(0.3, -0.2), rng.range(-0.5, 0.5), rng.range(0.5, 0.75), rng.range(0.24, 0.34), 0.35, ink(cap, rng.range(0.85, 1.15), sort::MUSHROOM), own + 5);
             }
             continue;
         }
@@ -333,7 +384,7 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
         // Some balks are hedges over their whole length, others only grass.
         let row = if s.value(&s.crop, at) > 0.0 || hedge > -2.0 && hedge < 0.0 { smoothstep(-0.25, 0.1, noise(seed ^ 343, at.x / 90.0, at.y / 90.0)) * 0.95 } else { 0.0 };
         let edge = smoothstep(0.04, 0.12, woods) * smoothstep(0.55, 0.25, woods) * 0.6;
-        let want = row.max(edge).max(smoothstep(9.0, 2.0, river) * thicket * 0.55).max(if warm { 0.1 + thicket * 0.5 } else { 0.012 + thicket * 0.12 }).max(if woods > 0.3 { 0.09 } else { 0.0 }) * smoothstep(1950.0, 1500.0, y);
+        let want = row.max(edge).max(smoothstep(9.0, 2.0, river) * thicket * 0.55).max(if warm { 0.1 + thicket * 0.5 } else { 0.012 + thicket * 0.12 }).max(if woods > 0.3 && !warm { 0.02 } else if woods > 0.3 { 0.09 } else { 0.0 }) * smoothstep(1950.0, 1500.0, y);
         // In places a road runs between bushes, and its edge is not seen at all.
         let beside = smoothstep(4.0, 2.6, road) * smoothstep(-0.08, 0.2, noise(seed ^ 344, at.x / 17.0, at.y / 17.0)) * 0.6;
         let want = if road < 1.6 || hedge > 0.0 && s.value(&s.crop, at) > 0.0 { beside } else { want.max(beside) };
@@ -425,6 +476,7 @@ pub(crate) fn stones(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
             stone(&mut b, &r, corner, if !full || r.half.x < 0.5 { 0 } else if r.half.x < 0.9 { 1 } else { 2 });
         }
     }
+    deadwood(land, s, corner, size, full, &mut b);
     if full {
         const CELL: f64 = 1.9;
         let many = (size / CELL) as i64;
@@ -522,9 +574,10 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
         });
     }
     let half = std::f32::consts::PI;
-    for (name, color, kind, size) in [("fern", "#54743a", sort::FERN, 0.75), ("weed", "#5e7d35", sort::LEAFY, 0.6)] {
+    for (name, color, kind, size) in [("weed", "#5e7d35", sort::LEAFY, 0.6)] {
         low(name, &|f| (0..4).for_each(|i| f.card(o, i as f32 * half / 2.0, size * 2.0, size * 0.7, 1.1, ink(color, 1.0, kind), i)));
     }
+    low("fern", &|f| f.fern(o, 0.0, 0.8, 7, ink("#4d6b34", 1.0, sort::FERN), 0));
     low("reeds", &|f| (0..3).for_each(|i| f.pair(DVec2::from_angle(i as f64 * 2.1) * 0.3, i as f32 * 1.1, 1.4, 1.6, 0.25, ink("#7d8a45", 1.0, sort::REED), i * 2)));
     low("wheat", &|f| (0..5).for_each(|i| f.pair(DVec2::new(0.0, i as f64 * 0.55 - 1.1), i as f32 * 0.35 - 0.7, 2.4, 0.95, 0.2, ink("#c4a766", 1.0, sort::GRAIN), i * 2)));
     low("sunflowers", &|f| f.pair(o, 0.0, 1.7, 1.5, 0.45, ink("#f2bd22", 1.0, sort::SUNFLOWER), 3));

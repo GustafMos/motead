@@ -421,7 +421,9 @@ impl Land {
             if s.height[i] > 1.0 {
                 let mut w = woods(r, seed, mixes[i], p, s.height[i], slopes[i]);
                 if forests.iter().any(|f| f.at.distance(p) < f.radius as f64 * 1.6) {
-                    s.forest[i] = self.forest(p) * calm * clear;
+                    // None grows in the ice, whatever the map says.
+                    let line = crate::relief::blend(r, mixes[i], |b| b.treeline.min(5000.0));
+                    s.forest[i] = self.forest(p) * calm * clear * smoothstep(line + 150.0, line, s.height[i]);
                     // Glades, few and small.
                     w = w.max(s.forest[i] * smoothstep(-0.62, -0.5, noise(seed ^ 407, p.x / 75.0, p.y / 75.0)));
                 }
@@ -727,6 +729,18 @@ impl Land {
             for z in from(q.y) {
                 for x in from(q.x) {
                     let k = &mut kinds[x + z * size];
+                    if k.is_ascii_digit() {
+                        *k = b'9';
+                    }
+                }
+            }
+        }
+        // Nobody walks through a trunk; they step over its thin end.
+        for t in self.fallen(c, s) {
+            for i in 0..=(t.long * 0.7) as i32 {
+                let q = t.at + t.way * i as f64 - corner;
+                if q.min_element() >= 0.0 && q.max_element() < size as f64 {
+                    let k = &mut kinds[q.x as usize + q.y as usize * size];
                     if k.is_ascii_digit() {
                         *k = b'9';
                     }
