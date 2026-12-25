@@ -227,6 +227,7 @@ pub static RESOURCES: &[ResourceDef] = &[
             "[[x, y, z], ...]; computed when empty." normals: List = "[]";
             "[[u, v], ...]" uvs: List = "[]";
             "One color per vertex." colors: List = "[]";
+            "Four numbers from 0 to 1 per vertex: how much light from all around arrives, and three for the project's shader: of low plants the height / 4 m, and how the ground under them rises along x and along z, / 4 + 0.5; see `bent` in RENDERING.md." shades: List = "[]";
             "Three per triangle, counter-clockwise from the front; empty uses the positions in order." indices: List = "[]";
             "[{\"count\", \"off\"}, ...], from fine to coarse: only the first `count` indices are drawn where `off` metres are too small to see, such as a roof without its single tiles." far: List = "[]";
         },

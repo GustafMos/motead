@@ -3,7 +3,8 @@
 //! Each plant is one or two upright cards. Vertices of plants carry in `uv.y` the height along the card and
 //! in `uv.x` a number of its own times two plus the place across the card. `color.a` times 15 is one of
 //! [`sort`], and the color is that of its blossom, grain or leaves; grass is given the color of the ground
-//! by its shader. Numbers from 512 on are cards so low that wind should hardly bend them. Stones have moss in
+//! by its shader. Numbers from 512 on are stiff: stubble, mushrooms, dead branches, vines on their wire. The last three
+//! values of `shade` say how high a plant is and how the ground rises under it, for `bent` in a shader. Stones have moss in
 //! `color.a`.
 
 use crate::floor::{deadwood, needles, passage};
@@ -108,27 +109,42 @@ impl Field<'_> {
         let back = Vec3::new(-sin, 0.0, cos) * lean * high;
         let foot = |p: DVec2| Vec3::new((p.x - self.corner.x) as f32, self.s.value(&self.s.height, p) - 0.05, (p.y - self.corner.y) as f32);
         let (p, q) = (foot(at - side), foot(at + side));
-        let up = back + Vec3::Y * high;
+        // What leans uphill leans less, or it would lie in the slope.
+        let rise = self.s.rise(at);
+        let up = back + Vec3::Y * (high + rise.dot(Vec2::new(back.x, back.z)).max(0.0));
         // Grass spreads from its root.
         let (l, r) = if color[3] / 17 <= sort::FLOWER || color[3] / 17 == sort::REED { (p.lerp(q, 0.36), p.lerp(q, 0.64)) } else { (p, q) };
-        // Numbers from 512 on are cards so low that wind must not lay them down into the ground.
-        let u = (own % 512 + if high < 0.3 || color[3] / 17 == sort::MUSHROOM { 512 } else { 0 }) as f32 * 2.0;
+        let kind = color[3] / 17;
+        let stiff = kind == sort::MUSHROOM || kind == sort::VINE || kind == sort::GRAIN && high < 0.3;
+        let u = (own % 512 + if stiff { 512 } else { 0 }) as f32 * 2.0;
         // They are lit as the ground is, on both sides.
         let normal = (Vec3::Y + back.normalize_or(Vec3::ZERO) * 0.25).normalize();
         self.b.quad_with([normal; 4], [l, r, q + up, p + up], [Vec2::new(u, 0.0), Vec2::new(u + 1.0, 0.0), Vec2::new(u + 1.0, 1.0), Vec2::new(u, 1.0)], color, [0.75, 0.75, 1.0, 1.0]);
+        self.stands(4, high, rise);
+    }
+    /// Tell the shader how high the plant of the last vertices is, and how the ground rises under it, so that it can bend
+    /// (`bent` in mesh.wgsl): a byte for 4 metres of height, and one each for a rise of -2 to 2 along x and z.
+    fn stands(&mut self, vertices: usize, high: f32, rise: Vec2) {
+        let first = self.b.v.len() - vertices;
+        for v in &mut self.b.v[first..] {
+            v.shade[1..].copy_from_slice(&[byte(high / 4.0), byte((rise.x * 0.25) + 128.0 / 255.0), byte((rise.y * 0.25) + 128.0 / 255.0)]);
+        }
     }
     /// One frond of a fern: up from the root, and over.
     fn frond(&mut self, at: DVec2, turn: f32, long: f32, color: [u8; 4], own: u32) {
         let (sin, cos) = libm::sincosf(turn);
-        let (out, side) = (Vec3::new(cos, 0.0, sin), Vec3::new(-sin, 0.0, cos) * long * 0.17);
+        let rise = self.s.rise(at);
+        let (out, side) = (Vec3::new(cos, 0.0, sin), Vec3::new(-sin, rise.dot(Vec2::new(-sin, cos)), cos) * long * 0.17);
         let foot = Vec3::new((at.x - self.corner.x) as f32, self.s.value(&self.s.height, at) - 0.03, (at.y - self.corner.y) as f32);
-        let bow = [(0.0, 0.0), (0.5, 0.52), (1.0, 0.42)].map(|(o, u)| foot + (out * o + Vec3::Y * u) * long);
+        let uphill = rise.dot(Vec2::new(cos, sin)).max(0.0);
+        let bow = [(0.0, 0.0), (0.5, 0.52), (1.0, 0.42)].map(|(o, u)| foot + (out * o + Vec3::Y * (u + uphill * o)) * long);
         let u = (own % 512) as f32 * 2.0;
         for (i, lean) in [0.75, -0.1].into_iter().enumerate() {
             let (p, q, v) = (bow[i], bow[i + 1], i as f32 * 0.5);
             let normal = (Vec3::Y - out * lean * 0.4).normalize();
             self.b.quad_with([normal; 4], [p - side, p + side, q + side, q - side], [Vec2::new(u, v), Vec2::new(u + 1.0, v), Vec2::new(u + 1.0, v + 0.5), Vec2::new(u, v + 0.5)], color, [0.45 + v, 0.45 + v, 0.75 + v * 0.5, 0.75 + v * 0.5]);
         }
+        self.stands(8, 0.42 * long, rise);
     }
     fn fern(&mut self, at: DVec2, turn: f32, long: f32, fronds: usize, color: [u8; 4], own: u32) {
         for i in 0..fronds {
@@ -665,4 +681,40 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
         out.push((format!("{}_far", t.name), crate::draw::tree(t, 3, false, Dress::Whole)));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `bent` of mesh.wgsl at its largest angle.
+    fn bent(shade: [u8; 4], way: Vec2, up: f32) -> Vec3 {
+        let [high, x, z] = [(shade[1], 0.0), (shade[2], 128.0), (shade[3], 128.0)].map(|(b, none)| (b as f32 - none) / 255.0 * 4.0);
+        let a = 1.35 / (1.0 + 1.3 * Vec2::new(x, z).dot(way).max(0.0));
+        let aside = (1.0 - libm::cosf(a * up)) / a;
+        Vec3::new(way.x * aside, libm::sinf(a * up) / a - up, way.y * aside) * high
+    }
+
+    #[test]
+    fn no_wind_lays_a_plant_into_the_ground() {
+        for rise in [Vec2::ZERO, Vec2::new(0.4, 0.0), Vec2::new(-0.5, 0.6), Vec2::new(0.0, -1.2)] {
+            let mut s = Surface::level(DVec2::splat(-8.0), 2.0, 9);
+            for i in 0..s.height.len() {
+                s.height[i] = rise.dot(Vec2::new((i % s.n) as f32, (i / s.n) as f32) * 2.0 - 8.0);
+            }
+            let mut f = Field { b: Build::default(), s: &s, corner: DVec2::ZERO };
+            for turn in 0..12 {
+                f.card(DVec2::new(1.0, -1.0), turn as f32 * 0.52, 0.6, 0.35, 0.85, [128; 4], turn);
+                f.frond(DVec2::ZERO, turn as f32 * 0.52, 0.8, [128; 4], turn);
+            }
+            for (i, v) in f.b.v.iter().enumerate().filter(|(_, v)| v.uv[1] == 1.0) {
+                let high = if i % 12 < 4 { 0.35 } else { 0.42 * 0.8 };
+                for way in 0..16 {
+                    let p = Vec3::from(v.position) + bent(v.shade, Vec2::from_angle(way as f32 * 0.39), 1.0);
+                    let over = p.y - rise.dot(Vec2::new(p.x, p.z));
+                    assert!(over > high * 0.4, "{over} of {high} m left on a slope of {rise}, wind {way}");
+                }
+            }
+        }
+    }
 }
