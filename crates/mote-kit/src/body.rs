@@ -114,6 +114,8 @@ pub struct Build {
     pub features: [f32; 3],
     /// Shapes on top, by name.
     pub more: Vec<(String, f32)>,
+    /// Wider or narrower, fuller or flatter than the shapes give: shoulders, chest, waist, hips, each -1 .. 1.
+    pub measures: [f32; 4],
 }
 
 pub struct Body {
@@ -131,11 +133,11 @@ pub struct Body {
 impl Build {
     /// A face of its own: a head shape and some strong traits, on small differences everywhere. The first half of the
     /// traits comes from `kin`, so people with the same one look related.
-    pub fn face(&mut self, rng: &mut Rng, kin: &mut Rng, much: f32) {
+    pub fn face(&mut self, rng: &mut Rng, kin: &mut Rng, much: f32, soft: bool) {
         const HEADS: [&str; 7] = ["head-oval", "head-round", "head-square", "head-rectangular", "head-triangular", "head-invertedtriangular", "head-diamond"];
         // Heavy jaws are for men; the choice takes the same numbers for both.
         const SOFT: [&str; 7] = ["head-oval", "head-round", "head-oval", "head-invertedtriangular", "head-round", "head-invertedtriangular", "head-diamond"];
-        let heads = if self.man < 0.5 { &SOFT } else { &HEADS };
+        let heads = if soft { &SOFT } else { &HEADS };
         const TRAITS: [&str; 26] = [
             "nose-scale-vert", "nose-scale-horiz", "nose-hump", "nose-curve", "nose-point", "nose-volume", "nose-width1", "nose-width3", "nose-scale-depth", "chin-width", "chin-height", "chin-prominent",
             "chin-prognathism", "chin-bones", "cheek-bones", "cheek-volume", "head-scale-horiz", "head-scale-vert", "mouth-scale-horiz", "mouth-upperlip-volume", "mouth-lowerlip-volume", "mouth-trans",
@@ -188,6 +190,7 @@ impl Build {
         let (lo, hi) = p[body.clone()].iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.y), b.max(p.y)));
         let scale = height.map_or(1.0, |h| (h - sole) / (hi - lo));
         p.iter_mut().for_each(|v| *v = vec3(v.x, v.y - lo, v.z) * scale + Vec3::Y * sole);
+        if self.measures != [0.0; 4] { measure(&mut p, self.measures, height.map_or((hi - lo) / 1.7, |h| h / 1.7)); }
         let mut n = vec![Vec3::ZERO; p.len()];
         for f in &d.faces {
             let f = f.map(|i| i as usize);
@@ -230,5 +233,28 @@ impl Build {
         let drop = head[d.bone("LeftFoot")].y - rest[d.bone("LeftFoot")].y;
         rest.iter_mut().for_each(|r| r.y += drop);
         Body { p, n, head, tail, rest, turn }
+    }
+}
+
+/// Moves the points of a standing body, the joints among them, to other measures. Arms go with the shoulders as they
+/// are, so that they neither swell nor bend.
+fn measure(p: &mut [Vec3], [shoulders, chest, waist, hips]: [f32; 4], u: f32) {
+    let d = data();
+    let on_arm: Vec<bool> = d.bones().map(|(n, _)| ["Arm", "Hand", "Thumb", "Index", "Middle", "Ring", "Little"].iter().any(|a| n.contains(a))).collect();
+    let (solid, count) = (d.part(3).end, on_arm.len());
+    let joint = |name: &str| p[solid + d.bone(name)];
+    let arm = joint("LeftUpperArm");
+    let (mid, top, bust, middle, hip) = (joint("Hips").z, arm.y, arm.y - 0.13 * u, joint("Spine").y + 0.045 * u, joint("Hips").y - 0.04 * u);
+    let shift = shoulders * if shoulders < 0.0 { 0.085 } else { 0.14 } * arm.x.abs();
+    let near = |v: f32, at: f32, wide: f32| (-((v - at) / wide).powi(2)).exp();
+    for (i, q) in p.iter_mut().enumerate() {
+        let share = if i < solid { (0..4).filter(|&j| on_arm[d.joints[i][j] as usize]).map(|j| d.weights[i][j]).sum::<f32>().min(1.0) } else if i < solid + 2 * count { f32::from(on_arm[(i - solid) % count]) } else { 0.0 };
+        let (at_waist, at_hips) = (waist * 0.22 * near(q.y, middle, 0.10 * u), hips * 0.23 * near(q.y, hip, 0.13 * u));
+        let wide = 1.0 + shoulders * if shoulders < 0.0 { 0.085 } else { 0.14 } * near(q.y, top, 0.11 * u) + chest * 0.04 * near(q.y, bust, 0.08 * u) + at_waist + at_hips;
+        let front = ((q.z - mid) / (0.06 * u)).clamp(0.0, 1.0);
+        let out = chest * 0.06 * u * near(q.y, bust, 0.075 * u) * near(q.x.abs(), 0.08 * u, 0.07 * u) * front;
+        let trunk = vec3(q.x * wide, q.y, mid + (q.z - mid) * (1.0 + 0.7 * (at_waist + at_hips)) + out);
+        let along = vec3(q.x + shift * q.x.signum(), q.y, q.z);
+        *q = trunk.lerp(along, share);
     }
 }

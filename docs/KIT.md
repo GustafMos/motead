@@ -63,7 +63,16 @@ a heap of bricks, stones and, with `timber`, beams.
 ```
 
 A body of MakeHuman's free shapes, mixed by age, figure, weight and seed, with clothes grown round it. Three to four
-seconds each, so build people before the game runs.
+seconds each, so build people before the game runs, or with `models.make` while the player is still choosing:
+
+```csharp
+body.Model = Models.Make("""{"kind": "person", "figure": 0.5, "outfit": "farmer", "triangles": 2800}""");
+```
+
+A person's measures can be given by themselves, on top of `figure`: `shoulders`, `chest`, `waist` and `hips` from -1
+to 1, and `face` from 0 (soft) to 1 (firm) for jaw, brows, lips and hairline.
+
+`Models.Ready(path)` says when it is built; until then a node that shows it would wait.
 
 A person is two meshes on one skeleton, `body` and `head`, always both and always one part each, so that a crowd can
 swap a near model for a far one. The body has its colors in the points and the weave of cloth as a small tiled picture.
@@ -83,7 +92,7 @@ The head is made differently, because a face shows every fault:
 | Setting | Values |
 |---|---|
 | `outfit` | `worker`, `farmer`, `farmer-woman`, `town`, `town-woman`, `refugee`, `partisan`, `soldier`, `nurse`. Fills in the clothes below; what the description says itself wins, and `null` takes a piece off: `"hat": null` |
-| `figure`, `age` | `man`, `woman`; `baby`, `child`, `teen`, `adult`, `old`. Old faces have lines painted in |
+| `figure`, `age` | `man`, `woman`, or a number between them, 0 woman to 1 man; `baby`, `child`, `teen`, `adult`, `old`. Old faces have lines painted in |
 | `height`, `weight`, `muscle` | 0.5 to 2.3 m; thin -1 to heavy 1; weak -1 to strong 1 |
 | `features`, `character` | `european`, `african`, `asian`; 0 to 1: how much the face differs from the average, normally 0.7 |
 | `family` | a number; people with the same one resemble each other |
@@ -92,6 +101,7 @@ The head is made differently, because a face shows every fault:
 | `sleeves`, `boots`, `barefoot` | `long`, `rolled`, `short`; `true` or `false` |
 | `coat`, `skirt` | length: 0 none, 1 to the knee, up to 1.7 and 1.8. `jacket` colors the coat, `legs` the skirt |
 | `hat`, `hat_style` | color; `cap`, `brim`, `side-cap`, `beret`, `helmet`, `headscarf`, `wool`, `fur` |
+| `light` | the colors times this, 0.5 to 3, for a game that lights its people once more |
 | `scarf`, `gloves`, `pack`, `apron`, `belt`, `strap`, `armband` | colors |
 | `gas_mask` | `true` |
 | `without` | `left-arm`, `right-arm`, `left-leg`, `right-leg`: gone, with a bandage. The bones stay, so moves still play |

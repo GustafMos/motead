@@ -179,6 +179,8 @@ impl Module for Models {
 
     fn globals(&self) -> &'static [GlobalDef] {
         &[
+            GlobalDef { name: "models.make", sig: "(description: Str) -> Str", doc: "A model made while the game runs, from a description of mote-kit (KIT.md), such as a person. Gives the path to assign to a `model` at once and builds it beside the game, in a few seconds; assigning it earlier waits. The same text gives the same model on every computer." },
+            GlobalDef { name: "models.ready", sig: "(path: Str) -> Bool", doc: "Whether a model from `models.make` is built." },
             GlobalDef { name: "models.describe", sig: "(file: Asset) -> Map", doc: "Meshes, animations, materials, sizes and bounds of a model file." },
             GlobalDef { name: "models.moves", sig: "(pack: Str = \"\") -> List", doc: "Names of the moves that animation packs add to every person." },
             GlobalDef { name: "models.move_info", sig: "(file: Asset, name: Str) -> Map", doc: "An animation of a model or a move from a pack: `seconds`, `loops`, and for this model `speed` in metres per second that fits the feet, and `travel`, how far the move would go; moves from packs stay in place." },
@@ -188,6 +190,8 @@ impl Module for Models {
     fn global(&mut self, w: &mut World, func: &str, args: Args) -> CallResult {
         let text = |i: usize| args.get(i).map_or("", Value::as_str);
         Ok(match func {
+            "models.make" => crate::made::make(text(0)).as_str().into(),
+            "models.ready" => crate::made::ready(text(0)).into(),
             "models.moves" => {
                 let l = crate::library(&w.assets);
                 let of = |p: &str| text(0).is_empty() || text(0) == p;
