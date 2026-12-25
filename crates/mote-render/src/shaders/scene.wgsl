@@ -272,6 +272,7 @@ fn revealed(at: vec3<f32>) -> f32 {
 fn hiding(at: vec3<f32>, reach: f32) -> f32 {
     let p = at - g.origin.xyz - g.camera.xyz;
     var all_ = 0.0;
+    var most = 0.0;
     for (var i = 0; i < 16; i++) {
         let r = g.reveal[i];
         if r.w <= 0.0 { continue; }
@@ -291,9 +292,12 @@ fn hiding(at: vec3<f32>, reach: f32) -> f32 {
         // A tall wall behind the place reaches closer to the camera than the place itself, and hides nothing.
         let flat_ = length(dir.xz);
         let before = mix(1.0, smoothstep(-2.0, 0.5, dot((r.xyz - g.camera.xyz - p).xz, dir.xz / max(flat_, 1e-3))), smoothstep(0.05, 0.2, flat_));
-        all_ += g.open[i / 4][i % 4] * near * near * (3.0 - 2.0 * near) * 1.25 * smoothstep(0.2, 1.4, far - along) * step(0.0, along) * before;
+        let ahead = smoothstep(0.2, 2.4, far - along) * step(0.0, along) * before;
+        all_ += g.open[i / 4][i % 4] * near * near * (3.0 - 2.0 * near) * 1.25 * ahead;
+        most = max(most, ahead);
     }
-    return all_ * g.origin.w;
+    // However many openings add up, what passes through the depth of a place does so gradually and not with a cut.
+    return min(all_, 1.4 * most) * g.origin.w;
 }
 /// How much a place is lit although something stands between it and the sun: only what lies in an opening.
 fn lifted(p: vec3<f32>) -> f32 {
