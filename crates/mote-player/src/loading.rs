@@ -8,6 +8,7 @@
 //! nobody can tell), `part` (0 to 100), `seconds` since it came, and `note`, one text after the other from its own
 //! list `notes`.
 
+use mote_core::input::InputEvent;
 use mote_core::nodes::UILayer;
 use mote_core::{AssetSource, Value};
 use mote_render::{Guest, Recipe, Renderer, View};
@@ -25,8 +26,9 @@ const PLAIN: [(&str, &str); 2] = [(SCENE, include_str!("loading/loading.scene"))
 const SILENCE: u64 = 600;
 /// It stays at least so long once it came.
 const LEAST: u64 = 700;
-/// When the game draws again but stays slow, this is enough.
+/// When the game draws again but stays slow, so long and so many of its frames are enough.
 const MOST: u64 = 10_000;
+const FRAMES: u64 = 8;
 /// Frames in a row, each shorter than [`QUICK`], after which the game is seen again.
 const CALM: u64 = 3;
 const QUICK: f64 = 0.1;
@@ -44,7 +46,10 @@ struct Shared {
     start: Instant,
     /// When the game gave its last sign.
     beat: AtomicU64,
+    beats: AtomicU64,
     calm: AtomicU64,
+    /// Milliseconds without a sign that mean something. More than [`SILENCE`] where every frame takes long.
+    patience: AtomicU64,
     shown: AtomicBool,
     /// Nobody can see the window.
     hidden: AtomicBool,
@@ -67,7 +72,7 @@ pub struct Loading {
 impl Loading {
     /// `files` opens the project's files on the thread that draws.
     pub fn start(guest: Guest, files: impl FnOnce() -> Option<Rc<dyn AssetSource>> + Send + 'static) -> Loading {
-        let shared = Arc::new(Shared { start: Instant::now(), beat: 0.into(), calm: 0.into(), shown: true.into(), hidden: false.into(), stop: false.into(), told: Default::default() });
+        let shared = Arc::new(Shared { start: Instant::now(), beat: 0.into(), beats: 0.into(), calm: 0.into(), patience: SILENCE.into(), shown: true.into(), hidden: false.into(), stop: false.into(), told: Default::default() });
         let s = shared.clone();
         let thread = std::thread::Builder::new().name("loading".into()).spawn(move || run(guest, files, &s)).ok();
         shared.shown.store(thread.is_some(), Relaxed);
@@ -78,6 +83,10 @@ impl Loading {
     pub fn beat(&self, seconds: f64, ready: bool, hidden: bool) {
         let s = &self.shared;
         s.beat.store(s.now(), Relaxed);
+        s.beats.fetch_add(1, Relaxed);
+        // Slowly towards what is usual here, so that one long frame changes little.
+        let usual = s.patience.load(Relaxed) as f64 * 0.9 + (seconds * 1000.0).min(5000.0) * 5.0 * 0.1;
+        s.patience.store((usual as u64).max(SILENCE), Relaxed);
         s.hidden.store(hidden, Relaxed);
         s.calm.store(if ready && seconds < QUICK { s.calm.load(Relaxed) + 1 } else { 0 }, Relaxed);
     }
@@ -148,16 +157,17 @@ fn run(guest: Guest, files: impl FnOnce() -> Option<Rc<dyn AssetSource>>, s: &Sh
     let pages = pages(&game);
     let first = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let mut pacer = crate::Pacer::new(game.world.settings.tick_rate);
-    // Since when it is seen, and since when the game draws behind it.
-    let mut since = Some((s.now(), None));
+    // Since when it is seen, the game's frames until then, and since when it draws again.
+    let mut since = Some((s.now(), 0, None));
     let mut last = Instant::now();
     while !s.stop.load(Relaxed) {
         let (now, beat) = (s.now(), s.beat.load(Relaxed));
-        let quiet = now.saturating_sub(beat) > SILENCE;
+        let quiet = now.saturating_sub(beat) > s.patience.load(Relaxed);
+        let beats = s.beats.load(Relaxed);
         let hidden = s.hidden.load(Relaxed);
-        let Some((came, behind)) = &mut since else {
+        let Some((came, before, behind)) = &mut since else {
             if quiet && !hidden {
-                since = Some((now, None));
+                since = Some((now, beats, None));
                 s.calm.store(0, Relaxed);
                 s.shown.store(true, Relaxed);
                 last = Instant::now();
@@ -166,13 +176,11 @@ fn run(guest: Guest, files: impl FnOnce() -> Option<Rc<dyn AssetSource>>, s: &Sh
             }
             continue;
         };
-        if quiet {
-            *behind = None;
-        } else {
+        if beats > *before {
             behind.get_or_insert(now);
         }
-        let enough = s.calm.load(Relaxed) >= CALM && now - *came >= LEAST || behind.is_some_and(|b| now - b > MOST);
-        if hidden || enough && !quiet {
+        let slow = behind.is_some_and(|b| now - b > MOST) && beats >= *before + FRAMES;
+        if hidden || slow || s.calm.load(Relaxed) >= CALM && now - *came >= LEAST && !quiet {
             since = None;
             renderer.cover(false);
             s.shown.store(false, Relaxed);
@@ -182,7 +190,9 @@ fn run(guest: Guest, files: impl FnOnce() -> Option<Rc<dyn AssetSource>>, s: &Sh
         let seconds = (now - *came) / 1000;
         tell(&mut game, &pages, s, seconds, first / 1000 + seconds / NOTE);
         for _ in 0..pacer.advance(last.elapsed().as_secs_f64(), 1.0) {
-            game.step(vec![]);
+            let size = renderer.viewport().size.round();
+            let new = (size != game.world.screen_size()).then_some(InputEvent::Screen { width: size.x, height: size.y });
+            game.step(new.into_iter().collect());
             renderer.after_tick(&game.world);
         }
         let begun = Instant::now();

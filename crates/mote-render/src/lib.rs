@@ -239,7 +239,10 @@ pub struct Guest {
 impl Guest {
     pub fn renderer(self) -> Renderer {
         let window = Window { face: self.face, guest: true };
-        let (w, h) = (window.face().config.width, window.face().config.height);
+        let (w, h) = {
+            let f = window.face();
+            (f.config.width, f.config.height)
+        };
         Renderer::with(self.gpu, w, h, Some(window))
     }
 }
