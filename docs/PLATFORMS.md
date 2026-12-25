@@ -16,6 +16,7 @@ test plays the sample games there and compares fingerprints of the game's state 
 
 ```text
 mote export web                 → dist/web: upload the folder to any static host, also in a sub-path
+mote export web --serve         and shows it to the browsers of this computer, which do not run it from the disk
 mote export host --archive      → dist/linux and dist/<name>-<version>-linux.tar.gz
 mote export host --verify       also starts it and compares it with the project
 mote export --ci                writes .github/workflows/release.yml: all four targets on GitHub's computers
