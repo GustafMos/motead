@@ -5,11 +5,14 @@
 
 use crate::clip::{Clip, BLOCK};
 use crate::fx::{Limiter, LowPass, Reverb, Stereo, CHUNK};
+use crate::voice::live::Live;
 use std::sync::{Arc, OnceLock};
 
 pub const MAX_VOICES: usize = 256;
 /// Buses including `Master`.
 pub const MAX_BUSES: usize = 32;
+/// Sounds that come in while they are played, such as other people talking.
+pub const MAX_LIVE: usize = 20;
 
 #[derive(Clone)]
 pub struct VoiceState {
@@ -43,6 +46,13 @@ pub struct BusState {
     pub reverb: f32,
 }
 
+/// Sound at [`crate::voice::live::RATE`] that is written while it is played. Neither pausing nor suspending holds it.
+#[derive(Clone)]
+pub struct LiveState {
+    pub live: Arc<Live>,
+    pub bus: usize,
+}
+
 #[derive(Clone, Default)]
 pub struct Frame {
     /// Changes when the game jumped in time.
@@ -52,6 +62,7 @@ pub struct Frame {
     /// The game stands still; hold every voice.
     pub suspended: bool,
     pub voices: Vec<VoiceState>,
+    pub lives: Vec<LiveState>,
     /// In processing order; the last one is `Master`.
     pub buses: Vec<BusState>,
 }
@@ -101,6 +112,13 @@ struct Voice {
     seen: bool,
 }
 
+struct Living {
+    s: LiveState,
+    pos: f64,
+    /// Fades in when sound comes, and out where it ends.
+    level: f32,
+}
+
 struct Bus {
     state: BusState,
     gain: Glide,
@@ -128,6 +146,7 @@ pub struct Mixer {
     last_id: u64,
     suspended: bool,
     voices: Vec<Voice>,
+    lives: Vec<Living>,
     buses: Vec<Bus>,
     mix: Vec<Stereo>,
     reverb: Reverb,
@@ -155,6 +174,7 @@ impl Mixer {
             last_id: 0,
             suspended: false,
             voices: Vec::with_capacity(MAX_VOICES * 2),
+            lives: Vec::with_capacity(MAX_LIVE),
             buses: (0..MAX_BUSES)
                 .map(|_| Bus { state: BusState { gain: 1.0, send: 0, low_pass: 0.0, reverb: 0.0 }, gain: Glide::at(1.0), low_pass: LowPass::new(), peak: 0.0, energy: 0.0 })
                 .collect(),
@@ -194,6 +214,15 @@ impl Mixer {
         self.mix.truncate(bus_count.max(1));
         while self.mix.len() < bus_count {
             self.mix.push([[0.0; CHUNK]; 2]); // Within the capacity reserved by `new`.
+        }
+
+        self.lives.retain(|l| f.lives.iter().any(|s| Arc::ptr_eq(&s.live, &l.s.live)));
+        for s in f.lives.iter().take(MAX_LIVE) {
+            if let Some(l) = self.lives.iter_mut().find(|l| Arc::ptr_eq(&s.live, &l.s.live)) {
+                l.s.bus = s.bus;
+            } else if self.lives.len() < self.lives.capacity() {
+                self.lives.push(Living { pos: s.live.written() as f64, level: 0.0, s: s.clone() });
+            }
         }
 
         self.voices.iter_mut().for_each(|v| v.seen = v.dying);
@@ -260,6 +289,9 @@ impl Mixer {
             self.underruns += v.mix(&mut self.mix[bus], &mut self.scratch, self.rate, self.suspended);
         }
         self.voices.retain(|v| !v.finished());
+        for l in &mut self.lives {
+            l.mix(&mut self.mix[l.s.bus.min(count - 1)], self.rate);
+        }
 
         let mut wet = [[0.0; CHUNK]; 2];
         let master = count - 1;
@@ -323,6 +355,37 @@ impl Mixer {
 fn add(to: &mut Stereo, from: &Stereo, gain: f32) {
     if gain != 0.0 {
         to.iter_mut().flatten().zip(from.iter().flatten()).for_each(|(a, b)| *a += b * gain);
+    }
+}
+
+impl Living {
+    fn mix(&mut self, bus: &mut Stereo, rate: f32) {
+        let step = crate::voice::live::RATE as f64 / rate as f64;
+        let end = self.s.live.written() as f64;
+        if end - self.pos > crate::voice::live::ROOM as f64 / 2.0 {
+            self.pos = end; // Nobody listened for long.
+        }
+        const MOST: usize = 256;
+        let mut done = 0;
+        while done < CHUNK {
+            // Low rates need more samples than fit at once.
+            let n = (((MOST - TAPS - 2) as f64 / step) as usize).clamp(1, CHUNK - done);
+            let mut w = [0.0; MOST];
+            let first = self.pos.floor();
+            self.s.live.copy(first as i64 - (TAPS / 2 - 1) as i64, &mut w);
+            for i in done..done + n {
+                let more = self.pos < end;
+                self.level = if more { (self.level + 0.01).min(1.0) } else { 0.0 };
+                if more {
+                    let x = if step == 1.0 { w[(self.pos - first) as usize + TAPS / 2 - 1] } else { between(&w, self.pos - first, step) } * self.level;
+                    bus[0][i] += x;
+                    bus[1][i] += x;
+                    self.pos += step;
+                }
+            }
+            done += n;
+        }
+        self.s.live.done(self.pos.min(end) as u64);
     }
 }
 
@@ -526,8 +589,17 @@ pub fn pan_gains(pan: f32) -> [f32; 2] {
     [libm::cosf(a) * std::f32::consts::SQRT_2, libm::sinf(a) * std::f32::consts::SQRT_2]
 }
 
-const TAPS: usize = 16;
+pub(crate) const TAPS: usize = 16;
 const PHASES: usize = 128;
+
+/// One sample between those of `w`, 8 samples after `at`. `step` is how far apart such samples are taken.
+pub(crate) fn between(w: &[f32], at: f64, step: f64) -> f32 {
+    let table = &sinc()[CUTOFFS.iter().position(|c| *c * step <= 1.0).unwrap_or(CUTOFFS.len() - 1)];
+    let phase = at.fract() * PHASES as f64;
+    let (a, t) = (phase as usize, phase.fract() as f32);
+    let w = &w[at as usize..];
+    (0..TAPS).map(|k| w[k] * (table[a][k] + (table[a + 1][k] - table[a][k]) * t)).sum()
+}
 /// Bandwidths of the resampling filters; faster playback needs a narrower one.
 const CUTOFFS: [f64; 7] = [1.0, 0.8, 0.63, 0.5, 0.35, 0.25, 0.12];
 type SincTable = Vec<[f32; TAPS]>;

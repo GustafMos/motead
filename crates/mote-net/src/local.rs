@@ -88,13 +88,19 @@ impl LocalWire {
         let Some((a, b)) = n.links.get(&peer).copied() else { return };
         let to = if a == self.me { b } else { a };
         let w = n.weather.clone();
+        let lost = n.chance() < w.lost;
+        if lane == Lane::Loose && lost {
+            return;
+        }
         let mut at = n.now + w.delay + w.jitter * n.chance();
-        if n.chance() < w.lost {
+        if lost {
             at += w.spike;
         }
         let pipe = n.pipes.entry((peer, to, lane)).or_insert(Pipe { to, lane, queue: VecDeque::new() });
         // In order: nothing overtakes what was sent before.
-        at = at.max(pipe.queue.back().map_or(0.0, |x| x.0));
+        if lane != Lane::Loose {
+            at = at.max(pipe.queue.back().map_or(0.0, |x| x.0));
+        }
         if lane == Lane::Bulk && w.speed > 0.0 {
             at += len as f64 / w.speed;
         }
@@ -144,6 +150,9 @@ impl Wire for LocalWire {
         mine.sort_by_key(|p| p.lane == Lane::Bulk);
         let mut ready = vec![];
         for p in mine {
+            if p.lane == Lane::Loose {
+                p.queue.make_contiguous().sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
             while p.queue.front().is_some_and(|x| x.0 <= now) {
                 ready.extend(p.queue.pop_front());
             }

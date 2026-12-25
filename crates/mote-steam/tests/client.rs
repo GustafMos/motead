@@ -377,6 +377,8 @@ fn wire_host() {
     for i in 0..20u8 {
         w.send(202, Lane::Now, vec![i; 100]);
     }
+    // A voice waits for the large thing as little.
+    w.send(202, Lane::Loose, vec![8; 90]);
     let e = wire_until(&mut g, &mut w, &mut seen, "answer", |e| matches!(e, WireEvent::Message { .. }));
     assert_eq!(e, WireEvent::Message { peer: 202, lane: Lane::Now, data: b"got all".to_vec() });
     let e = wire_until(&mut g, &mut w, &mut seen, "left", |e| matches!(e, WireEvent::Left { .. }));
@@ -393,7 +395,7 @@ fn wire_guest() {
     w.join(&wait_for("code")).unwrap();
     wire_until(&mut g, &mut w, &mut seen, "joined", |e| *e == WireEvent::Joined { peer: 201, key: "steam:201".into() });
     let mut order = vec![];
-    while order.len() < 22 {
+    while order.len() < 23 {
         let WireEvent::Message { lane, data, .. } = wire_until(&mut g, &mut w, &mut seen, "message", |e| matches!(e, WireEvent::Message { .. })) else { unreachable!() };
         order.push((lane, data));
     }
@@ -401,7 +403,7 @@ fn wire_guest() {
     for i in 0..20 {
         assert!(order[i] == (Lane::Now, vec![i as u8; 100]), "message {i} is of {:?} with {} bytes", order[i].0, order[i].1.len());
     }
-    assert!(order[20] == (Lane::Bulk, long()) && order[21] == (Lane::Bulk, vec![]));
+    assert!(order[20] == (Lane::Loose, vec![8; 90]) && order[21] == (Lane::Bulk, long()) && order[22] == (Lane::Bulk, vec![]));
     w.send(201, Lane::Now, b"got all".to_vec());
     // Closing lets that go out first.
     w.close(201);

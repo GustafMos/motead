@@ -2,7 +2,7 @@
 //! to be set up. In the local network computers talk directly and nothing else is contacted. Over the internet a
 //! public relay helps them to find each other and carries the encrypted data when no direct way exists.
 
-use crate::wire::{HostOptions, Lane, Peer, Wire, WireEvent, MOST_BULK, MOST_NOW};
+use crate::wire::{HostOptions, Lane, Peer, Wire, WireEvent, MOST_BULK, MOST_LOOSE, MOST_NOW};
 use iroh::endpoint::{presets, Connection, QuicTransportConfig, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMap, RelayMode, RelayUrl, SecretKey, TransportAddr};
 use std::collections::HashMap;
@@ -259,6 +259,7 @@ enum Out {
 struct Line {
     now: UnboundedSender<Out>,
     bulk: UnboundedSender<Out>,
+    conn: Connection,
 }
 
 impl Hub {
@@ -266,6 +267,8 @@ impl Hub {
         let quic = QuicTransportConfig::builder()
             .keep_alive_interval(Duration::from_secs(1))
             .max_idle_timeout(Some(Duration::from_secs(12).try_into().map_err(|_| "time")?))
+            // A third of a second of eight voices.
+            .datagram_send_buffer_size(16 << 10)
             .max_concurrent_bidi_streams(0u32.into())
             .max_concurrent_uni_streams(2u32.into())
             .build();
@@ -328,7 +331,12 @@ impl Hub {
                 o = orders.recv() => match o {
                     Some(Do::Send(p, lane, data)) => {
                         if let Some(l) = lines.get(&p) {
-                            let _ = if lane == Lane::Now { l.now.send(Out::Data(data)) } else { l.bulk.send(Out::Data(data)) };
+                            match lane {
+                                Lane::Now => _ = l.now.send(Out::Data(data)),
+                                Lane::Bulk => _ = l.bulk.send(Out::Data(data)),
+                                // When it cannot go now, it is not worth sending any more.
+                                Lane::Loose => _ = l.conn.send_datagram(data.into()),
+                            }
                         }
                     }
                     // Without senders the writers finish what they have and end the connection.
@@ -419,6 +427,15 @@ impl Hub {
                 });
             }
         });
+        let (conn, events) = (c.clone(), self.events.clone());
+        tokio::spawn(async move {
+            while let Ok(d) = conn.read_datagram().await {
+                if d.len() <= MOST_LOOSE && events.send(WireEvent::Message { peer, lane: Lane::Loose, data: d.to_vec() }).is_err() {
+                    return;
+                }
+            }
+        });
+        let line = Line { now, bulk, conn: c.clone() };
         let (events, pings) = (self.events.clone(), self.pings.clone());
         tokio::spawn(async move {
             loop {
@@ -448,7 +465,7 @@ impl Hub {
                 }
             }
         });
-        Line { now, bulk }
+        line
     }
 }
 
@@ -556,15 +573,17 @@ mod tests {
         // A large state does not hold up what is urgent, and small things stay in order.
         a.send(to_b, Lane::Bulk, vec![9; 20 << 20]);
         (0..100u8).for_each(|i| a.send(to_b, Lane::Now, vec![i; 10]));
-        let (mut got, mut bulk) = (vec![], 0);
+        a.send(to_b, Lane::Loose, vec![7; MOST_LOOSE]);
+        let (mut got, mut bulk, mut loose) = (vec![], 0, 0);
         until("all", &mut [&mut a, &mut b], |_, e| {
             if let WireEvent::Message { lane, data, .. } = e {
                 match lane {
                     Lane::Now => got.push(data[0]),
                     Lane::Bulk => bulk = data.len(),
+                    Lane::Loose => loose = data[0],
                 }
             }
-            got.len() == 100 && bulk == 20 << 20
+            got.len() == 100 && bulk == 20 << 20 && loose == 7
         });
         assert_eq!(got, (0..100).collect::<Vec<u8>>());
         // The last word still arrives.

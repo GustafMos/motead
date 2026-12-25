@@ -13,6 +13,10 @@ public static partial class Audio
     public static void FadeBus(string bus, double volumeDb, double seconds) { using var c = new Call("audio.fade_bus"u8, 3); c.Add(bus); c.Add(volumeDb); c.Add(seconds); c.Run(); }
     /// <summary>Volume of a bus in decibels, also in the middle of a fade.</summary>
     public static float GetBusVolume(string bus) { using var c = new Call("audio.get_bus_volume"u8, 1); c.Add(bus); return c.Float(); }
+    /// <summary>The microphone that was chosen; empty is the one that the system uses.</summary>
+    public static string GetMicrophone() { using var c = new Call("audio.get_microphone"u8, 0); return c.Str(); }
+    /// <summary>Names of the microphones, as far as known: asks the system in the background, so ask again a moment later. It differs between computers.</summary>
+    public static List<string> GetMicrophones() { using var c = new Call("audio.get_microphones"u8, 0); return c.Run().ToList<string>(); }
     /// <summary>Play a sound without a node. <c>sound</c> is a sound file, a synth preset name such as "coin", a synth map, or a JSON file with one.</summary>
     public static void PlayOnce(Variant sound, double volumeDb = 0, double pitch = 1, string bus = "Master") { using var c = new Call("audio.play_once"u8, 4); c.Add(sound); c.Add(volumeDb); c.Add(pitch); c.Add(bus); c.Run(); }
     /// <summary>Muffle a bus, as under water or behind a pause menu; 0 is off, 800 is strong.</summary>
@@ -23,6 +27,8 @@ public static partial class Audio
     public static void SetBusReverb(string bus, double amount) { using var c = new Call("audio.set_bus_reverb"u8, 2); c.Add(bus); c.Add(amount); c.Run(); }
     /// <summary>Set the volume of a bus in decibels; -80 is silent.</summary>
     public static void SetBusVolume(string bus, double volumeDb) { using var c = new Call("audio.set_bus_volume"u8, 2); c.Add(bus); c.Add(volumeDb); c.Run(); }
+    /// <summary>Use the microphone of this name; empty is the one that the system uses. While the chosen one is missing, the system's is used.</summary>
+    public static void SetMicrophone(string name = "") { using var c = new Call("audio.set_microphone"u8, 1); c.Add(name); c.Run(); }
 }
 
 /// <summary>Functions of <c>collapse</c>.</summary>
@@ -362,4 +368,21 @@ public static partial class UserData
     public static Variant Get(string key, Variant? fallback = null) { using var c = new Call("user_data.get"u8, 2); c.Add(key); c.Add(fallback ?? default); return c.Run(); }
     /// <summary>Keep a value after the game is closed, whichever saved game is loaded. Null removes it.</summary>
     public static void Set(string key, Variant value) { using var c = new Call("user_data.set"u8, 2); c.Add(key); c.Add(value); c.Run(); }
+}
+
+/// <summary>Functions of <c>voice_chat</c>.</summary>
+public static partial class VoiceChat
+{
+    /// <summary>Do not hear this player any more, on this computer.</summary>
+    public static void SetMute(int seat, bool mute = true) { using var c = new Call("voice_chat.set_mute"u8, 2); c.Add(seat); c.Add(mute); c.Run(); }
+    /// <summary>Take part in the voice chat of a shared game, or not. Others are heard through <c>bus</c>. While it is off, the microphone stays closed and nobody is heard.</summary>
+    public static void SetOn(bool on, string bus = "Master") { using var c = new Call("voice_chat.set_on"u8, 2); c.Add(on); c.Add(bus); c.Run(); }
+    /// <summary>Volume of one player's voice on this computer.</summary>
+    public static void SetVolume(int seat, double volumeDb) { using var c = new Call("voice_chat.set_volume"u8, 2); c.Add(seat); c.Add(volumeDb); c.Run(); }
+    /// <summary>State of the voice chat: on, talking (others can hear this player now), level (0..10), speaking (seats heard now), with (seats of the others who have it on), text (what is wrong with the microphone). It differs between computers.</summary>
+    public static Dictionary<string, Variant> State() { using var c = new Call("voice_chat.state"u8, 0); return c.Map(); }
+    /// <summary>Let the others hear this player, for example while a key is down. With <c>only_sound</c> quiet moments are not sent, for a microphone that is always open.</summary>
+    public static void Talk(bool open, bool onlySound = false) { using var c = new Call("voice_chat.talk"u8, 2); c.Add(open); c.Add(onlySound); c.Run(); }
+    /// <summary>Listen to the microphone without anybody else hearing it, so that <c>level</c> in <c>voice_chat.state</c> shows whether it works. With <c>hear</c> the player hears how they sound to others.</summary>
+    public static void TryMicrophone(bool on, bool hear = false) { using var c = new Call("voice_chat.try_microphone"u8, 2); c.Add(on); c.Add(hear); c.Run(); }
 }

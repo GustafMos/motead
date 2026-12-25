@@ -107,7 +107,7 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
             if (t.InSdk())
             {
                 if (t.Name == "Net") { if (m.Name is "Seat" or "Link" or "On") Add(c, Does.ReadsLocal, m); }
-                else if (t.Name is "Input" or "Steam" && !m.ReturnsVoid) Add(c, Does.ReadsLocal, m);
+                else if (t.Name is "Input" or "Steam" or "VoiceChat" && !m.ReturnsVoid || t.Name == "Audio" && m.Name.StartsWith("GetMicrophone", StringComparison.Ordinal)) Add(c, Does.ReadsLocal, m);
                 // Random numbers come from one shared row.
                 else if (t.Name == "GD" && m.Name.StartsWith("Rand", StringComparison.Ordinal) || t.Name == "GD" && m.Name is "Pick" or "Shuffle") Add(c, Does.WritesShared, m);
                 else if (IsLocal(m) && !m.ReturnsVoid) Add(c, Does.ReadsLocal, m);
@@ -137,7 +137,7 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
             var assigned = c.Operation.Parent is ISimpleAssignmentOperation a && a.Target == c.Operation;
             if (m.ContainingType is { } t && t.InSdk())
             {
-                if (t.Name == "Input" && !assigned) Add(c, Does.ReadsLocal, m);
+                if ((t.Name == "Input" || t.Name == "Audio" && m.Name == "Microphone") && !assigned) Add(c, Does.ReadsLocal, m);
                 return;
             }
             // To forget or replace a local value is harmless; to look at it is not.

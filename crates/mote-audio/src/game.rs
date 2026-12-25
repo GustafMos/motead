@@ -25,6 +25,15 @@ static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "audio.set_bus_mute", sig: "(bus: Str, mute: Bool = true)", doc: "Silence a bus without changing its volume." },
     GlobalDef { name: "audio.set_bus_low_pass", sig: "(bus: Str, hertz: Float)", doc: "Muffle a bus, as under water or behind a pause menu; 0 is off, 800 is strong." },
     GlobalDef { name: "audio.set_bus_reverb", sig: "(bus: Str, amount: Float)", doc: "Room sound of a bus, 0..1." },
+    GlobalDef { name: "audio.get_microphones", sig: "() -> List", doc: "Names of the microphones, as far as known: asks the system in the background, so ask again a moment later. It differs between computers." },
+    GlobalDef { name: "audio.get_microphone", sig: "() -> Str", doc: "The microphone that was chosen; empty is the one that the system uses." },
+    GlobalDef { name: "audio.set_microphone", sig: "(name: Str = \"\")", doc: "Use the microphone of this name; empty is the one that the system uses. While the chosen one is missing, the system's is used." },
+    GlobalDef { name: "voice_chat.set_on", sig: "(on: Bool, bus: Str = \"Master\")", doc: "Take part in the voice chat of a shared game, or not. Others are heard through `bus`. While it is off, the microphone stays closed and nobody is heard." },
+    GlobalDef { name: "voice_chat.talk", sig: "(open: Bool, only_sound: Bool = false)", doc: "Let the others hear this player, for example while a key is down. With `only_sound` quiet moments are not sent, for a microphone that is always open." },
+    GlobalDef { name: "voice_chat.set_mute", sig: "(seat: Int, mute: Bool = true)", doc: "Do not hear this player any more, on this computer." },
+    GlobalDef { name: "voice_chat.set_volume", sig: "(seat: Int, volume_db: Float)", doc: "Volume of one player's voice on this computer." },
+    GlobalDef { name: "voice_chat.try_microphone", sig: "(on: Bool, hear: Bool = false)", doc: "Listen to the microphone without anybody else hearing it, so that `level` in `voice_chat.state` shows whether it works. With `hear` the player hears how they sound to others." },
+    GlobalDef { name: "voice_chat.state", sig: "() -> Map", doc: "State of the voice chat: on, talking (others can hear this player now), level (0..10), speaking (seats heard now), with (seats of the others who have it on), text (what is wrong with the microphone). It differs between computers." },
 ];
 
 /// A one-shot sound keeps ringing after its node is gone if this many seconds or less are left.
@@ -187,6 +196,16 @@ pub struct Audio {
     monitor: Option<Monitor>,
     #[cfg(feature = "device")]
     device: Option<crate::device::Device>,
+    #[cfg(not(target_arch = "wasm32"))]
+    talk: Option<crate::voice::talk::Talk>,
+    #[cfg(not(target_arch = "wasm32"))]
+    wish: crate::voice::talk::Wish,
+    /// Bus of the other players' voices.
+    #[cfg(not(target_arch = "wasm32"))]
+    talk_bus: String,
+    /// The voice chat ran at least once, so there is something to tell about it.
+    #[cfg(not(target_arch = "wasm32"))]
+    talked: bool,
     history: VecDeque<SoundEvent>,
 }
 
@@ -274,6 +293,70 @@ impl Audio {
         let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
         m.render(&mut l, &mut r);
         (l, r)
+    }
+
+    // ------------------------------------------------------------ voice chat
+
+    /// Start or end the voice chat as the game wants it. `together`: others play along. Returns its state when there
+    /// is anything to tell. Only for a computer that somebody sits at: recordings and tests open no microphone.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn serve_voice(&mut self, together: bool) -> Option<mote_core::net::Voice> {
+        let real = {
+            #[cfg(feature = "device")]
+            { self.device.is_some() }
+            #[cfg(not(feature = "device"))]
+            { false }
+        } || std::env::var_os(crate::voice::mic::FILE).is_some();
+        self.wish.together = together;
+        if !(real && (self.wish.on || self.wish.trying)) {
+            self.talk = None;
+        } else if self.talk.is_none() {
+            match crate::voice::talk::Talk::start() {
+                Ok(t) => (self.talk, self.talked) = (Some(t), true),
+                Err(e) => return Some(mote_core::net::Voice { text: e, ..Default::default() }),
+            }
+        }
+        if let Some(t) = &mut self.talk {
+            t.wish(&self.wish);
+        }
+        self.talked.then(|| self.talk.as_ref().map(|t| t.state()).unwrap_or_default())
+    }
+    /// The voice chat while it runs, to carry its packets.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn talk(&self) -> Option<&crate::voice::talk::Talk> {
+        self.talk.as_ref()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn voice_global(&mut self, w: &World, func: &str, a: &[Value]) -> CallResult {
+        let seat = || usize::try_from(a[0].as_i64()).ok().filter(|s| *s < mote_core::net::SEATS as usize).ok_or(format!("{func}: there is no seat {}", a[0].as_i64()));
+        let v = &mut self.wish;
+        match func {
+            "audio.get_microphones" => return Ok(crate::voice::mic::names().iter().map(|n| Value::from(n.as_str())).collect::<Vec<_>>().into()),
+            "audio.get_microphone" => return Ok(v.microphone.as_str().into()),
+            "audio.set_microphone" => v.microphone = a[0].as_str().into(),
+            "voice_chat.set_on" => {
+                v.on = a[0].as_bool();
+                let name = a[1].as_str().to_string();
+                self.bus(w, &name)?;
+                self.talk_bus = name;
+            }
+            "voice_chat.talk" => (v.open, v.only_sound) = (a[0].as_bool(), a[1].as_bool()),
+            "voice_chat.set_mute" => v.mute[seat()?] = a[1].as_bool(),
+            "voice_chat.set_volume" => v.volume[seat()?] = db_to_gain(a[1].as_f64().min(24.0)) as f32,
+            "voice_chat.try_microphone" => (v.trying, v.hear_self) = (a[0].as_bool(), a[1].as_bool()),
+            _ => unreachable!("declared in GLOBALS"),
+        }
+        Ok(Value::Nil)
+    }
+    /// Browsers have no way to play together, and so nobody to talk to.
+    #[cfg(target_arch = "wasm32")]
+    fn voice_global(&mut self, _: &World, func: &str, _: &[Value]) -> CallResult {
+        Ok(match func {
+            "audio.get_microphones" => Vec::<Value>::new().into(),
+            "audio.get_microphone" => "".into(),
+            _ => Value::Nil,
+        })
     }
 
     fn has_output(&self) -> bool {
@@ -657,6 +740,7 @@ impl Audio {
         f.ramp = self.ramp;
         f.suspended = self.suspended;
         f.voices.clear();
+        f.lives.clear();
         f.buses.clear();
         for v in &self.voices {
             let Some(clip) = self.clips.get(&v.key).filter(|c| c.info == v.info) else { continue };
@@ -666,6 +750,11 @@ impl Audio {
                 speed: v.info.rate as f64 * v.pitch * v.doppler, gains: v.place.map(|g| g * level), muffle: v.muffle,
                 bus: self.order.iter().position(|b| b.0 == *v.bus).unwrap_or(self.order.len().saturating_sub(1)),
             });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(t) = &self.talk {
+            let bus = self.order.iter().position(|b| b.0 == self.talk_bus).unwrap_or(self.order.len().saturating_sub(1));
+            f.lives.extend(t.lives().iter().map(|l| crate::mixer::LiveState { live: l.clone(), bus }));
         }
         for (name, send) in &self.order {
             let b = &self.live[name];
@@ -688,6 +777,8 @@ impl Audio {
             d.publish(&frame, ticks);
         }
         if let Some(m) = &mut self.monitor {
+            // It keeps what it hears for a while, and nobody agreed to have their voice kept.
+            frame.lives.clear();
             m.mixer.sync(&frame);
             m.listen(self.tick, self.ramp as f64 * ticks as f64);
         }
@@ -903,6 +994,12 @@ impl Module for Audio {
         if func == "audio.play_once" {
             self.play_once(w, &a[0], a[1].as_f64(), a[2].as_f64(), a[3].as_str())?;
             return Ok(Value::Nil);
+        }
+        if func == "voice_chat.state" {
+            return Ok(w.input.voice.to_value());
+        }
+        if func.starts_with("voice_chat.") || func.contains("_microphone") {
+            return self.voice_global(w, func, &a);
         }
         let bus = self.bus(w, a[0].as_str())?;
         let number = |i: usize, lo: f64, hi: f64| -> Result<f64, String> {

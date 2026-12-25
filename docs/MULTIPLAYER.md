@@ -107,8 +107,42 @@ and name it:
 relay = "https://relay.example.org"
 ```
 
-Another way to connect implements the trait `Wire` in `crates/mote-net` (messages in order, one lane that goes first and
-one for large things).
+Another way to connect implements the trait `Wire` in `crates/mote-net` (messages in order, one lane that goes first,
+one for large things, and one for voices, which may lose some).
+
+## Voice chat
+
+Players can talk to each other over the connection that the game has already. It is off until a script turns it on, and
+nobody is heard until a script says so, which is best while a key is down:
+
+```csharp
+[Local] void Talk()                                         // every tick, also in menus
+{
+    VoiceChat.SetOn(_wantsVoice, bus: "Voices");            // a choice of the player, best kept off at first
+    VoiceChat.Talk(Input.IsActionPressed("talk"));          // hold a key ...
+    // VoiceChat.Talk(true, onlySound: true);               // ... or always, without the quiet moments
+    var v = VoiceChat.State();
+    _sign.Visible = (bool)v["talking"];                     // others can hear this player now
+}
+```
+
+- `State()` also tells who is `speaking`, who has voice chat on (`with`; nobody else hears this player), how loud the
+  microphone is (`level`, 0 to 10) and what is wrong with it (`text`, a sentence for the player).
+- **Always show a sign while `talking` is true.** Nobody should be heard without knowing it.
+- `VoiceChat.SetMute(seat)` and `SetVolume(seat, db)` count on this computer only. The bus sets the volume of all voices.
+- `Audio.GetMicrophones()` and `Audio.Microphone` choose the microphone. `VoiceChat.TryMicrophone(true)` listens to it
+  without anybody else hearing it, for a settings page; with `hear: true` the player hears how they sound to others.
+- The microphone is open only while voice chat is on and somebody else plays along, or while it is being tried. Nothing
+  is recorded or kept: what the engine keeps of the last sounds for agents, and films, have no voices of others in them.
+- Voices are no part of the shared game and cannot part the computers. They have a thread of their own, so the game
+  does not wait for them. Lost packets are made up for, uneven ones are waited for (40 to 300 ms). While the game
+  stands still, as during loading, voices do too.
+- One voice takes about 65 kbit/s with everything around it. The host passes each voice on to all who listen.
+- There is no canceling of echo: with loudspeakers and a microphone that is always open, others hear themselves.
+- Not in browsers. On macOS the system asks the player first; `mote export` writes the reason into the app.
+
+To try it with two games on one computer, or without a microphone, name a WAV file with 16 bits: it is heard over and over
+in place of the microphone, `MOTE_MICROPHONE=/tmp/voice.wav mote play`.
 
 ## Trying it on one computer
 

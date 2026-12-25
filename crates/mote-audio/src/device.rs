@@ -1,7 +1,7 @@
 //! Sound device of the desktop systems, through cpal. The game thread leaves the newest frame
 //! in a slot; the sound callback picks it up without ever waiting for the game.
 
-use crate::mixer::{Frame, Mixer, MAX_BUSES, MAX_VOICES};
+use crate::mixer::{Frame, Mixer, MAX_BUSES, MAX_LIVE, MAX_VOICES};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -88,6 +88,8 @@ impl Frame {
         (self.epoch, self.ramp, self.suspended) = (f.epoch, f.ramp, f.suspended);
         self.voices.clear();
         self.voices.extend_from_slice(&f.voices);
+        self.lives.clear();
+        self.lives.extend_from_slice(&f.lives);
         self.buses.clear();
         self.buses.extend_from_slice(&f.buses);
     }
@@ -96,7 +98,7 @@ impl Frame {
 fn run<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: StreamConfig, link: Arc<Link>) -> Result<Stream, cpal::Error> {
     let channels = config.channels.max(1) as usize;
     let mut mixer = Mixer::new(config.sample_rate);
-    let mut mine = Frame { voices: Vec::with_capacity(MAX_VOICES), buses: Vec::with_capacity(MAX_BUSES), ..Default::default() };
+    let mut mine = Frame { voices: Vec::with_capacity(MAX_VOICES), lives: Vec::with_capacity(MAX_LIVE), buses: Vec::with_capacity(MAX_BUSES), ..Default::default() };
     let status = link.clone();
     device.build_output_stream(
         config,

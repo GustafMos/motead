@@ -102,6 +102,10 @@ repeat until the longest ends. Looping keeps ringing notes, so there is no gap.
 Instrument presets: kick, snare, hihat, bass, lead, pad, pluck, bell, organ. Files work too:
 `music = "audio/theme.json"`.
 
+## Players who talk to each other
+
+`VoiceChat` and `Audio.Microphone`: [MULTIPLAYER.md](MULTIPLAYER.md#voice-chat).
+
 ## Ears for agents (Rust API)
 
 ```rust

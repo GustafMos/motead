@@ -3,7 +3,7 @@
 //! late or lost the connection gets the whole state again.
 
 use crate::message::{squeeze, unsqueeze, Message, Order, PROTOCOL};
-use crate::wire::{HostOptions, Lane, Peer, Wire, WireEvent, MOST_NOW};
+use crate::wire::{HostOptions, Lane, Peer, Wire, WireEvent, MOST_LOOSE, MOST_NOW};
 use mote_core::input::InputEvent;
 use mote_core::net::{Link, NetRequest, Player};
 use mote_core::world::Level;
@@ -13,6 +13,13 @@ use std::sync::mpsc;
 
 /// Orders that one player may give in a second; more only come from a broken or changed game.
 const MOST_ORDERS: f64 = 200.0;
+
+/// Packets of voices that one player may send in a second, and how many at once after a hold-up.
+const MOST_VOICE: (f64, f64) = (60.0, 120.0);
+/// First byte of the packets that say something, and of those that only say that somebody listens. The second is the
+/// seat of whoever sent it. The rest is up to `mote-audio`.
+const SPEECH: u8 = 1;
+const PRESENT: u8 = 2;
 
 /// Which game this is: only equal ones can be played together.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -50,6 +57,10 @@ struct Guest {
     done: u64,
     /// Rises with each order and falls with time.
     eager: f64,
+    /// Packets of their voice, less those that time allows, and when the last one came.
+    chatty: (f64, f64),
+    /// Until when they count as listening to the voices of others.
+    listens: f64,
     last_check: u64,
     /// Whole states sent over this connection. Checks from before the last one arrived say nothing new.
     given: u32,
@@ -121,6 +132,8 @@ pub struct Session {
     pub stats: Stats,
     /// Seconds between comparisons.
     pub check_every: f64,
+    /// Voices of others that came, for whoever plays them. Empty it after each [`Session::poll`].
+    pub voices: Vec<Vec<u8>>,
     over: bool,
 }
 
@@ -142,6 +155,7 @@ impl Session {
             now: 0.0,
             stats: Stats::default(),
             check_every: 4.0,
+            voices: vec![],
             over: false,
         };
         s.take_seats(&w.input.link);
@@ -163,6 +177,7 @@ impl Session {
             now: 0.0,
             stats: Stats::default(),
             check_every: 4.0,
+            voices: vec![],
             over: false,
         })
     }
@@ -219,6 +234,7 @@ impl Session {
                 }
                 WireEvent::Joined { peer, key } => self.met(peer, key),
                 WireEvent::Left { peer, why } => self.gone(peer, why, w),
+                WireEvent::Message { peer, lane: Lane::Loose, data } => self.hear_voice(peer, data),
                 WireEvent::Message { peer, data, .. } => {
                     self.stats.got_bytes += data.len() as u64;
                     match Message::read(&data) {
@@ -237,6 +253,57 @@ impl Session {
         }
         self.keep_up(w);
         state
+    }
+
+    /// A packet of somebody's voice. The host passes it on, with the seat that it really came from, to those who listen.
+    fn hear_voice(&mut self, peer: Peer, mut data: Vec<u8>) {
+        if data.len() < 2 || data.len() > MOST_LOOSE || !matches!(data[0], SPEECH | PRESENT) {
+            return;
+        }
+        let now = self.now;
+        match &mut self.role {
+            Role::Guest(g) => {
+                if g.host != Some(peer) || data[1] == self.link.seat {
+                    return;
+                }
+            }
+            Role::Host(h) => {
+                let Some(g) = h.guests.iter_mut().find(|g| g.peer == peer && g.playing) else { return };
+                g.chatty = ((g.chatty.0 - (now - g.chatty.1) / 1000.0 * MOST_VOICE.0).max(0.0), now);
+                if g.chatty.0 >= MOST_VOICE.1 {
+                    return;
+                }
+                g.chatty.0 += 1.0;
+                if data[0] == PRESENT {
+                    g.listens = now + 3500.0;
+                }
+                data[1] = g.seat;
+                self.pass_on(&data, Some(peer));
+            }
+        }
+        self.voices.push(data);
+    }
+    fn pass_on(&mut self, data: &[u8], but: Option<Peer>) {
+        let Role::Host(h) = &self.role else { return };
+        for g in h.guests.iter().filter(|g| g.playing && g.listens > self.now && Some(g.peer) != but) {
+            self.stats.sent_bytes += data.len() as u64;
+            self.wire.send(g.peer, Lane::Loose, data.to_vec());
+        }
+    }
+    /// Send a packet of this player's voice.
+    pub fn say(&mut self, mut data: Vec<u8>) {
+        if data.len() < 2 || data.len() > MOST_LOOSE {
+            return;
+        }
+        data[1] = self.link.seat;
+        match &self.role {
+            Role::Host(_) => self.pass_on(&data, None),
+            Role::Guest(Joined { host: Some(p), ready: true, .. }) => {
+                self.stats.sent_bytes += data.len() as u64;
+                self.wire.send(*p, Lane::Loose, data);
+            }
+            Role::Guest(_) => {}
+        }
     }
 
     fn send(&mut self, peer: Peer, lane: Lane, m: &Message) {
@@ -299,7 +366,7 @@ impl Session {
             }
             let Role::Host(h) = &mut self.role else { return };
             let seat = known.or(free).unwrap_or(0);
-            h.guests.push(Guest { peer, key: key.clone(), name: clean.clone(), seat, fed: false, playing: false, wants_state: true, done: 0, eager: 0.0, last_check: 0, given: 0 });
+            h.guests.push(Guest { peer, key: key.clone(), name: clean.clone(), seat, fed: false, playing: false, wants_state: true, done: 0, eager: 0.0, chatty: (0.0, 0.0), listens: 0.0, last_check: 0, given: 0 });
             self.link.players.retain(|p| p.seat != seat);
             self.link.players.push(Player { seat, name: clean, here: false, key, ping: 0, behind: 0 });
             self.link.players.sort_by_key(|p| p.seat);
