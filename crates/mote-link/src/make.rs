@@ -305,10 +305,6 @@ impl Maker {
     pub fn is_busy(&self) -> bool {
         self.busy.is_some()
     }
-    /// Files are being made.
-    pub fn is_busy(&self) -> bool {
-        self.busy.is_some()
-    }
     /// Call this some times per second. What was made is in the project when it is told here.
     pub fn poll(&mut self, root: &Path) -> Vec<Outcome> {
         let mut out = vec![];
