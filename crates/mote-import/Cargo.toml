@@ -3,6 +3,7 @@ name = "mote-import"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 description = "Works out simpler versions and soft shade for the models of a game"
 

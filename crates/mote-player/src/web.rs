@@ -91,13 +91,15 @@ pub struct Page {
 /// `scripted` is the JSON of a [`Scripted`] run, or empty. `rewind`: megabytes for going back in time, which
 /// costs time in every tick; only with the feature `tools`.
 #[wasm_bindgen]
-pub async fn start(canvas: web_sys::HtmlCanvasElement, pack: Vec<u8>, scripts: bool, scripted: String, rewind: u32) -> Result<Page, JsValue> {
+pub async fn start(canvas: web_sys::HtmlCanvasElement, names: Vec<String>, packs: Vec<js_sys::Uint8Array>, scripts: bool, scripted: String, rewind: u32) -> Result<Page, JsValue> {
     let scripted: Option<Scripted> = if scripted.is_empty() { None } else { Some(serde_json::from_str(&scripted).map_err(|e| js(e.to_string()))?) };
     let tools = cfg!(feature = "tools") && scripted.is_none();
     let store: Rc<dyn Store> = if scripted.is_some() { Rc::new(MemoryStore::default()) } else { Rc::new(WebStore) };
     let options = Options { store: Storage(store), date: if scripted.is_some() { || 0 } else { || (js_sys::Date::now() / 1000.0) as i64 }, clock: now, rewind_memory: if tools { (rewind as usize) << 20 } else { 0 }, ..Default::default() };
     let host = if scripts { Some(Rc::new(CSharpHost::new(BrowserBridge::new()).map_err(js)?)) } else { None };
-    let game = Game::from_pack(pack.into(), host, options).map_err(js)?;
+    let packs = names.into_iter().zip(&packs).map(|(n, p)| (n, p.to_vec().into())).collect();
+    let assets = Rc::new(mote_runtime::PackAssets::from_memory(packs).map_err(js)?);
+    let game = Game::from_assets(assets, host, options).map_err(js)?;
     let (w, h) = (canvas.width(), canvas.height());
     let renderer = Renderer::new_for_surface(mote_render::wgpu::SurfaceTarget::Canvas(canvas.clone()), w, h, true).await.map_err(js)?;
     crate::crash::watch(&game, &renderer.adapter());

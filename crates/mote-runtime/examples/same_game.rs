@@ -3,13 +3,14 @@
 
 use mote_core::AssetSource;
 use mote_runtime::net::{deciding_files, version_of};
-use mote_runtime::assets::{DirAssets, PackAssets};
+use mote_runtime::assets::DirAssets;
+use mote_runtime::PackAssets;
 
 fn open(path: &str) -> Box<dyn AssetSource> {
     if std::path::Path::new(path).is_dir() {
         Box::new(DirAssets(path.into()))
     } else {
-        Box::new(PackAssets::open(std::fs::read(path).expect(path).into()).expect(path))
+        Box::new(PackAssets::open_file(path.as_ref()).expect(path))
     }
 }
 

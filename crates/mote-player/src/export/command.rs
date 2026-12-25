@@ -12,6 +12,7 @@ mote export [project] <target> [options]    build a release
   --verify [rec]  start the release, let it play a recording and compare with the project;
                   without a recording every action of mote.toml is pressed once
   --record <f>    with --verify: keep the recording and its fingerprints in this file
+  --serve         web: then show it to the browsers of this computer, until Control+C
   --aot           web: compile scripts to wasm code; faster scripts, larger download
   --dev           for developers, not for players: web keeps window.mote for agents, the others are
                   like `mote play` on a computer without the engine (docs/PLAYTEST.md)
@@ -30,6 +31,7 @@ mote export [project] --check-console       what a console port of this game wou
 pub fn command(args: &[String]) -> Result<String, String> {
     let mut o = ExportOptions::default();
     let (mut root, mut target, mut out, mut verify, mut recording, mut record, mut mode) = (None, None, None, false, None, None, "");
+    let mut serve = false;
     let mut it = args.iter().peekable();
     while let Some(a) = it.next() {
         let mut path = |name: &str| it.next().map(PathBuf::from).ok_or_else(|| format!("{name} needs a path"));
@@ -40,6 +42,7 @@ pub fn command(args: &[String]) -> Result<String, String> {
             "--scripts" => o.scripts = Some(path("--scripts")?),
             "--record" => record = Some(path("--record")?),
             "--archive" => o.archive = true,
+            "--serve" => serve = true,
             "--aot" => o.aot = true,
             "--dev" => o.dev = true,
             "--test" => o.test = true,
@@ -79,6 +82,9 @@ pub fn command(args: &[String]) -> Result<String, String> {
     }
     let target = target.ok_or_else(|| format!("name a target: {} or host\n\n{HELP}", TARGETS.join(", ")))?;
     let target = if target == "host" { host().to_string() } else { target };
+    if serve && target != "web" {
+        return Err("--serve is for `mote export web`".into());
+    }
     let out = out.unwrap_or_else(|| root.join("dist").join(&target));
     let r = export(&root, &target, &out, &o)?;
     let mb = |b: u64| format!("{:.1} MB", b as f64 / 1048576.0);
@@ -99,6 +105,16 @@ pub fn command(args: &[String]) -> Result<String, String> {
         let picture = out.with_file_name(format!("{target}.png"));
         let v = super::verify(&out, &replay, Some(&root), Some(&picture)).map_err(|e| format!("{t}CHECK FAILED: {e}"))?;
         t += &format!("checked: {} ticks played as in the project ({} fingerprints equal) on {}; tick {} ms, frame {} ms; last picture {} ({:.0} s)\n", v.ticks, v.hashes.len(), v.adapter, v.tick_ms, v.draw_ms, picture.display(), start.elapsed().as_secs_f64());
+    }
+    if serve {
+        let host = super::verify::WebHost::start(&out, Default::default())?;
+        println!("{t}play it at {}  (Control+C ends this)", host.url);
+        loop {
+            std::thread::park();
+        }
+    }
+    if target == "web" {
+        t += "browsers do not run it from the disk; `mote export web --serve` shows it here\n";
     }
     Ok(t)
 }

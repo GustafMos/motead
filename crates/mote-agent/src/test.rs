@@ -350,7 +350,9 @@ fn test(s: &mut Session, a: &Args) -> Result<Reply, String> {
             return Err(if filter.is_empty() { format!("no test in tests/*.test. {HELP}") } else { format!("no test has `{filter}` in its name or file; `project` op=map lists them") });
         }
         if s.game.script_state().state == "failed" {
-            return Err("the scripts do not compile; `status` shows the errors".into());
+            // `mote test` may be the first command somebody runs, and .NET the first thing that is missing.
+            let why: Vec<&str> = s.game.world.log.iter().filter(|l| l.source == "build" && l.level >= Level::Error).map(|l| l.message.as_str()).take(5).collect();
+            return Err(format!("the scripts do not compile, so no test can run:\n{}\n`status` shows all errors", why.join("\n")));
         }
         // The tests get a game of their own, so the one at hand stays where it is.
         let game = match s.work.tester.take() {
