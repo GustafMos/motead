@@ -493,6 +493,33 @@ fn a_quiet_chat_starts_with_the_first_message() {
     d.finish();
 }
 
+/// A login that ran out: the chat says so in plain words, a button signs in, and the message goes out again.
+#[test]
+fn signing_in_again_sends_the_message() {
+    if !dotnet() {
+        return;
+    }
+    let out = |dir: &Path| std::fs::write(dir.join(".mote/fake/logged_out"), "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again").unwrap();
+    let mut d = Desk::new("signin", (1280, 720), out, PlaytestOptions::default());
+    d.tell("the shadows jump");
+    let s = d.until("login trouble", |j| !j["trouble"].is_null());
+    let words = s["trouble"].as_str().unwrap();
+    assert!(words.contains("Press Sign in") && !words.contains("TOKEN"), "{words}");
+    assert_eq!(s["waiting_messages"], json!(["the shadows jump"]));
+    d.press("F1");
+    d.shot("signed out");
+    // Given up in the browser, then done.
+    d.with(|p, s| p.press(s, "sign-in"));
+    d.until("given up", |j| j["trouble"].as_str().is_some_and(|t| t.contains("did not finish")));
+    std::fs::write(d.dir.join(".mote/fake/may_sign_in"), "").unwrap();
+    d.with(|p, s| p.press(s, "sign-in"));
+    let s = d.until("an answer", |j| d_has(j, "I see."));
+    assert!(s["trouble"].is_null());
+    assert_eq!(s["waiting_messages"], json!([]));
+    assert!(d.read(".mote/fake/heard.jsonl").contains("the shadows jump"));
+    d.finish();
+}
+
 /// Without a program there is guidance, and any other agent can take part.
 #[test]
 fn guidance_and_another_agent() {

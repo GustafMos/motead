@@ -73,6 +73,7 @@ input:focus, button:focus { outline: 1px solid var(--accent); outline-offset: 0;
 .acts button { padding: 3px 10px; font-size: 13px; }
 
 .trouble { margin: 0 14px 12px 14px; padding: 12px 14px; background: #e9a1781f; border-radius: 10px; font-size: 14px; display: grid; gap: 10px; justify-items: start; }
+.helps { display: flex; gap: 8px; }
 
 .foot { border-top: 1px solid var(--line); padding: 12px 14px 12px 14px; display: grid; gap: 9px; }
 .chip { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--accent); }

@@ -66,7 +66,10 @@
 
   <div class="trouble" data-if="trouble">
     <div>{{trouble}}</div>
-    <button id="again">Try again</button>
+    <div class="helps">
+      <button id="sign-in" data-if="signed_out">Sign in</button>
+      <button id="again" class="{{signed_out ? 'plain' : ''}}">Try again</button>
+    </div>
   </div>
 
   <div class="foot">
