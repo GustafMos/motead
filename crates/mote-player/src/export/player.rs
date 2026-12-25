@@ -4,7 +4,8 @@
 use super::host;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 fn crate_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).into()
@@ -32,14 +33,28 @@ fn cargo(args: &[&str], dir: &Path, settings: &[(&str, &str)]) -> Result<(), Str
     c.args(args).current_dir(crate_dir()).env("CARGO_TARGET_DIR", dir).env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS");
     // Set when this itself runs under `cargo test`.
     c.env_remove("RUSTC_WORKSPACE_WRAPPER").envs(settings.iter().copied());
-    let out = c.output().map_err(|e| format!("the player must be built from the engine's source, which needs Rust from https://rustup.rs: {e}"))?;
+    let child = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| format!("the player must be built from the engine's source, which needs Rust from https://rustup.rs: {e}"))?;
+    // Nobody waits minutes for a command that says nothing.
+    let (done, told) = std::sync::mpsc::channel::<()>();
+    let teller = std::thread::spawn(move || {
+        if told.recv_timeout(Duration::from_secs(3)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            eprintln!("building the engine's player for this release; the first time takes some minutes");
+        }
+    });
+    let out = child.wait_with_output().map_err(|e| e.to_string());
+    drop(done);
+    let _ = teller.join();
+    let out = out?;
     if out.status.success() {
         return Ok(());
     }
     let text = String::from_utf8_lossy(&out.stderr);
-    let hint = if text.contains("target may not be installed") { "\nInstall the target with `rustup target add` as it says above." } else { "" };
+    if let Some(i) = args.iter().position(|a| *a == "--target").filter(|_| text.contains("target may not be installed")) {
+        let t = args[i + 1];
+        return Err(format!("Rust cannot compile for this target yet. Run `rustup target add {t}`, then export again"));
+    }
     let errors: Vec<&str> = text.lines().skip_while(|l| !l.starts_with("error")).take(40).collect();
-    Err(format!("the player does not compile:\n{}{hint}", errors.join("\n")))
+    Err(format!("the player does not compile:\n{}", errors.join("\n")))
 }
 
 /// The `mote-game` program for a desktop system, or with `dev` `mote-dev`, which has the tools.

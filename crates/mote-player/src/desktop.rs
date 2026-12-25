@@ -74,7 +74,13 @@ pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
     if let Some(c) = &steam {
         steam::connect_friends(&mut game, c);
     }
-    let events = EventLoop::new().map_err(|e| format!("no window can be opened: {e}"))?;
+    let events = EventLoop::new().map_err(|e| {
+        let screen = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"].iter().any(|v| std::env::var_os(v).is_some_and(|v| !v.is_empty()));
+        if cfg!(target_os = "linux") && !screen {
+            return "no window can be opened, because there is no screen here (neither WAYLAND_DISPLAY nor DISPLAY is set). `mote do`, `mote shot` and `mote test` play the game without one".into();
+        }
+        format!("no window can be opened: {e}")
+    })?;
     let mut app = App {
         root: what.is_dir().then(|| what.to_path_buf()),
         options,
