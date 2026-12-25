@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// A change made to the running game from outside, recorded so replays contain it.
 /// Nodes are named by path.
@@ -140,7 +141,7 @@ impl Edit {
 
 #[derive(Clone)]
 pub(crate) struct Snap {
-    pub data: Rc<[u8]>,
+    pub data: Arc<[u8]>,
     /// Restoring gives exactly the same future; false while a script waits in an `await`.
     pub exact: bool,
 }
@@ -201,6 +202,14 @@ impl Timeline {
         if self.end > self.first {
             self.keep(self.first);
         }
+        let abandoned = std::mem::take(&mut self.abandoned);
+        *self = Timeline { first: tick, end: tick, begin, begun: self.begun + 1, forks: self.forks + 1, abandoned, ..Default::default() };
+    }
+
+    /// Forget everything: the state of another player's computer replaced this one's. The course before is
+    /// not kept, because that game goes on and does not take another turn.
+    #[cfg(all(feature = "net", not(target_arch = "wasm32")))]
+    pub fn taken_over(&mut self, tick: u64, begin: Begin) {
         let abandoned = std::mem::take(&mut self.abandoned);
         *self = Timeline { first: tick, end: tick, begin, begun: self.begun + 1, forks: self.forks + 1, abandoned, ..Default::default() };
     }

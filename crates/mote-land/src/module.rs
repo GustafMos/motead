@@ -121,6 +121,23 @@ pub struct Lands {
     heights: RefCell<HashMap<At, f32>>,
 }
 
+impl Lands {
+    fn saved(&self, hidden: BTreeSet<u32>) -> Vec<u8> {
+        if self.path.is_empty() {
+            return vec![];
+        }
+        let folk = self.folk.save();
+        let mut out = bincode::serialize(&Saved { recipe: self.path.clone(), seed: self.seed, loaded: self.loaded.clone(), changes: self.changes.clone(), felled: self.felled.clone(), hidden, folk }).expect("plain data");
+        let works: SavedWorks = self.land.as_ref().map(|l| l.built().all.clone()).unwrap_or_default();
+        let ice: SavedIce = (self.iced, self.stale.clone());
+        if !works.is_empty() || ice != SavedIce::default() {
+            out.extend(bincode::serialize(&works).expect("plain data"));
+            out.extend(bincode::serialize(&ice).expect("plain data"));
+        }
+        out
+    }
+}
+
 fn flat(p: Vec3) -> DVec2 {
     p.xz().as_dvec2()
 }
@@ -533,8 +550,8 @@ impl Module for Lands {
         "land"
     }
     fn tick(&mut self, w: &mut World, phase: Phase, dt: f64) {
-        let Some(land) = self.land.clone().filter(|_| phase == Phase::Input && !w.paused) else { return };
-        let tick = w.tick;
+        let Some(land) = self.land.clone().filter(|_| phase == Phase::Input && !w.still()) else { return };
+        let tick = w.beat();
         w.with_module::<Crowd, _>(|_, crowd| {
             self.stream(crowd, tick);
             self.folk.tick(&land, crowd, dt);
@@ -574,18 +591,15 @@ impl Module for Lands {
         }
         view.draw(land, &self.felled, &self.hidden, part, n.f32(LandMesh3D::detail), fine, eye, out);
     }
+    fn shared(&self) -> bool {
+        true
+    }
     fn save(&self) -> Vec<u8> {
-        if self.path.is_empty() {
-            return vec![];
-        }
-        let mut out = bincode::serialize(&Saved { recipe: self.path.clone(), seed: self.seed, loaded: self.loaded.clone(), changes: self.changes.clone(), felled: self.felled.clone(), hidden: self.hidden.clone(), folk: self.folk.save() }).expect("plain data");
-        let works: SavedWorks = self.land.as_ref().map(|l| l.built().all.clone()).unwrap_or_default();
-        let ice: SavedIce = (self.iced, self.stale.clone());
-        if !works.is_empty() || ice != SavedIce::default() {
-            out.extend(bincode::serialize(&works).expect("plain data"));
-            out.extend(bincode::serialize(&ice).expect("plain data"));
-        }
-        out
+        self.saved(self.hidden.clone())
+    }
+    /// Which houses are left out of the picture depends on where each player looks.
+    fn compared(&self) -> Vec<u8> {
+        self.saved(Default::default())
     }
     fn load(&mut self, w: &World, data: &[u8]) -> Result<(), String> {
         if data.is_empty() {

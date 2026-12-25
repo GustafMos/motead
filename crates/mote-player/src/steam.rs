@@ -2,6 +2,7 @@
 
 use crate::play::Play;
 use mote_core::input::InputEvent;
+use mote_steam::net::{SteamWire, WithSteam};
 use mote_steam::{Client, Facts, Start, SERVICE};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -27,6 +28,17 @@ pub fn connect(s: &mote_core::settings::Steam, what: &Path) -> Result<Found, Str
         Start::On(c) => Found::On(Rc::new(RefCell::new(*c))),
         Start::Again => Found::Again,
     })
+}
+
+/// Shared games are also open to friends on Steam, next to the ways there are without it.
+pub fn connect_friends(game: &mut mote_runtime::Game, c: &Shared) {
+    let Some(without) = game.wires() else { return };
+    let c = c.clone();
+    game.set_wires(Rc::new(move |code| match code {
+        Some(k) if k.starts_with("steam:") => Ok(Box::new(SteamWire(c.clone()))),
+        Some(_) => without(code),
+        None => Ok(Box::new(WithSteam::new(without(None)?, c.clone()))),
+    }));
 }
 
 #[cfg(feature = "tools")]

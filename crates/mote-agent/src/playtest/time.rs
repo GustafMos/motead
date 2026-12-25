@@ -17,6 +17,14 @@ const READY: f64 = 0.7;
 /// F2 again within this time writes a note.
 const AGAIN: f64 = 4.0;
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::scene_edit::held_after;
+/// Pages have no editor.
+#[cfg(target_arch = "wasm32")]
+fn held_after(_: &mut Session) -> Option<&mut bool> {
+    None
+}
+
 impl Playtest {
     /// Which keys the game believes to be down, and which still are.
     pub(super) fn track(&mut self, e: &InputEvent) {
@@ -101,12 +109,21 @@ impl Playtest {
 
     pub(super) fn close(&mut self, s: &mut Session) {
         self.open = false;
-        self.held_before = false;
-        if !self.held {
-            s.held = false;
-        }
+        self.go_on(s);
         if !self.inspecting {
             self.target = None;
+        }
+    }
+
+    /// Whatever Claude held is let go. What an open editor holds is not Claude's.
+    pub(super) fn go_on(&mut self, s: &mut Session) {
+        if let Some(after) = held_after(s) {
+            // From here on it is the editor alone that keeps the game still.
+            self.held_before |= std::mem::take(after);
+        } else if self.held {
+            self.held_before = false;
+        } else {
+            s.held = false;
         }
     }
 
@@ -116,7 +133,11 @@ impl Playtest {
         if want && !self.held {
             self.held_before = s.held;
         } else if !want && self.held {
-            s.held = self.held_before;
+            match held_after(s).filter(|after| **after) {
+                // The editor opened meanwhile and keeps the game still.
+                Some(after) => *after = self.held_before,
+                None => s.held = self.held_before,
+            }
             self.refresh_input();
             self.calm_from = self.t + 0.5;
         }
@@ -124,7 +145,7 @@ impl Playtest {
             s.held = true;
         }
         self.held = want;
-        self.foreign_hold = s.held && !want;
+        self.foreign_hold = s.held && !want && held_after(s).is_none();
     }
 
     pub(super) fn mark(&mut self, s: &mut Session) {

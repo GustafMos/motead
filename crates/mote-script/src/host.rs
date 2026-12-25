@@ -317,6 +317,41 @@ impl ScriptHost for CSharpHost {
         self.send(Access::Write(w), op::LOAD, &m).map(|_| ())
     }
 
+    fn load_shared(&self, w: &mut World, data: &[u8]) -> Result<(), String> {
+        if let Some(e) = data.strip_prefix(b"!") {
+            return Err(format!("the host could not send its scripts: {}", String::from_utf8_lossy(e)));
+        }
+        self.send(Access::Write(w), op::LOAD_SHARED, &[[0].as_slice(), data].concat()).map(|_| ())
+    }
+
+    fn shared_parts(&self, w: &World) -> BTreeMap<String, u64> {
+        let nodes: Vec<NodeId> = w.shared_nodes().into_iter().filter(|n| w.node(*n).script_attached).collect();
+        let mut m = (nodes.len() as u32).to_le_bytes().to_vec();
+        nodes.iter().for_each(|n| m.extend(n.0.to_le_bytes()));
+        let mut out = BTreeMap::new();
+        match self.send(Access::Read(w), op::SHARED, &m) {
+            Ok(b) => {
+                let mut r = Reader::new(&b);
+                for _ in 0..r.u32().unwrap_or(0) {
+                    let (Some(k), Some(v)) = (r.str(), r.u64()) else { break };
+                    out.insert(k.to_string(), v);
+                }
+            }
+            Err(e) => {
+                out.insert(format!("scripts: {e}"), 0);
+            }
+        }
+        out
+    }
+
+    fn order(&self, w: &mut World, node: NodeId, seat: u8, method: &str, args: Args) -> CallResult {
+        let mut m = node.0.to_le_bytes().to_vec();
+        m.push(seat);
+        put_str(&mut m, method);
+        put_values(&mut m, args);
+        self.send(Access::Write(w), op::ORDER, &m).map(|_| Value::Nil)
+    }
+
     fn save_lasting(&self, w: &World) -> Vec<u8> {
         self.send(Access::Read(w), op::SAVE, &[1]).unwrap_or_else(|e| [b"!".as_slice(), e.as_bytes()].concat())
     }

@@ -212,6 +212,33 @@ public static partial class Models
     public static List<Variant> Moves(string pack = "") { using var c = new Call("models.moves"u8, 1); c.Add(pack); return c.Run().ToList<Variant>(); }
 }
 
+/// <summary>Functions of <c>net</c>.</summary>
+public static partial class Net
+{
+    /// <summary>Ticks in which the shared game went on: the same on every computer.</summary>
+    public static int Beat() { using var c = new Call("net.beat"u8, 0); return c.Int(); }
+    /// <summary>Let others join the running game. <c>name</c> is this player's. Without <c>internet</c> only computers in the same network find it.</summary>
+    public static void Host(string name, bool internet = false, int most = 8) { using var c = new Call("net.host"u8, 3); c.Add(name); c.Add(internet); c.Add(most); c.Run(); }
+    /// <summary>Join the game that somebody hosts. Its state replaces the one here.</summary>
+    public static void Join(string code, string name) { using var c = new Call("net.join"u8, 2); c.Add(code); c.Add(name); c.Run(); }
+    /// <summary>The host sends a player away. They can join again only with the host's consent.</summary>
+    public static void Kick(int seat) { using var c = new Call("net.kick"u8, 1); c.Add(seat); c.Run(); }
+    /// <summary>End playing together. The game goes on alone from where it is.</summary>
+    public static void Leave() { using var c = new Call("net.leave"u8, 0); c.Run(); }
+    /// <summary>State of the connection: state, text, code, seat, players, found. It differs between computers.</summary>
+    public static Dictionary<string, Variant> Link() { using var c = new Call("net.link"u8, 0); return c.Map(); }
+    /// <summary>Others can take part now: this computer hosts or has joined.</summary>
+    public static bool On() { using var c = new Call("net.on"u8, 0); return c.Bool(); }
+    /// <summary>Look for games in the same network; see <c>found</c> in <c>net.link</c>.</summary>
+    public static void Search(bool on = true) { using var c = new Call("net.search"u8, 1); c.Add(on); c.Run(); }
+    /// <summary>Seat of this computer: 0 for the host and for whoever plays alone.</summary>
+    public static int Seat() { using var c = new Call("net.seat"u8, 0); return c.Int(); }
+    /// <summary>Give an order: call a method marked [Order] on every computer in the same beat. Alone it runs at once.</summary>
+    public static void Send(Node node, string method, List<Variant>? args = null) { using var c = new Call("net.send"u8, 3); c.Add(node); c.Add(method); c.Add(args); c.Run(); }
+    /// <summary>In this tick the shared game stands still, because orders of the others are still on their way.</summary>
+    public static bool Waiting() { using var c = new Call("net.waiting"u8, 0); return c.Bool(); }
+}
+
 /// <summary>Functions of <c>physics2d</c>.</summary>
 public static partial class Physics2D
 {

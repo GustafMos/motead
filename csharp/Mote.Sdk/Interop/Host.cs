@@ -40,7 +40,7 @@ public static unsafe class Host
             try { Handle(op, i, o); }
             finally
             {
-                if (--_depth == 0 && op is ScriptOp.Callback or ScriptOp.Call or ScriptOp.Input) GameContext.Drain();
+                if (--_depth == 0 && op is ScriptOp.Callback or ScriptOp.Call or ScriptOp.Input or ScriptOp.Order) GameContext.Drain();
             }
             if (o.Len <= cap)
             {
@@ -83,17 +83,20 @@ public static unsafe class Host
             case ScriptOp.Set: { var id = i.Get<ulong>(); var f = i.GetStr(); Scripts.Set(id, f, i.GetValue()); break; }
             case ScriptOp.State: o.Value(Scripts.State(i.Get<ulong>())); break;
             case ScriptOp.Save: Saver.Save(o, i.Get<bool>()); break;
-            case ScriptOp.Load: LoadState(i); break;
+            case ScriptOp.Load: LoadState(i, false); break;
+            case ScriptOp.LoadShared: LoadState(i, true); break;
+            case ScriptOp.Shared: Saver.Shared(i, o); break;
+            case ScriptOp.Order: { var id = i.Get<ulong>(); var by = i.Get<byte>(); var m = i.GetStr(); Scripts.Order(id, by, m, i.GetValues()); break; }
             case ScriptOp.Waiting: o.Value(Waits.Describe()); break;
             default: throw new InvalidOperationException($"unknown operation {op}");
         }
     }
-    static void LoadState(Buf i)
+    static void LoadState(Buf i, bool foreign)
     {
         i.Take(1);
         // Offsets in the data count from its own start.
         using var b = Buf.Rent();
         b.Bytes(i.Span[i.Pos..]);
-        Loader.Load(b);
+        Loader.Load(b, foreign);
     }
 }

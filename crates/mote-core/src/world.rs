@@ -152,6 +152,11 @@ pub trait Module {
     fn save(&self) -> Vec<u8> {
         Vec::new()
     }
+    /// The part of [`Module::save`] that is the same on all computers that play together. What only the picture of
+    /// one of them needs is left out.
+    fn compared(&self) -> Vec<u8> {
+        self.save()
+    }
     fn load(&mut self, _w: &World, _data: &[u8]) -> Result<(), String> {
         Ok(())
     }
@@ -162,6 +167,10 @@ pub trait Module {
     /// Meshes of its own that `node` shows to a camera at `eye`. What is drawn never changes the game:
     /// a module may keep what it made for this, but nothing else may depend on it.
     fn made(&self, _w: &World, _node: NodeId, _eye: glam::Vec3, _fine: f32, _out: &mut Vec<crate::draw::Made>) {}
+    /// What `save` gives is the same for all players of a shared game.
+    fn shared(&self) -> bool {
+        false
+    }
     /// Raise when `save` writes something else than before. Saved games of another format get
     /// `reset` instead of `load`.
     fn format(&self) -> u32 {
@@ -227,6 +236,18 @@ pub trait ScriptHost {
     fn state(&self, w: &World, node: NodeId) -> BTreeMap<String, Value>;
     fn save(&self, w: &World) -> Vec<u8>;
     fn load(&self, w: &mut World, data: &[u8]) -> Result<(), String>;
+    /// Like `load`, for the state of another player's computer: local fields keep their values.
+    fn load_shared(&self, w: &mut World, data: &[u8]) -> Result<(), String> {
+        self.load(w, data)
+    }
+    /// Fingerprints of the fields that all players share, by name.
+    fn shared_parts(&self, _w: &World) -> BTreeMap<String, u64> {
+        BTreeMap::new()
+    }
+    /// Call a method that players may order. Anything else is refused, because orders come from outside.
+    fn order(&self, _w: &mut World, _node: NodeId, _seat: u8, method: &str, _args: Args) -> CallResult {
+        Err(format!("{method} is not marked [Order]"))
+    }
     /// Like `save`, for later versions of the scripts: fields go by name, and those that still
     /// have their initial value take the new one.
     fn save_lasting(&self, w: &World) -> Vec<u8> {
@@ -288,6 +309,11 @@ pub struct World {
     /// How much of the 3D picture is drawn, 0 for everything to 4. None: as the computer allows.
     pub detail: Option<u8>,
     pub paused: bool,
+    /// In this tick only what belongs to this computer goes on, see `net.rs`.
+    pub waiting: bool,
+    /// The snapshot that is being loaded comes from another player's computer.
+    pub(crate) foreign: bool,
+    pub net_requests: Vec<crate::net::NetRequest>,
     pub quit_requested: bool,
     pub root: NodeId,
     pub input: Input,
@@ -386,6 +412,9 @@ impl World {
             time_scale: 1.0,
             detail: None,
             paused: false,
+            waiting: false,
+            foreign: false,
+            net_requests: Vec::new(),
             quit_requested: false,
             root: NodeId::NONE,
             current_scene: String::new(),
@@ -952,12 +981,13 @@ impl World {
             match n.str(nodes::Node::process_mode) {
                 "always" => return true,
                 "disabled" => return false,
+                "when_paused" | "pausable" if self.waiting => return false,
                 "when_paused" => return self.paused,
                 "pausable" => return !self.paused,
                 _ => cur = self.get_node(n.parent),
             }
         }
-        !self.paused
+        !self.still()
     }
 
     // ------------------------------------------------------------ properties
@@ -1231,12 +1261,12 @@ impl World {
     }
 
     pub fn global_defs(&self) -> Vec<&'static GlobalDef> {
-        crate::methods::GLOBALS.iter().chain(self.modules.iter().flatten().flat_map(|m| m.globals())).collect()
+        crate::methods::GLOBALS.iter().chain(crate::net::GLOBALS).chain(self.modules.iter().flatten().flat_map(|m| m.globals())).collect()
     }
 
     /// Call a global such as `physics2d.raycast` or `tree.change_scene`.
     pub fn call_global(&mut self, func: &str, args: Args) -> CallResult {
-        if crate::methods::GLOBALS.iter().any(|g| g.name == func) {
+        if crate::methods::GLOBALS.iter().chain(crate::net::GLOBALS).any(|g| g.name == func) {
             return crate::methods::call_global(self, func, args);
         }
         for i in 0..self.modules.len() {
@@ -1585,19 +1615,25 @@ impl World {
         self.changes.begin_tick();
         let base = 1.0 / self.settings.tick_rate as f64;
         let dt = base * self.time_scale;
+        self.waiting = events.iter().any(|e| matches!(e, InputEvent::Waiting));
         self.input.begin_tick(events);
+        if !self.waiting {
+            self.input.beat += 1;
+            self.carry_out_orders();
+            self.flush_deferred();
+        }
         self.run_modules(Phase::Input, dt);
         self.flush_deferred();
 
         let scripted = self.scripted_nodes();
         if let Some(h) = self.host.clone() {
-            for e in self.input.events.clone().into_iter().filter(|e| !matches!(e, InputEvent::Screen { .. } | InputEvent::Service { .. })) {
+            for e in self.input.events.clone().into_iter().filter(|e| !matches!(e, InputEvent::Screen { .. } | InputEvent::Service { .. } | InputEvent::Order(_) | InputEvent::Waiting | InputEvent::Link(_))) {
                 h.input(self, &scripted, &e);
             }
             h.callback(self, &scripted, Callback::PhysicsProcess, dt);
         }
         self.flush_deferred();
-        if !self.paused {
+        if !self.still() {
             self.run_modules(Phase::Physics, dt);
             self.flush_deferred();
         }
@@ -1619,9 +1655,10 @@ impl World {
                 self.error("scene", NodeId::NONE, e);
             }
         }
-        if !self.paused {
+        if !self.still() {
             self.time += dt;
         }
+        self.waiting = false;
     }
 
     fn run_modules(&mut self, phase: Phase, dt: f64) {

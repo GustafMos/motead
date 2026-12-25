@@ -205,6 +205,10 @@ impl Module for Steam {
         })
     }
 
+    /// Every player has a Steam of their own.
+    fn compared(&self) -> Vec<u8> {
+        vec![]
+    }
     fn save(&self) -> Vec<u8> {
         if self.on() { serde_json::to_vec(&self.facts).unwrap_or_default() } else { vec![] }
     }

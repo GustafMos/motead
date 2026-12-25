@@ -23,6 +23,10 @@ public sealed class ScriptInfo
     public MemberInfo[] Signals = Array.Empty<MemberInfo>();
     /// <summary>Bit per callback that the class overrides; see <c>Callback</c> in the engine. Bit 7 is _Input.</summary>
     public byte Callbacks;
+    /// <summary>Methods marked [Order].</summary>
+    public string[] Orders = Array.Empty<string>();
+    /// <summary>Empties the fields marked [Cache].</summary>
+    public Action<Node>? Forget;
 
     Field[]? _all;
     Node? _pristine;
@@ -67,6 +71,8 @@ public static class Gen
 {
     public static void Script(ScriptInfo i) => Scripts.Add(i);
     /// <summary>Static fields of a class; called twice when only some are reachable from outside.</summary>
+    /// <summary>Empties the static [Cache] fields of a class.</summary>
+    public static void Forget(System.Action how) => Scripts.Forget.Add(how);
     public static void Statics(string name, params Field[] fields)
     {
         var i = Scripts.Statics.FindIndex(s => s.Name == name);
@@ -77,6 +83,8 @@ public static class Gen
     public static Field Field<T, F>(string name, Getter<T, F> get) where T : class? => new Field<T, F>(get) { Name = name };
     /// <summary>With <paramref name="set"/> null the object stays and its content is replaced, for readonly statics.</summary>
     public static Field Prop<T, F>(string name, Func<T, F> get, Action<T, F>? set) where T : class? => new PropField<T, F>(get, set) { Name = name };
+    /// <summary>The same field, as one that belongs to this computer.</summary>
+    public static Field Local(Field f) { f.Local = true; return f; }
     public static Part<S> Part<S, F>(string name, Getter<S, F> get) => new Part<S, F>(get) { Name = name };
 
     public static void Raw<T>(string name) where T : unmanaged => Codec<T>.I ??= new RawCodec<T>(name);

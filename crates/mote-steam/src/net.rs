@@ -2,39 +2,18 @@
 //! addresses hidden. A lobby is the meeting point: its id is the code that others join with, and
 //! only its members are let in. Who somebody is, Steam has proved.
 //!
-//! Two lanes for each player. Both deliver everything, whole and in order, or the connection ends. A long
+//! A [`mote_net::Wire`] with two lanes for each player. A long
 //! message on [`Lane::Bulk`] travels in pieces that wait whenever there is something on [`Lane::Now`].
 
 use crate::client::{c, from_buffer, Client};
 use crate::raw::{i32_at, identity, u32_at, u64_at, user_of, Bytes, WIDE};
+use mote_net::{HostOptions, Lane, Peer, Wire, WireEvent};
+use mote_net::wire::{MOST_BULK, MOST_NOW};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::c_char;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lane {
-    /// Small and frequent; up to [`MOST_NOW`] bytes, sent without delay.
-    Now,
-    /// Large and rare; up to [`MOST_BULK`] bytes.
-    Bulk,
-}
-pub const MOST_NOW: usize = 256 << 10;
-pub const MOST_BULK: usize = 64 << 20;
-
-/// A player is named by the 64 bit Steam id.
-#[derive(Clone, Debug, PartialEq)]
-pub enum PeerEvent {
-    /// Friends can join now, with this code.
-    Open { code: String },
-    /// `key` is the same at every connection.
-    Joined { peer: u64, key: String },
-    Message { peer: u64, lane: Lane, data: Vec<u8> },
-    /// The connection ended, also when it could not be made.
-    Left { peer: u64, why: String },
-    Failed { why: String },
-}
 
 /// Pieces of a long message, and how much may lie in Steam's hands at once.
 const PIECE: usize = 64 << 10;
@@ -65,7 +44,7 @@ pub(crate) struct Net {
     listening: u32,
     ready: bool,
     links: BTreeMap<u32, Link>,
-    events: Vec<PeerEvent>,
+    events: Vec<WireEvent>,
 }
 
 /// Code of a lobby, for others to join with.
@@ -73,46 +52,102 @@ pub(crate) fn code(lobby: u64) -> String {
     format!("steam:{lobby}")
 }
 
-/// One way to connect games, for a session that does not care which it is. All calls return at once.
-#[derive(Clone)]
+/// Joins games through Steam alone. A player is named by the 64 bit Steam id.
 pub struct SteamWire(pub Rc<RefCell<Client>>);
 
-impl SteamWire {
-    /// Who this player is, as others see it in [`PeerEvent::Joined`].
-    pub fn key(&self) -> String {
+impl Wire for SteamWire {
+    fn key(&self) -> String {
         code(self.0.borrow().user_id())
     }
-    /// Let friends in. A lobby that the player owns already is used, or else one is opened.
-    pub fn host(&mut self) -> Result<(), String> {
+    /// Friends can come in. A lobby that the player owns already is used, or else one is opened.
+    fn host(&mut self, _: &HostOptions) -> Result<(), String> {
         self.0.borrow_mut().net_host();
         Ok(())
     }
-    /// `Err` when the code is not one of Steam's.
-    pub fn join(&mut self, code: &str) -> Result<(), String> {
+    fn join(&mut self, code: &str) -> Result<(), String> {
         let id = code.strip_prefix("steam:").and_then(|c| c.parse().ok()).ok_or_else(|| format!("`{code}` is no code of Steam"))?;
         self.0.borrow_mut().net_join(id);
         Ok(())
     }
-    pub fn send(&mut self, peer: u64, lane: Lane, data: Vec<u8>) {
+    fn send(&mut self, peer: Peer, lane: Lane, data: Vec<u8>) {
         self.0.borrow_mut().net_send(peer, lane, data);
     }
-    /// What happened since the last call, in order.
-    pub fn poll(&mut self) -> Vec<PeerEvent> {
+    fn poll(&mut self) -> Vec<WireEvent> {
         self.0.borrow_mut().net_poll()
     }
-    /// End the connection after everything has gone out.
-    pub fn close(&mut self, peer: u64) {
+    fn close(&mut self, peer: Peer) {
         self.0.borrow_mut().net_close(peer);
     }
-    /// Milliseconds there and back, when known.
-    pub fn ping(&self, peer: u64) -> Option<u32> {
+    fn ping(&self, peer: Peer) -> Option<u32> {
         self.0.borrow().net_ping(peer)
     }
-    /// End all connections and leave the lobby.
-    pub fn end(&mut self) {
-        let mut c = self.0.borrow_mut();
-        c.net_end();
-        c.leave();
+}
+/// Ends all connections and leaves the lobby.
+impl Drop for SteamWire {
+    fn drop(&mut self) {
+        if let Ok(mut c) = self.0.try_borrow_mut() {
+            c.net_end();
+            c.leave();
+        }
+    }
+}
+
+/// Hosts over Steam and another way at once: friends come through the lobby, everybody else with the code.
+pub struct WithSteam {
+    other: Box<dyn Wire>,
+    steam: SteamWire,
+    /// Who came through Steam.
+    friends: BTreeSet<Peer>,
+    /// The game is open to more than the local network.
+    open: bool,
+}
+impl WithSteam {
+    pub fn new(other: Box<dyn Wire>, client: Rc<RefCell<Client>>) -> WithSteam {
+        WithSteam { other, steam: SteamWire(client), friends: BTreeSet::new(), open: false }
+    }
+    fn of(&mut self, peer: Peer) -> &mut dyn Wire {
+        if self.friends.contains(&peer) { &mut self.steam } else { &mut *self.other }
+    }
+}
+impl Wire for WithSteam {
+    fn key(&self) -> String {
+        self.other.key()
+    }
+    fn host(&mut self, options: &HostOptions) -> Result<(), String> {
+        self.other.host(options)?;
+        self.open = options.internet;
+        if self.open { self.steam.host(options) } else { Ok(()) }
+    }
+    fn join(&mut self, code: &str) -> Result<(), String> {
+        self.other.join(code)
+    }
+    fn send(&mut self, peer: Peer, lane: Lane, data: Vec<u8>) {
+        self.of(peer).send(peer, lane, data);
+    }
+    fn poll(&mut self) -> Vec<WireEvent> {
+        let mut all = self.other.poll();
+        if self.open {
+            for e in self.steam.poll() {
+                match &e {
+                    WireEvent::Joined { peer, .. } => _ = self.friends.insert(*peer),
+                    WireEvent::Left { peer, .. } => _ = self.friends.remove(peer),
+                    WireEvent::Message { .. } => {}
+                    // The code of the other way is the one to read out, and without Steam that way still works.
+                    WireEvent::Open { .. } | WireEvent::Failed { .. } => continue,
+                }
+                all.push(e);
+            }
+        }
+        all
+    }
+    fn close(&mut self, peer: Peer) {
+        self.of(peer).close(peer);
+    }
+    fn near(&self) -> Option<String> {
+        self.other.near()
+    }
+    fn ping(&self, peer: Peer) -> Option<u32> {
+        if self.friends.contains(&peer) { self.steam.ping(peer) } else { self.other.ping(peer) }
     }
 }
 
@@ -153,17 +188,17 @@ impl Client {
             if self.net.listening == 0 {
                 return self.net_failed("Steam's network is not available");
             }
-            self.net.events.push(PeerEvent::Open { code: code(lobby) });
+            self.net.events.push(WireEvent::Open { code: code(lobby) });
         } else if self.net.join == Some(lobby) {
             self.net.join = None;
             let host = self.owner(lobby);
             if host == 0 || host == self.user_id() {
-                return self.net.events.push(PeerEvent::Failed { why: "the host has left the lobby".into() });
+                return self.net.events.push(WireEvent::Failed { why: "the host has left the lobby".into() });
             }
             // SAFETY: as above; the identity is copied.
             let conn = unsafe { (self.raw.connect)(self.on.sockets, &identity(host), 0, 0, std::ptr::null()) };
             if conn == 0 {
-                return self.net.events.push(PeerEvent::Failed { why: "Steam's network is not available".into() });
+                return self.net.events.push(WireEvent::Failed { why: "Steam's network is not available".into() });
             }
             self.net_link(conn, host, None);
             self.net_lanes(conn);
@@ -173,7 +208,7 @@ impl Client {
     pub(crate) fn net_failed(&mut self, why: &str) {
         if self.net.host || self.net.join.is_some() {
             (self.net.host, self.net.join) = (false, None);
-            self.net.events.push(PeerEvent::Failed { why: why.into() });
+            self.net.events.push(WireEvent::Failed { why: why.into() });
         }
     }
 
@@ -226,7 +261,7 @@ impl Client {
                 if let Some(l) = self.net.links.get_mut(&conn).filter(|l| !l.joined) {
                     l.joined = true;
                     let peer = l.user;
-                    self.net.events.push(PeerEvent::Joined { peer, key: code(peer) });
+                    self.net.events.push(WireEvent::Joined { peer, key: code(peer) });
                 }
             }
             // Closed by the other side; a problem on the way
@@ -245,7 +280,7 @@ impl Client {
         // SAFETY: as above. 1000 is the first reason that is free for games.
         unsafe { (self.raw.close)(self.on.sockets, conn, 1000, c("").as_ptr(), linger) };
         if let Some(l) = self.net.links.remove(&conn).filter(|l| l.joined || self.net.listening == 0) {
-            self.net.events.push(PeerEvent::Left { peer: l.user, why: why.into() });
+            self.net.events.push(WireEvent::Left { peer: l.user, why: why.into() });
         }
     }
 
@@ -346,7 +381,7 @@ impl Client {
         let peer = l.user;
         if lane == 0 {
             let ok = data.len() <= MOST_NOW;
-            self.net.events.push(PeerEvent::Message { peer, lane: Lane::Now, data });
+            self.net.events.push(WireEvent::Message { peer, lane: Lane::Now, data });
             return ok;
         }
         let (len, mut have) = match l.long.take() {
@@ -364,12 +399,12 @@ impl Client {
             l.long = Some((len, have));
         } else {
             have.shrink_to_fit();
-            self.net.events.push(PeerEvent::Message { peer, lane: Lane::Bulk, data: have });
+            self.net.events.push(WireEvent::Message { peer, lane: Lane::Bulk, data: have });
         }
         true
     }
 
-    fn net_poll(&mut self) -> Vec<PeerEvent> {
+    fn net_poll(&mut self) -> Vec<WireEvent> {
         for conn in self.net.links.keys().copied().collect::<Vec<_>>() {
             if self.net.links[&conn].waiting.is_some_and(|t| t.elapsed() > PATIENCE) {
                 self.net_drop(conn, "not in the lobby", false);

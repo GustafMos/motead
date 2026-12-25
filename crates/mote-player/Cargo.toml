@@ -28,7 +28,7 @@ required-features = ["console"]
 [features]
 default = ["window", "tools", "export"]
 # Desktop window, gamepads, clipboard and sound device.
-window = ["dep:winit", "dep:gilrs", "dep:arboard", "dep:image", "mote-runtime/device", "mote-steam/client"]
+window = ["dep:winit", "dep:gilrs", "dep:arboard", "dep:image", "mote-runtime/device", "mote-runtime/internet", "mote-steam/client"]
 # Development: agent server, hot reload, playtest; `window.mote` in browsers.
 tools = ["dep:mote-agent", "mote-steam/sdk"]
 # Making releases.

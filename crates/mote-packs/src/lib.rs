@@ -162,17 +162,20 @@ fn scan(root: Option<&Path>) -> Vec<(Pack, Option<PathBuf>)> {
 fn refresh(p: &mut Pack, made: &Path) -> Result<PathBuf, String> {
     let print = fingerprint(&p.source);
     let to = made.join(format!("{}.moves", p.name));
-    let old = std::fs::read(&to).ok().and_then(|d| moves::read(&d).ok()).filter(|(_, about)| about["print"] == print.as_str());
+    // Beside the moves and not in them, because it knows when the pack was put on this computer. The moves
+    // are part of a game, and two computers that made them from the same pack have to have the same ones.
+    let mark = made.join(format!("{}.print", p.name));
+    let old = std::fs::read_to_string(&mark).ok().filter(|m| *m == print).and_then(|_| moves::read(&std::fs::read(&to).ok()?).ok());
     let (list, about) = match old {
         Some(o) => o,
         None => {
             let (list, about) = import(&p.source)?;
-            let about = json!({"print": print, "license": about.0, "notes": about.1, "source": p.source.file_name().unwrap_or_default().to_string_lossy()});
+            let about = json!({"license": about.0, "notes": about.1, "source": p.source.file_name().unwrap_or_default().to_string_lossy()});
             let fail = |e: std::io::Error| format!("{}: {e}", to.display());
             std::fs::create_dir_all(made).map_err(fail)?;
             // Another process may be reading.
             let part = made.join(format!("{}.{}.part", p.name, std::process::id()));
-            std::fs::write(&part, moves::write(&list, about.clone())).and_then(|_| std::fs::rename(&part, &to)).map_err(fail)?;
+            std::fs::write(&part, moves::write(&list, about.clone())).and_then(|_| std::fs::rename(&part, &to)).and_then(|_| std::fs::write(&mark, &print)).map_err(fail)?;
             (list, about)
         }
     };

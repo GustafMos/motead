@@ -20,7 +20,8 @@ mote export web                                        # or linux, windows, maco
 Keep the clone: the command finds the C# library and builds releases from it. On Linux, building needs the
 packages `libasound2-dev`, `libudev-dev` and `pkg-config`.
 
-**Status: young.** There is no networking for games yet, no console port, and no graphical editor by design.
+**Status: young.** Players can play together ([docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)), but not on a
+server of its own yet. There is no console port, and no graphical editor by design.
 Names and file formats can still change. [docs/PLATFORMS.md](docs/PLATFORMS.md) says what was tried on which
 system, [docs/ROADMAP.md](docs/ROADMAP.md) what comes next.
 

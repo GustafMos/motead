@@ -604,11 +604,11 @@ impl Playtest {
             json!({"x": r.x - 3.0, "y": r.y - 3.0, "w": r.z + 6.0, "h": r.w + 6.0})
         });
         let status = if self.link.guest(self.t) { "another Claude is connected" } else if self.link.trouble.is_some() { "not connected" } else if self.held { "game paused" } else { "" };
-        let banner = self.banner.as_ref().map(|b| b.0.clone()).or_else(|| (s.held && !self.held).then(|| "Claude has paused the game. F1 twice goes on".into())).unwrap_or_default();
+        let banner = self.banner.as_ref().map(|b| b.0.clone()).or_else(|| self.foreign_hold.then(|| "Claude has paused the game. F1 twice goes on".into())).unwrap_or_default();
         json!({
             "open": self.open, "busy": self.link.busy.clone().unwrap_or_default(), "status": status, "lines": lines, "writing": self.writing, "toasts": toasts,
             "banner": banner, "help": self.t < self.help_until && !self.open && self.noting.is_none() && !self.inspecting, "noting": self.noting, "inspect": inspect, "box": rect,
-            "trouble": self.link.trouble, "attached": self.target.as_ref().map(|t| t.path.clone()), "pausing": self.pausing,
+            "trouble": self.link.trouble, "together": s.game.before_a_change(), "attached": self.target.as_ref().map(|t| t.path.clone()), "pausing": self.pausing,
             "placeholder": if self.link.busy.is_some() { "Say more" } else { "Talk to Claude" },
             "dictate": if cfg!(windows) { "press Win+H and talk" } else if cfg!(target_os = "macos") { "press the microphone key, or Control twice" } else { "use the dictation of your system" },
         })
