@@ -421,6 +421,10 @@ impl Playtest {
         let list = s.game.take_applied();
         let mut told = false;
         for a in list {
+            // The game saves by itself all the time, and tells the player in its own way.
+            if matches!(a.edit, Edit::Saved { .. }) {
+                continue;
+            }
             // Trials that were taken back at once are no changes.
             if !s.game.recorded().1.get(&a.tick).is_some_and(|l| l.contains(&a.edit)) {
                 continue;

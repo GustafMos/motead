@@ -6,6 +6,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 struct Link {
@@ -20,22 +21,93 @@ pub struct Device {
     /// Ticks until the next try, and the pause after that.
     retry: u32,
     pause: u32,
+    /// The device somebody chose, by its id. Empty: the one the system uses.
+    wanted: String,
+    /// Plays through another one for as long as the chosen one is away.
+    instead: bool,
+    looked: Instant,
+}
+
+/// Which devices there are. Asking the system can take long, so a thread of its own does it.
+#[derive(Default)]
+struct Found {
+    /// Id and name.
+    list: Vec<(String, String)>,
+    looking: bool,
+}
+static FOUND: Mutex<Found> = Mutex::new(Found { list: vec![], looking: false });
+
+/// The devices as they were last seen, id and name, and look again.
+pub fn devices() -> Vec<(String, String)> {
+    let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    if !found.looking {
+        found.looking = std::thread::Builder::new()
+            .name("sound devices".into())
+            .spawn(|| {
+                let list = look();
+                let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+                (found.list, found.looking) = (list, false);
+            })
+            .is_ok();
+    }
+    found.list.clone()
+}
+
+fn look() -> Vec<(String, String)> {
+    let mut list: Vec<(String, String)> = vec![];
+    for d in cpal::default_host().output_devices().into_iter().flatten() {
+        let (Ok(id), Ok(about)) = (d.id(), d.description()) else { continue };
+        let id = id.to_string();
+        if !list.iter().any(|l| l.0 == id) {
+            list.push((id, about.name().trim().to_string()));
+        }
+    }
+    list
 }
 
 impl Device {
-    /// Open the default device. The `Device` is usable either way and keeps trying.
-    pub fn open() -> (Device, Result<String, String>) {
-        let mut d = Device { link: Default::default(), stream: None, retry: 0, pause: 120 };
+    /// Open the wanted device, or the default one with an empty id. The `Device` is usable either way and keeps trying.
+    pub fn open(wanted: &str) -> (Device, Result<String, String>) {
+        let mut d = Device { link: Default::default(), stream: None, retry: 0, pause: 120, wanted: wanted.into(), instead: false, looked: Instant::now() };
         let r = d.connect();
         (d, r)
     }
 
+    /// Change to another device; the sound goes on there.
+    pub fn choose(&mut self, wanted: &str) {
+        if self.wanted != wanted {
+            self.wanted = wanted.into();
+            (self.stream, self.retry, self.pause) = (None, 0, 120);
+        }
+    }
+
+    /// The chosen device, or the system's while that one is away or takes nothing.
     fn connect(&mut self) -> Result<String, String> {
+        self.instead = false;
+        if !self.wanted.is_empty() {
+            let chosen = self.wanted.parse().ok().and_then(|id| cpal::default_host().device_by_id(&id));
+            if let Some(Ok(name)) = chosen.map(|d| self.connect_to(d)) {
+                return Ok(name);
+            }
+            (self.instead, self.looked) = (true, Instant::now());
+        }
+        self.connect_to(cpal::default_host().default_output_device().ok_or("no sound device found")?)
+    }
+
+    /// Is the chosen device back?
+    fn returns(&mut self) -> bool {
+        if !self.instead || self.looked.elapsed() < Duration::from_secs(3) {
+            return false;
+        }
+        self.looked = Instant::now();
+        devices().iter().any(|d| d.0 == self.wanted)
+    }
+
+    fn connect_to(&mut self, device: cpal::Device) -> Result<String, String> {
         // A new link, so that a dying callback of the old stream cannot take our frames.
         self.stream = None;
         self.link = Default::default();
         let fail = |e: cpal::Error| format!("no sound device: {e}");
-        let device = cpal::default_host().default_output_device().ok_or("no sound device found")?;
         let config = device.default_output_config().map_err(fail)?;
         let format = config.sample_format();
         let config: StreamConfig = config.into();
@@ -60,6 +132,16 @@ impl Device {
 
     /// Leave a new frame, and reconnect after the device was lost.
     pub fn publish(&mut self, frame: &Frame, ticks: u32) {
+        if self.returns() {
+            // Tried once for each time it shows up: one that is there and does not open costs a gap in the sound.
+            let back = self.connect();
+            if self.instead {
+                self.looked += Duration::from_secs(60);
+            }
+            if back.is_err() {
+                self.stream = None;
+            }
+        }
         if self.stream.is_none() || self.link.broken.load(Ordering::Relaxed) {
             self.retry = self.retry.saturating_sub(ticks);
             if self.retry == 0 {

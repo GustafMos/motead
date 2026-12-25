@@ -6,6 +6,7 @@ use crate::play::{Play, Session};
 use crate::release::{data_dir, Release};
 use crate::steam::{self, Found};
 use crate::{crash, keys, pads::Pads, PlayOptions};
+use mote_core::display::{Display, Screen};
 use mote_core::input::{InputEvent, TouchPhase};
 use mote_core::{AssetSource, Settings};
 use mote_render::Renderer;
@@ -19,6 +20,7 @@ use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{DeviceEvent, DeviceId, ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::monitor::MonitorHandle;
 use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, Icon, Window, WindowId};
 
 /// Pixels that count as one step of a mouse wheel, for touchpads.
@@ -155,7 +157,11 @@ struct View {
     clipboard: Option<arboard::Clipboard>,
     modifiers: ModifiersState,
     last: Instant,
-    /// Shortest time between frames, for systems on which vsync does not hold us back.
+    display: Display,
+    /// The size as a window, and whether the full screen went to another screen, to which the window then has to follow.
+    windowed: PhysicalSize<u32>,
+    left: bool,
+    /// See `least`.
     least: Duration,
     focused: bool,
     occluded: bool,
@@ -190,7 +196,16 @@ impl App {
 
     fn open(&mut self, el: &ActiveEventLoop) -> Result<View, String> {
         let Start { settings: s, open, files } = self.start.take().ok_or("the window was closed")?;
-        let monitor = el.primary_monitor().or_else(|| el.available_monitors().next());
+        // What the player chose last time, then what the project says.
+        let mut display = Display { fullscreen: s.window.fullscreen, vsync: s.window.vsync, screens: screens(el.available_monitors(), el.primary_monitor()), ..Default::default() };
+        if let Ok(kept) = std::fs::read_to_string(window_file(&s.id)) {
+            display.read(&kept);
+        }
+        if let Some(on) = self.options.fullscreen {
+            display.fullscreen = on;
+        }
+        let chosen = el.available_monitors().find(|m| m.name().is_some_and(|n| n == display.screen));
+        let monitor = chosen.clone().or_else(|| el.primary_monitor()).or_else(|| el.available_monitors().next());
         let size = match self.options.size {
             Some((w, h)) => LogicalSize::new(w as f64, h as f64),
             None => {
@@ -198,16 +213,17 @@ impl App {
                 window_size((s.window.width, s.window.height), m.map(|m| (m.width, m.height)))
             }
         };
-        // What the player chose last time, then what the project says.
-        let fullscreen = self.options.fullscreen.or_else(|| remembered(&s.id)).unwrap_or(s.window.fullscreen);
-        let attributes = Window::default_attributes()
+        let mut attributes = Window::default_attributes()
             .with_title(&s.name)
             .with_resizable(s.window.resizable)
-            .with_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)))
+            .with_fullscreen(display.fullscreen.then(|| Fullscreen::Borderless(chosen.clone())))
             .with_inner_size(size);
+        if let Some(m) = &chosen {
+            attributes = attributes.with_position(middle(m, size.to_physical(m.scale_factor())));
+        }
         let window = Arc::new(el.create_window(attributes).map_err(|e| format!("no window can be opened: {e}"))?);
-        let px = window.inner_size();
-        let vsync = s.window.vsync && self.options.scripted.is_none();
+        let (px, scale) = (window.inner_size(), window.scale_factor());
+        let vsync = display.vsync && self.options.scripted.is_none();
         let mut renderer = block_on(Renderer::new_for_surface(window.clone(), px.width.max(1), px.height.max(1), vsync))?;
         let loading = if self.options.scripted.is_some() { None } else { renderer.guest().map(|g| Loading::start(g, files)) };
         let mut game = open()?;
@@ -251,7 +267,10 @@ impl App {
             clipboard: None,
             modifiers: ModifiersState::empty(),
             last: Instant::now(),
-            least: if vsync { Duration::from_secs_f64(850.0 / refresh as f64) } else { Duration::ZERO },
+            least: least(&display, refresh),
+            display,
+            windowed: size.to_physical(scale),
+            left: false,
             focused: true,
             occluded: false,
             captured: false,
@@ -270,12 +289,31 @@ impl App {
     }
 }
 
-/// Holds "fullscreen" or "window" once the player has switched.
+/// Holds what the player chose for the window, see `Display::write`.
 fn window_file(id: &str) -> PathBuf {
     data_dir(id).join("window.txt")
 }
-fn remembered(id: &str) -> Option<bool> {
-    std::fs::read_to_string(window_file(id)).ok().map(|t| t.trim() == "fullscreen")
+
+fn screens(all: impl Iterator<Item = MonitorHandle>, main: Option<MonitorHandle>) -> Vec<Screen> {
+    let mut all: Vec<MonitorHandle> = all.collect();
+    all.sort_by_key(|m| (m.position().x, m.position().y));
+    let one = |m: &MonitorHandle| {
+        let PhysicalSize { width, height } = m.size();
+        Some(Screen { name: m.name()?, width, height, hertz: m.refresh_rate_millihertz().map_or(0, |r| (r + 500) / 1000), main: main.as_ref() == Some(m) })
+    };
+    all.iter().filter_map(one).collect()
+}
+
+/// Where a window of this size stands in the middle of a screen.
+fn middle(m: &MonitorHandle, window: PhysicalSize<u32>) -> PhysicalPosition<i32> {
+    let (at, size) = (m.position(), m.size());
+    PhysicalPosition::new(at.x + (size.width as i32 - window.width as i32).max(0) / 2, at.y + (size.height as i32 - window.height as i32).max(0) / 2)
+}
+
+/// Shortest time between pictures. A little less than one of the screen, for systems on which vsync does not hold us back.
+fn least(d: &Display, refresh: u32) -> Duration {
+    let screen = if d.vsync { 850.0 / refresh.max(20_000) as f64 } else { 0.0 };
+    Duration::from_secs_f64(if d.max_fps > 0 { screen.max(1.0 / d.max_fps as f64) } else { screen })
 }
 
 /// The design size, enlarged by whole steps for small pixel art and reduced for small screens.
@@ -374,10 +412,13 @@ impl View {
     fn event(&mut self, e: WindowEvent) {
         match e {
             WindowEvent::Resized(PhysicalSize { width, height }) if width > 0 && height > 0 => {
+                // Also when the system's own button did it.
+                self.display.fullscreen = self.window.fullscreen().is_some();
                 if let Some(r) = &mut self.play.session.renderer {
                     r.resize(width, height);
                 }
             }
+            WindowEvent::Moved(_) => self.pace(),
             WindowEvent::Occluded(o) => self.occluded = o,
             WindowEvent::Focused(on) => {
                 self.focused = on;
@@ -424,12 +465,73 @@ impl View {
     }
 
     fn switch_fullscreen(&mut self) {
-        let on = self.window.fullscreen().is_none();
-        self.window.set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+        let d = &mut self.play.session.game.world.display;
+        (d.fullscreen, d.asked) = (!d.fullscreen, true);
+    }
+
+    /// Do what the game asked of the window, and tell it how things are. A restarted game knows nothing yet.
+    fn display(&mut self) {
+        let d = &mut self.play.session.game.world.display;
+        let (asked, look) = (std::mem::take(&mut d.asked), std::mem::take(&mut d.look));
+        let new = if asked { d.clone() } else { self.display.clone() };
+        if look {
+            self.display.screens = screens(self.window.available_monitors(), self.window.primary_monitor());
+        }
+        if asked && !self.play.is_scripted() {
+            self.follow(new);
+        }
+        let d = &mut self.play.session.game.world.display;
+        if *d != self.display {
+            d.clone_from(&self.display);
+        }
+    }
+
+    fn follow(&mut self, new: Display) {
+        let old = self.display.clone();
+        self.display = Display { screens: old.screens.clone(), ..new };
+        let chosen = self.window.available_monitors().find(|m| m.name().is_some_and(|n| n == self.display.screen));
+        let moves = self.display.screen != old.screen;
+        if moves || self.display.fullscreen != old.fullscreen {
+            // From one full screen to another without a stop in between: not every system does that.
+            if !self.display.fullscreen || (moves && old.fullscreen) {
+                self.window.set_fullscreen(None);
+            }
+            if self.display.fullscreen && !old.fullscreen {
+                self.windowed = self.window.inner_size();
+            }
+            // The chosen one may be unplugged: then the window comes back on one that is there.
+            let away = chosen.is_none() && !self.display.screen.is_empty();
+            let follows = moves || ((self.left || away) && !self.display.fullscreen);
+            let target = chosen.clone().or_else(|| self.window.primary_monitor()).or_else(|| self.window.available_monitors().next());
+            self.left = moves && self.display.fullscreen;
+            if let (Some(m), true) = (&target, follows) {
+                self.window.set_outer_position(middle(m, self.windowed));
+            }
+            if self.display.fullscreen {
+                // A window that somebody dragged elsewhere fills the screen it is on.
+                let here = self.window.current_monitor();
+                self.window.set_fullscreen(Some(Fullscreen::Borderless(if moves { chosen } else { here })));
+            }
+        }
+        if self.display.vsync != old.vsync {
+            if let Some(r) = &mut self.play.session.renderer {
+                r.set_vsync(self.display.vsync);
+            }
+        }
+        self.pace();
         let file = window_file(&self.play.session.game.world.settings.id);
         // A disk that takes nothing only means that it is not remembered.
         let _ = file.parent().map(std::fs::create_dir_all);
-        let _ = std::fs::write(file, if on { "fullscreen" } else { "window" });
+        let _ = std::fs::write(file, self.display.write());
+    }
+
+    /// The screen under the window may be another one now.
+    fn pace(&mut self) {
+        let refresh = self.window.current_monitor().and_then(|m| m.refresh_rate_millihertz()).unwrap_or(60_000);
+        self.least = least(&self.display, refresh);
+        if let Some(g) = &mut self.play.gauge {
+            g.refresh = refresh.max(20_000) as f64 / 1000.0;
+        }
     }
 
     fn key(&mut self, e: KeyEvent) {
@@ -502,9 +604,7 @@ impl View {
             }
         }
         self.dress();
-        if std::mem::take(&mut self.play.session.game.world.fullscreen_requested) && !self.play.is_scripted() {
-            self.switch_fullscreen();
-        }
+        self.display();
         if self.play.quit() {
             self.save_report();
             el.exit();

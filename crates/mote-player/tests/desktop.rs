@@ -207,3 +207,19 @@ fn captured_mouse_turns_the_camera() {
     d.wait(200);
     assert_eq!(d.number("Camera.Yaw"), free);
 }
+
+#[test]
+fn a_settings_page_finds_the_screens() {
+    let Some(mut d) = Desk::open(game("coins", "desk4/coins")) else { return };
+    let ask = |d: &mut Desk, func: &str, args: Json| d.call("global", json!({"func": func, "args": args})).to_string();
+    let screens = ask(&mut d, "display.screens", json!([]));
+    assert!(screens.contains("1280") && screens.contains("800") && screens.contains("main"), "{screens}");
+    ask(&mut d, "display.set_max_fps", json!([5]));
+    ask(&mut d, "display.set_vsync", json!([false]));
+    // Nobody has this one: the window stays, the choice is kept.
+    ask(&mut d, "display.set_screen", json!(["elsewhere"]));
+    d.wait(400);
+    assert!(ask(&mut d, "display.get_max_fps", json!([])).contains("20"), "no fewer, or nobody finds the way back");
+    assert!(ask(&mut d, "display.get_screen", json!([])).contains("elsewhere"));
+    assert!(d.player.0.try_wait().unwrap().is_none());
+}

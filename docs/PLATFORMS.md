@@ -70,7 +70,9 @@ the oldest Ubuntu for that reason. It also needs `libasound2`, `libudev` and, on
 Fixed ticks at `tick_rate`; frames in between are interpolated. After a pause of more than 0.25 s the
 game goes on where it was, and when ticks take longer than they last it slows down instead of falling
 behind. F11 and Alt+Enter switch full screen, and so does a game with `Engine.SwitchFullscreen()`; the next
-start remembers it. `fullscreen = true` under `[window]` begins with it. A window opens at the design size,
+start remembers it. The class `Display` has the rest of a settings page: `Screens()`, `SetScreen(name)`, `SetFullscreen(on)`,
+`SetVsync(on)` and `SetMaxFps(limit)`, all kept by the player in `window.txt` beside the user data. When the chosen screen
+is unplugged the window opens on another one, and the choice stays. `fullscreen = true` under `[window]` begins with it. A window opens at the design size,
 enlarged by whole steps for pixel art. Losing the focus releases all keys; a minimised game goes on without drawing.
 
 After a crash there are `crash-<time>-<n>.txt` (message, last log lines, stack) and `crash-<time>-<n>.replay.json`,

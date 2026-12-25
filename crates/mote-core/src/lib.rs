@@ -5,6 +5,7 @@
 //! [`world::AssetSource`]. Start reading at `nodes.rs` (what exists) and `world.rs` (how it runs).
 
 pub mod anim;
+pub mod display;
 pub mod draw;
 pub mod input;
 mod live;

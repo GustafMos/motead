@@ -13,6 +13,10 @@ public static partial class Audio
     public static void FadeBus(string bus, double volumeDb, double seconds) { using var c = new Call("audio.fade_bus"u8, 3); c.Add(bus); c.Add(volumeDb); c.Add(seconds); c.Run(); }
     /// <summary>Volume of a bus in decibels, also in the middle of a fade.</summary>
     public static float GetBusVolume(string bus) { using var c = new Call("audio.get_bus_volume"u8, 1); c.Add(bus); return c.Float(); }
+    /// <summary>The id of the chosen sound device, also while it is unplugged. Empty: the one the system uses.</summary>
+    public static string GetDevice() { using var c = new Call("audio.get_device"u8, 0); return c.Str(); }
+    /// <summary>The sound devices of this computer, each with id and name, for a settings page. It looks again in the background with every call, so the first list may be empty and what was plugged in shows a moment later. Empty when the game plays without a device.</summary>
+    public static List<Variant> GetDevices() { using var c = new Call("audio.get_devices"u8, 0); return c.Run().ToList<Variant>(); }
     /// <summary>Play a sound without a node. <c>sound</c> is a sound file, a synth preset name such as "coin", a synth map, or a JSON file with one.</summary>
     public static void PlayOnce(Variant sound, double volumeDb = 0, double pitch = 1, string bus = "Master") { using var c = new Call("audio.play_once"u8, 4); c.Add(sound); c.Add(volumeDb); c.Add(pitch); c.Add(bus); c.Run(); }
     /// <summary>Muffle a bus, as under water or behind a pause menu; 0 is off, 800 is strong.</summary>
@@ -23,6 +27,8 @@ public static partial class Audio
     public static void SetBusReverb(string bus, double amount) { using var c = new Call("audio.set_bus_reverb"u8, 2); c.Add(bus); c.Add(amount); c.Run(); }
     /// <summary>Set the volume of a bus in decibels; -80 is silent.</summary>
     public static void SetBusVolume(string bus, double volumeDb) { using var c = new Call("audio.set_bus_volume"u8, 2); c.Add(bus); c.Add(volumeDb); c.Run(); }
+    /// <summary>Play through a sound device from <c>audio.get_devices</c>; empty for the one the system uses. While it is unplugged the system's is heard, and it is taken again once it is back. The game keeps the choice, for example with <c>user_data.set</c>, and sets it at the start.</summary>
+    public static void SetDevice(string id = "") { using var c = new Call("audio.set_device"u8, 1); c.Add(id); c.Run(); }
 }
 
 /// <summary>Functions of <c>collapse</c>.</summary>
@@ -105,6 +111,29 @@ public static partial class Crowd
     public static void UnloadCells(Vector3 corner, Vector3 size) { using var c = new Call("crowd.unload_cells"u8, 2); c.Add(corner); c.Add(size); c.Run(); }
     /// <summary>Middle of the wall cell that stops the unit.</summary>
     public static Vector3 WallOf(int id) { using var c = new Call("crowd.wall_of"u8, 1); c.Add(id); return c.Vec3(); }
+}
+
+/// <summary>Functions of <c>display</c>.</summary>
+public static partial class Display
+{
+    /// <summary>The most pictures a second, 0 without a limit.</summary>
+    public static int GetMaxFps() { using var c = new Call("display.get_max_fps"u8, 0); return c.Int(); }
+    /// <summary>The name of the chosen screen, also while it is unplugged. Empty: where the system puts the window.</summary>
+    public static string GetScreen() { using var c = new Call("display.get_screen"u8, 0); return c.Str(); }
+    /// <summary>Does each picture wait for the screen?</summary>
+    public static bool GetVsync() { using var c = new Call("display.get_vsync"u8, 0); return c.Bool(); }
+    /// <summary>Does the window fill the screen?</summary>
+    public static bool IsFullscreen() { using var c = new Call("display.is_fullscreen"u8, 0); return c.Bool(); }
+    /// <summary>The screens of this computer from left to right, each with name, width, height, hertz and main. It looks again with every call, so what was plugged in shows a moment later. Empty without a window. Like everything of <c>display</c> it differs between computers: only for a settings page, never for the rules of a game.</summary>
+    public static List<Variant> Screens() { using var c = new Call("display.screens"u8, 0); return c.Run().ToList<Variant>(); }
+    /// <summary>Fill the screen, or go back to a window.</summary>
+    public static void SetFullscreen(bool on) { using var c = new Call("display.set_fullscreen"u8, 1); c.Add(on); c.Run(); }
+    /// <summary>Draw no more pictures a second than this, 20 or more, which keeps a computer cool and quiet. 0: no limit.</summary>
+    public static void SetMaxFps(int limit) { using var c = new Call("display.set_max_fps"u8, 1); c.Add(limit); c.Run(); }
+    /// <summary>Move the window to a screen. The next start remembers it, as with everything of <c>display</c>. While it is unplugged the window is where the system puts it.</summary>
+    public static void SetScreen(string name) { using var c = new Call("display.set_screen"u8, 1); c.Add(name); c.Run(); }
+    /// <summary>Wait for the screen with each picture. Off, there may be more pictures than it shows, and torn ones.</summary>
+    public static void SetVsync(bool on) { using var c = new Call("display.set_vsync"u8, 1); c.Add(on); c.Run(); }
 }
 
 /// <summary>Functions of <c>folk</c>.</summary>
@@ -294,6 +323,8 @@ public static partial class Save
     public static List<Variant> List() { using var c = new Call("save.list"u8, 0); return c.Run().ToList<Variant>(); }
     /// <summary>Continue a saved game at the end of this tick. False when there is none of this name.</summary>
     public static bool Load(string slot = "quick") { using var c = new Call("save.load"u8, 1); c.Add(slot); return c.Bool(); }
+    /// <summary>Why writing the last saved game failed, for example because the disk is full. Empty when all is well. The file is written in the background, so ask a second after <c>save.write</c>; a player's release shows no message of its own.</summary>
+    public static string Problem() { using var c = new Call("save.problem"u8, 0); return c.Str(); }
     /// <summary>Save the whole running game at the end of this tick. <c>title</c> and <c>data</c> are for menus, see <c>save.list</c>.</summary>
     public static void Write(string slot = "quick", string title = "", Dictionary<string, Variant>? data = null) { using var c = new Call("save.write"u8, 3); c.Add(slot); c.Add(title); c.Add(data); c.Run(); }
 }
