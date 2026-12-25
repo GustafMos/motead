@@ -210,10 +210,14 @@ public static partial class Models
 {
     /// <summary>Meshes, animations, materials, sizes and bounds of a model file.</summary>
     public static Dictionary<string, Variant> Describe(string file) { using var c = new Call("models.describe"u8, 1); c.Add(file); return c.Map(); }
+    /// <summary>A model made while the game runs, from a description of mote-kit (KIT.md), such as a person. Gives the path to assign to a <c>model</c> at once and builds it beside the game, in a few seconds; assigning it earlier waits. The same text gives the same model on every computer.</summary>
+    public static string Make(string description) { using var c = new Call("models.make"u8, 1); c.Add(description); return c.Str(); }
     /// <summary>An animation of a model or a move from a pack: <c>seconds</c>, <c>loops</c>, and for this model <c>speed</c> in metres per second that fits the feet, and <c>travel</c>, how far the move would go; moves from packs stay in place.</summary>
     public static Dictionary<string, Variant> MoveInfo(string file, string name) { using var c = new Call("models.move_info"u8, 2); c.Add(file); c.Add(name); return c.Map(); }
     /// <summary>Names of the moves that animation packs add to every person.</summary>
     public static List<Variant> Moves(string pack = "") { using var c = new Call("models.moves"u8, 1); c.Add(pack); return c.Run().ToList<Variant>(); }
+    /// <summary>Whether a model from <c>models.make</c> is built.</summary>
+    public static bool Ready(string path) { using var c = new Call("models.ready"u8, 1); c.Add(path); return c.Bool(); }
 }
 
 /// <summary>Functions of <c>net</c>.</summary>

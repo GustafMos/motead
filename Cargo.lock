@@ -3073,6 +3073,7 @@ dependencies = [
  "image",
  "miniz_oxide 0.9.1",
  "mote-core",
+ "mote-kit",
  "serde_json",
 ]
 

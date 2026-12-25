@@ -8,6 +8,8 @@ use std::collections::HashMap;
 
 pub struct Look {
     pub name: &'static str,
+    /// The colors are multiplied by this where it is above 0: for a game that lights the model once more.
+    pub light: f32,
     pub paint: Option<Painted>,
     /// Size of the picture on the model; 1 where `uv` runs from 0 to 1.
     pub metres: f32,
@@ -21,7 +23,7 @@ pub struct Look {
 }
 
 impl Default for Look {
-    fn default() -> Look { Look { name: "", paint: None, metres: 1.0, rough: 1.0, metal: 0.0, glow: Vec3::ZERO, double: false, plain: false } }
+    fn default() -> Look { Look { name: "", paint: None, metres: 1.0, rough: 1.0, metal: 0.0, glow: Vec3::ZERO, double: false, plain: false, light: 0.0 } }
 }
 
 /// Bones of a person: node numbers, and for every vertex of the mesh four bones and weights.
@@ -282,6 +284,9 @@ impl Writer {
         }
         if l.double {
             m["doubleSided"] = json!(true);
+        }
+        if l.light > 0.0 && l.light != 1.0 {
+            pbr["baseColorFactor"] = nums(&[l.light, l.light, l.light, 1.0], 1e3);
         }
         m["pbrMetallicRoughness"] = pbr;
         m

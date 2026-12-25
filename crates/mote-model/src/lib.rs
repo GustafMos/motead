@@ -11,6 +11,7 @@ pub mod human;
 mod load;
 mod material;
 mod mesh;
+pub mod made;
 mod module;
 pub mod moves;
 mod pose;
@@ -108,6 +109,17 @@ thread_local! {
     static PRIMITIVES: RefCell<HashMap<(String, [u32; 3], u32), Arc<Mesh>>> = Default::default();
 }
 
+/// A made model as the only file there is: it needs no other.
+struct One<'a>(&'a str, Arc<[u8]>);
+impl AssetSource for One<'_> {
+    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
+        (path == self.0).then(|| self.1.clone())
+    }
+    fn list(&self) -> Vec<String> {
+        vec![self.0.to_string()]
+    }
+}
+
 /// Parsed model file, from the cache when possible. Failures are cached too.
 pub fn load(assets: &Rc<dyn AssetSource>, path: &str) -> Result<Arc<Model>, String> {
     MODELS.with_borrow_mut(|c| {
@@ -116,7 +128,7 @@ pub fn load(assets: &Rc<dyn AssetSource>, path: &str) -> Result<Arc<Model>, Stri
                 return m.clone();
             }
         }
-        let m = load::load(&**assets, path, true).map(|m| Arc::new(Model { library: library(assets), ..m }));
+        let m = if path.starts_with("made/") { made::read(path).and_then(|bytes| load::load(&One(path, bytes), path, true)) } else { load::load(&**assets, path, true) }.map(|m| Arc::new(Model { library: library(assets), ..m }));
         c.insert(path.into(), (Rc::downgrade(assets), m.clone()));
         m
     })
