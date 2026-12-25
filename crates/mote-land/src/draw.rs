@@ -1585,8 +1585,9 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
         return;
     }
     // Ridge along the longer side, in a row along the street.
-    let (long, wide) = if if kind_.row { h.quarter % 2 == 0 } else { hx >= hz } { (Vec3::X * hx, Vec3::Z * hz) } else { (Vec3::Z * hz, Vec3::X * hx) };
-    let steep = rng.range(0.75, 1.0);
+    let (long, wide) = if if kind_.gabled { h.quarter % 2 == 1 } else if kind_.row { h.quarter % 2 == 0 } else { hx >= hz } { (Vec3::X * hx, Vec3::Z * hz) } else { (Vec3::Z * hz, Vec3::X * hx) };
+    let own = rng.range(0.75, 1.0);
+    let steep = kind_.pitch.unwrap_or(own);
     let rise = wide.length() * steep;
     let over = if kind_.row { 0.02 } else { 0.45 };
     let ridge = at + up * (tall + rise);

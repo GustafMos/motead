@@ -364,6 +364,12 @@ pub struct House {
     /// The simple roof slopes to all four sides and is so high.
     #[serde(default)]
     pub hip: Option<f32>,
+    /// How steep the simple roof is: metres up for each to the ridge. Without it each house has its own, about 0.75 to 1.
+    #[serde(default)]
+    pub pitch: Option<f32>,
+    /// The ridge runs back from the street, so the front has the gable.
+    #[serde(default)]
+    pub gabled: bool,
     /// Flat for ruins and factories.
     #[serde(default)]
     pub flat: bool,
