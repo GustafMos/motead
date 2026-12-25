@@ -169,6 +169,8 @@ public static partial class Land
     public static List<Variant> Lines() { using var c = new Call("land.lines"u8, 0); return c.Run().ToList<Variant>(); }
     /// <summary>Load the ground around a point at once, before units are put there. For starts and jumps; it can take a moment.</summary>
     public static void LoadNow(Vector3 point, double radius = 200) { using var c = new Call("land.load_now"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
+    /// <summary>Mark squares of 64 m, each given by a point in it, with a number from 0 to 1, such as how badly a fire has burnt them. Neighbours flow into each other. Shaders of ground, plants, rocks and trees read it as <c>in.mark</c> (single trees as <c>custom.z</c>), and most marked trees stand without leaves, see LAND.md. Only for the picture and not part of saves: call it again after loading.</summary>
+    public static void Mark(List<Variant> squares, List<Variant> much) { using var c = new Call("land.mark"u8, 2); c.Add(squares); c.Add(much); c.Run(); }
     /// <summary>How thick mines lie there, 0 to 1. Never on roads.</summary>
     public static float Mines(Vector3 point) { using var c = new Call("land.mines"u8, 1); c.Add(point); return c.Float(); }
     /// <summary>No grass, flowers, bushes or crops are drawn this near to a point any more, because something stands there, or with <c>stubble</c> because grain was cut. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point.</summary>
@@ -199,6 +201,8 @@ public static partial class Land
     public static List<Variant> Trees(Vector3 point, double radius) { using var c = new Call("land.trees"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
     /// <summary>The units of the crowd around whom the world runs in full detail, so far in metres. The ground there is loaded piece by piece; call again when the list changes.</summary>
     public static void Watch(List<int> units, double reach = 384) { using var c = new Call("land.watch"u8, 2); c.Add(Variant.FromList(units)); c.Add(reach); c.Run(); }
+    /// <summary>How worn houses are, 0 to 1, one number for each id: the shader of <c>near_houses</c> reads it as <c>custom.x</c>, for cracks and fallen plaster. At 1 the house came down, and near and far only broken walls around rubble are drawn. Only for the picture and not part of saves: call it again after loading.</summary>
+    public static void Wear(List<Variant> houses, List<Variant> much) { using var c = new Call("land.wear"u8, 2); c.Add(houses); c.Add(much); c.Run(); }
 }
 
 /// <summary>Functions of <c>models</c>.</summary>

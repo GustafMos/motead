@@ -51,6 +51,12 @@ scripts/ci/setup-linux.sh       # once, on Ubuntu
 scripts/ci/tests.sh all         # everything; `simulation` for the part that runs on every system
 ```
 
+## Support my cats
+
+If you want to support me and my projects, help me fund tasty anti-allergenic food for my two cats, **Carla-Mittersteig von Starhemberg** and **Rosa-Luxemburg von Starhemberg**. <3 Thank you!
+
+**GitHub Sponsors:** <https://github.com/sponsors/GustafMos> · **Ko-fi:** <https://ko-fi.com/ripscorpy> · **Support page:** <https://fund.scorpy.rip>
+
 ## Licence
 
 Everything here may be used under MIT OR Apache-2.0, at your choice where it names two, also in games that you sell.
