@@ -96,6 +96,104 @@ impl Move {
         let pace = if travel.length() > 0.1 { travel.length() / seconds } else if loops { pace(&feet, step) } else { 0.0 };
         Move { name: name.into(), seconds, loops, travel, pace, keys, turns, hips }
     }
+
+    /// The same walk or run with shorter steps: `part` of the way in the same time. Feet stay on the
+    /// ground, knees lift less, the body bobs and leans and the arms swing less.
+    pub fn shorter(&self, part: f32) -> Move {
+        let mut m = self.clone();
+        m.pace *= part;
+        m.travel *= part;
+        let calm = part.sqrt();
+        for t in &mut m.turns[..FINGERS.min(LEGS[0][0])] {
+            ease(t, calm);
+        }
+        for t in &mut m.turns[LEGS[1][3] + 1..] {
+            ease(t, calm);
+        }
+        // Who runs slower leans forward less.
+        for t in &mut m.turns[..6] {
+            let Some(middle) = middle(t) else { continue };
+            let upright = near(Quat::IDENTITY, middle, part) * middle.conjugate();
+            t.iter_mut().for_each(|q| *q = upright * *q);
+        }
+        let mean = self.hips.iter().sum::<Vec3>() / self.keys as f32;
+        m.hips.iter_mut().for_each(|h| *h = mean + (*h - mean) * calm);
+        // Both parts of a leg are about half of it.
+        let part_of = |bone: usize, k: usize| self.turn(bone, k).map(|q| q * Vec3::NEG_Y * 0.5);
+        let feet: Option<Vec<[[Vec3; 2]; 2]>> = (0..self.keys).map(|k| {
+            let leg = |l: &[usize; 4]| Some([part_of(l[0], k)?, part_of(l[1], k)?]);
+            Some([leg(&LEGS[0])?, leg(&LEGS[1])?])
+        }).collect();
+        let Some(old) = feet else { return m };
+        let ground = (0..self.keys).flat_map(|k| old[k].map(|[a, b]| self.hips[k].y + a.y + b.y)).fold(f32::MAX, f32::min);
+        let high = (0..self.keys).flat_map(|k| old[k].map(|[a, b]| self.hips[k].y + a.y + b.y)).fold(f32::MIN, f32::max);
+        let lift = |k: usize, s: usize| self.hips[k].y + old[k][s][0].y + old[k][s][1].y - ground;
+        let place = |k: usize, s: usize| {
+            let f = old[k][s][0] + old[k][s][1];
+            Vec3::new(f.x, ground + lift(k, s) * calm - m.hips[k].y, f.z * part)
+        };
+        // Legs that reach less far would bend more, so the hips come up until they are as long as before.
+        let reach = old.iter().flatten().map(|[a, b]| (*a + *b).length()).fold(0.0, f32::max);
+        let up = (0..self.keys).flat_map(|k| [place(k, 0), place(k, 1)]).map(|p| (reach * reach - p.x * p.x - p.z * p.z).max(0.0).sqrt() + p.y).fold(f32::MAX, f32::min).max(0.0);
+        let mut turns = m.turns.clone();
+        for (s, l) in LEGS.iter().enumerate() {
+            let turn = |b: usize, k: usize| self.turn(b, k).unwrap_or_default();
+            // How the foot stands when it is flat on the ground.
+            let flat = (0..self.keys).min_by(|a, b| lift(*a, s).total_cmp(&lift(*b, s))).map_or(Quat::IDENTITY, |k| turn(l[2], k));
+            for b in l {
+                turns[*b].clear();
+            }
+            for k in 0..self.keys {
+                let [thigh, shin] = old[k][s];
+                let to = place(k, s) - Vec3::Y * up;
+                let to = to.clamp_length(0.3, 0.999);
+                let way = to.normalize();
+                // The knee stays on its side of the way from hip to foot.
+                let was = (thigh + shin).normalize();
+                let side = (thigh - was * thigh.dot(was)).try_normalize().filter(|_| thigh.dot(shin) < 0.2499).unwrap_or(Vec3::Z);
+                let side = Quat::from_rotation_arc(was, way) * side;
+                let knee = (side - way * side.dot(way)).normalize();
+                let along = to.length() / 2.0;
+                let new = way * along + knee * (0.25 - along * along).max(0.0).sqrt();
+                let a = Quat::from_rotation_arc((thigh * 2.0).normalize(), new.normalize());
+                let b = Quat::from_rotation_arc((shin * 2.0).normalize(), (to - new).normalize());
+                let foot = turn(l[2], k);
+                let air = (lift(k, s) / (high - ground).max(1e-3) * 4.0).clamp(0.0, 1.0);
+                let stands = near(flat, foot, calm);
+                let new_foot = near(stands, b * foot, air);
+                let bend = new_foot * foot.conjugate();
+                for (i, q) in [a * turn(l[0], k), b * turn(l[1], k), new_foot, bend * turn(l[3], k)].into_iter().enumerate() {
+                    if self.turns[l[i]].is_empty() {
+                        continue;
+                    }
+                    let t = &mut turns[l[i]];
+                    t.push(if t.last().is_some_and(|p: &Quat| p.dot(q) < 0.0) { -q } else { q });
+                }
+            }
+        }
+        m.turns = turns;
+        m.hips.iter_mut().for_each(|h| h.y += up);
+        m
+    }
+}
+
+/// Upper leg, lower leg, foot and toes of both sides in [`BONES`].
+const LEGS: [[usize; 4]; 2] = [[14, 15, 16, 17], [18, 19, 20, 21]];
+
+fn near(a: Quat, b: Quat, k: f32) -> Quat {
+    a.slerp(if a.dot(b) < 0.0 { -b } else { b }, k)
+}
+
+fn middle(turns: &[Quat]) -> Option<Quat> {
+    let first = *turns.first()?;
+    let sum = turns.iter().fold(glam::Vec4::ZERO, |a, q| a + glam::Vec4::from(if q.dot(first) < 0.0 { -*q } else { *q }));
+    Some(Quat::from_vec4(sum).normalize())
+}
+
+/// Less of a swing around the middle of it.
+fn ease(turns: &mut [Quat], part: f32) {
+    let Some(middle) = middle(turns) else { return };
+    turns.iter_mut().for_each(|q| *q = near(middle, *q, part));
 }
 
 /// Speed over the ground that fits the feet: that of a foot while it is down.
@@ -254,6 +352,12 @@ impl Model {
         let (Ok(human), Some(m)) = (&self.human, self.library.find(name)) else { return None };
         let mut baked = self.baked.lock().unwrap_or_else(|e| e.into_inner());
         Some(baked.entry(name.into()).or_insert_with(|| Arc::new(human.bake(self, m))).clone())
+    }
+
+    /// A move of a person with shorter steps, see [`Move::shorter`].
+    pub(crate) fn shorter(&self, name: &str, human: &Human, m: &Move, part: f32) -> Arc<Animation> {
+        let mut baked = self.baked.lock().unwrap_or_else(|e| e.into_inner());
+        baked.entry(format!("{name} x{part}")).or_insert_with(|| Arc::new(human.bake(self, &m.shorter(part)))).clone()
     }
 
     /// Error text for an animation that does not exist.

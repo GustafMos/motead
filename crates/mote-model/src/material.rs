@@ -32,6 +32,8 @@ pub struct Material {
     pub transparency: Transparency,
     pub alpha_cutoff: f32,
     pub unshaded: bool,
+    /// Most light of all lamps together, 0 for no limit.
+    pub lamp_limit: f32,
     pub double_sided: bool,
     pub uv_scale: Vec2,
     pub uv_offset: Vec2,
@@ -89,6 +91,7 @@ impl Material {
             transparency,
             alpha_cutoff: f("alpha_cutoff").as_f32(),
             unshaded: f("unshaded").as_bool(),
+            lamp_limit: f("lamp_limit").as_f32(),
             double_sided: f("double_sided").as_bool(),
             uv_scale: f("uv_scale").as_vec2(),
             uv_offset: f("uv_offset").as_vec2(),
@@ -102,7 +105,7 @@ impl Material {
     /// This material of a node on a part whose file says `file`.
     pub fn on(&self, file: &Material) -> Material {
         if !self.keep { return self.clone(); }
-        Material { shader: self.shader.clone(), params: self.params.clone(), ..file.clone() }
+        Material { shader: self.shader.clone(), params: self.params.clone(), lamp_limit: self.lamp_limit, ..file.clone() }
     }
 }
 

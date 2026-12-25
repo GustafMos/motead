@@ -141,6 +141,8 @@ struct Shading {
     k: f32,
     /// Part of the reflections that is left.
     shine: f32,
+    /// Most light of all lamps together, 0 for no limit.
+    limit: f32,
 }
 
 /// Diffuse and specular of one light, for light of strength 1 from `l`. A white matte surface
@@ -175,6 +177,9 @@ fn direct_light(s: Shading, p: vec3<f32>, geometric_n: vec3<f32>, frag: vec2<f32
     let tile = min(vec2<u32>(frag * g.viewport.zw * vec2<f32>(g.counts.yz)), g.counts.yz - 1u);
     let cell = textureLoad(grid_tex, texel(tile.x + (tile.y + slice * g.counts.z) * g.counts.y), 0);
     let first = u32(cell.x);
+    var lamps = vec3<f32>(0.0);
+    // How much light falls on it, whatever color it has itself.
+    var falls = 0.0;
     for (var i = 0u; i < u32(cell.y); i++) {
         let packed = textureLoad(grid_tex, texel(first + i / 4u), 0);
         let at = u32(packed[i % 4u]);
@@ -185,26 +190,30 @@ fn direct_light(s: Shading, p: vec3<f32>, geometric_n: vec3<f32>, frag: vec2<f32
         let l = to / max(dist, 1e-4);
         let b = textureLoad(light_tex, texel(at + 1u), 0); // color, first shadow face or -1
         let d = textureLoad(light_tex, texel(at + 2u), 0); // direction, cosine of the outer angle or -2
-        let e = textureLoad(light_tex, texel(at + 3u), 0); // 1 / (inner - outer cosine), texel size at 1 m
+        let e = textureLoad(light_tex, texel(at + 3u), 0); // 1 / (inner - outer cosine), texel size at 1 m, radius of the lamp
         // Falls like 1 / distance and reaches zero at the range, as Godot's default does.
         let x = dist / a.w;
         let w = max(1.0 - x * x * x * x, 0.0);
-        var strength = w * w / max(dist, 0.1);
+        var strength = w * w / max(dist, e.z);
         if d.w > -1.5 {
             let cone = clamp((dot(-l, d.xyz) - d.w) * e.x, 0.0, 1.0);
             strength *= cone * cone * (3.0 - 2.0 * cone);
         }
         if strength <= 0.0 { continue; }
         var c = brdf(s, l) * b.rgb * strength;
+        var open = 1.0;
         if b.w >= 0.0 && any(c > vec3<f32>(0.0)) {
             var face = u32(b.w);
             if d.w < -1.5 { face += cube_face(-l) * 5u; }
             let slope = 1.0 - max(dot(geometric_n, l), 0.0);
-            c *= local_shadow(face, p + (geometric_n * (1.0 + 2.0 * slope) + l) * e.y * dist);
+            open = local_shadow(face, p + (geometric_n * (1.0 + 2.0 * slope) + l) * e.y * dist);
         }
-        sum += c;
+        lamps += c * open;
+        falls += max(dot(s.n, l), 0.0) * strength * open * dot(b.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
     }
-    return sum;
+    let half = s.limit * 0.5;
+    if half > 0.0 && falls > half { lamps *= half * (2.0 - exp(1.0 - falls / half)) / falls; }
+    return sum + lamps;
 }
 
 /// Light from all around: diffuse from the irradiance map, reflections from the blurred sky.
