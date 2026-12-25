@@ -372,7 +372,9 @@ impl Pass3d {
             // Size of a texel of the sun's maps in metres; lamps are near what they light.
             let texel = if *radius == 0.0 { 2.0 / m.row(0).truncate().length() / tile[2] as f32 } else { 0.0 };
             let coarse = Some(texel * s.env.coarse);
-            let calls = self.calls(gpu, meshes, s, &order, Pass::Shadow, 1, &mut insts, coarse, |d| d.casts && sees(d.center, d.radius) && (d.skinned || size_of_copy(meshes, d) > texel * s.env.coarse));
+            // On rough settings small things lose their shadows sooner than large ones their shape.
+            let small = texel * s.env.coarse.powf(1.5);
+            let calls = self.calls(gpu, meshes, s, &order, Pass::Shadow, 1, &mut insts, coarse, |d| d.casts && sees(d.center, d.radius) && (d.skinned || size_of_copy(meshes, d) > small));
             let mut sprites = vec![];
             for (d, r) in s.sprites.iter().zip(&sprite_ranges).filter(|(d, _)| d.casts && sees(d.center, d.radius)) {
                 sprites.push(self.sprite_call(gpu, tex, d, r.clone(), Pass::Shadow, 1));
