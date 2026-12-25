@@ -708,7 +708,12 @@ fn doctor(project: Option<PathBuf>) -> Res {
     let sdk = dotnet.as_ref().and_then(|d| run(d, &["--list-sdks"])).unwrap_or_default();
     let ten = sdk.lines().any(|l| l.split('.').next().and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v >= 10));
     let get = if cfg!(windows) { "run `winget install Microsoft.DotNet.SDK.10`" } else if cfg!(target_os = "macos") { "run `brew install --cask dotnet-sdk`" } else { "on Ubuntu run `sudo apt install dotnet-sdk-10.0`" };
-    say("C# scripts", if ten {
+    // The list is only folders; this starts the SDK, which an incomplete installation cannot. Outside of projects,
+    // because a global.json may ask for another version.
+    let starts = dotnet.as_ref().is_some_and(|d| Command::new(d).arg("--version").current_dir(std::env::temp_dir()).stdin(Stdio::null()).output().is_ok_and(|o| o.status.success()));
+    say("C# scripts", if ten && !starts {
+        Missing("the .NET SDK is here but does not start; run `dotnet --version` to see why, and install it again from https://dotnet.microsoft.com/download".into())
+    } else if ten {
         Found::Ok(format!(".NET SDK {}", sdk.lines().last().unwrap_or("").split(' ').next().unwrap_or("")))
     } else {
         let have = if dotnet.is_none() { "" } else if sdk.is_empty() { "there is a .NET here, but without its SDK; " } else { "the .NET SDK here is older than 10; " };
