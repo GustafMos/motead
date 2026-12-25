@@ -22,6 +22,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "crowd.throw", sig: "(id: Int, velocity: Vec3)", doc: "Throw a unit, also a ghost, through the air, by a blast for example. Walls stop it. Until it lies still it follows no orders and `states` has bit 16." },
     GlobalDef { name: "crowd.set_speed", sig: "(id: Int, speed: Float)", doc: "Walking speed in metres per second." },
     GlobalDef { name: "crowd.set_team", sig: "(id: Int, team: Int)", doc: "Change sides." },
+    GlobalDef { name: "crowd.set_room", sig: "(id: Int, metres: Float)", doc: "While it stands, the unit keeps this much free around its body, up to 0.5 metres: it drifts off walls and off others of its team who stand. For arms and weapons that reach out, as in a fight. 0 ends it. Not part of saved games, so say it again after a load." },
     GlobalDef { name: "crowd.set_opens", sig: "(id: Int, opens: Bool)", doc: "Let a unit through gates." },
     GlobalDef { name: "crowd.set_ghost", sig: "(id: Int, ghost: Bool)", doc: "A ghost stays where it is and nobody walks around it, such as a body on the ground." },
     GlobalDef { name: "crowd.set_look", sig: "(id: Int, look: Int, color: Color, pose: Float = 0)", doc: "Change how a unit is drawn. `look` 0 hides it. `pose` chooses the move of a `CrowdInstance3D` with a model, and reaches the shader. A pose set in the tick when the unit was added counts as old: who is added lying does not fall first." },
@@ -159,6 +160,13 @@ impl Crowd {
             "crowd.set_team" => {
                 self.agent(func, &a[0])?.team = Self::team(func, &a[1])?;
                 self.far_fresh = false;
+            }
+            "crowd.set_room" => {
+                let id = self.agent(func, &a[0])?.id;
+                match a[1].as_f32().clamp(0.0, 0.5) {
+                    0.0 => self.agents.room.remove(&id),
+                    m => self.agents.room.insert(id, m),
+                };
             }
             "crowd.set_opens" => {
                 let u = self.agent(func, &a[0])?;

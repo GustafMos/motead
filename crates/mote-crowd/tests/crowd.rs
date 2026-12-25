@@ -363,3 +363,23 @@ fn a_carried_unit_keeps_the_height_it_is_given_until_it_is_placed() {
     w.step(vec![]);
     assert_eq!(at(&mut w, &id), Vec3::new(4.5, 0.0, 2.5));
 }
+
+/// Arms and clubs reach farther than the body: with room, whoever stands drifts off the wall and off their own side.
+#[test]
+fn who_stands_with_room_keeps_off_walls_and_each_other() {
+    let mut w = world();
+    ground(&mut w, &["##########", "#00000000#", "#00000000#", "#00000000#", "##########"]);
+    let near_wall = call(&mut w, "add", &[v(3.5, 1.3)]);
+    let without = call(&mut w, "add", &[v(7.5, 1.3)]);
+    let one = call(&mut w, "add", &[v(3.0, 2.7)]);
+    let other = call(&mut w, "add", &[v(3.65, 2.7)]);
+    for id in [&near_wall, &one, &other] {
+        call(&mut w, "set_room", &[id.clone(), 0.3.into()]);
+    }
+    for _ in 0..120 {
+        w.step(vec![]);
+    }
+    assert!(at(&mut w, &near_wall).z > 1.55, "{:?}", at(&mut w, &near_wall));
+    assert_eq!(at(&mut w, &without).z, 1.3);
+    assert!(at(&mut w, &other).x - at(&mut w, &one).x > 0.85);
+}
