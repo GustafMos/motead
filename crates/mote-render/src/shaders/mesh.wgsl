@@ -274,6 +274,7 @@ fn shaded(v: Varying, s: Surface) -> vec4<f32> {
         sh.f0 = mix(vec3<f32>(0.04), s.albedo, metallic);
         sh.a2 = r * r * r * r;
         sh.shine = clamp(s.specular, 0.0, 1.0);
+        sh.limit = mat.b.z;
         var ao = clamp(s.occlusion, 0.0, 1.0);
         if g.env.z > 0.5 {
             ao = min(ao, textureSampleLevel(ssao_tex, env_smp, v.pos.xy * g.viewport.zw, 0.0).r);

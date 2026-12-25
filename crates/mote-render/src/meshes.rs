@@ -219,7 +219,7 @@ impl Meshes {
         let data = MaterialData {
             uv: [m.uv_scale.x, m.uv_scale.y, m.uv_offset.x, m.uv_offset.y],
             a: [if m.transparency == Transparency::Mask { m.alpha_cutoff } else { 0.0 }, m.normal_scale, m.unshaded as u32 as f32, m.triplanar as u32 as f32],
-            b: [has_normal as u32 as f32, match m.transparency { Transparency::Blend => 1.0, Transparency::Add => 2.0, _ => 0.0 }, 0.0, 0.0],
+            b: [has_normal as u32 as f32, match m.transparency { Transparency::Blend => 1.0, Transparency::Add => 2.0, _ => 0.0 }, m.lamp_limit.max(0.0), 0.0],
         };
         let (a, b) = (sh.gpu.uniform("material", bytemuck::bytes_of(&data)), sh.gpu.uniform("params", bytemuck::cast_slice(&param_data(&m.params))));
         let mut r = vec![a.as_entire_binding(), b.as_entire_binding()];

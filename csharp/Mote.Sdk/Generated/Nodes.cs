@@ -1440,8 +1440,10 @@ public partial class Light3D : Node3D
     public Color LightColor { get => Prop.Color(this, 13); set => Prop.Set(this, 13, value); }
     /// <summary>Strength. Range 0..1000. Default 1.</summary>
     public float LightEnergy { get => Prop.Float(this, 14); set => Prop.Set(this, 14, value); }
+    /// <summary>Radius in metres, for lamps: nearer than that nothing gets brighter. A lantern among people wants 1 or so, or faces beside it burn out. Range 0.01..100. Default 0.1.</summary>
+    public float LightSize { get => Prop.Float(this, 15); set => Prop.Set(this, 15, value); }
     /// <summary>Cast shadows. Default false.</summary>
-    public bool ShadowEnabled { get => Prop.Bool(this, 15); set => Prop.Set(this, 15, value); }
+    public bool ShadowEnabled { get => Prop.Bool(this, 16); set => Prop.Set(this, 16, value); }
 }
 
 /// <summary>Sun light, shining along -z.</summary>
@@ -1449,7 +1451,7 @@ public partial class DirectionalLight3D : Light3D
 {
     internal override ushort TypeId => 51;
     /// <summary>Distance covered by shadows. Default 80.</summary>
-    public float ShadowMaxDistance { get => Prop.Float(this, 16); set => Prop.Set(this, 16, value); }
+    public float ShadowMaxDistance { get => Prop.Float(this, 17); set => Prop.Set(this, 17, value); }
 }
 
 /// <summary>Light in all directions.</summary>
@@ -1457,7 +1459,7 @@ public partial class OmniLight3D : Light3D
 {
     internal override ushort TypeId => 52;
     /// <summary>Reach in metres. Range 0.01..10000. Default 5.</summary>
-    public float OmniRange { get => Prop.Float(this, 16); set => Prop.Set(this, 16, value); }
+    public float OmniRange { get => Prop.Float(this, 17); set => Prop.Set(this, 17, value); }
 }
 
 /// <summary>Cone of light along -z.</summary>
@@ -1465,11 +1467,11 @@ public partial class SpotLight3D : Light3D
 {
     internal override ushort TypeId => 53;
     /// <summary>Reach in metres. Range 0.01..10000. Default 10.</summary>
-    public float SpotRange { get => Prop.Float(this, 16); set => Prop.Set(this, 16, value); }
+    public float SpotRange { get => Prop.Float(this, 17); set => Prop.Set(this, 17, value); }
     /// <summary>Half angle in degrees. Range 0.1..89. Default 45.</summary>
-    public float SpotAngle { get => Prop.Float(this, 17); set => Prop.Set(this, 17, value); }
+    public float SpotAngle { get => Prop.Float(this, 18); set => Prop.Set(this, 18, value); }
     /// <summary>Softness of the edge, 0..1. Range 0..1. Default 0.2.</summary>
-    public float SpotSoftness { get => Prop.Float(this, 18); set => Prop.Set(this, 18, value); }
+    public float SpotSoftness { get => Prop.Float(this, 19); set => Prop.Set(this, 19, value); }
 }
 
 /// <summary>Sky, ambient light, fog and screen effects. In a 2D scene bloom, vignette, contrast and saturation work on layers up to 0.</summary>

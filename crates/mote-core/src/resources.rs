@@ -100,6 +100,7 @@ pub static RESOURCES: &[ResourceDef] = &[
             "opaque, mask, blend or add." transparency: Str = "\"opaque\"";
             "Pixels less opaque than this are cut in `mask`." alpha_cutoff: Float = "0.5";
             "Ignore lights." unshaded: Bool = "false";
+            "Most light that lamps together give it, 0 for no limit. Up to half of it nothing changes, above that it levels off, so that light skin keeps its features beside a fire. Sun and ambient light are not limited. 2 to 4 suits people." lamp_limit: Float = "0";
             "Draw both sides." double_sided: Bool = "false";
             "Repeat of the images." uv_scale: Vec2 = "[1, 1]";
             "Shift of the images." uv_offset: Vec2 = "[0, 0]";
@@ -107,7 +108,7 @@ pub static RESOURCES: &[ResourceDef] = &[
             "Sampling: linear or nearest." filter: Str = "\"linear\"";
             "WGSL file with `fn surface(in: SurfaceIn, base: Surface) -> Surface`, and optionally `displace` to move vertices. See docs/RENDERING.md." shader: Asset = "\"\"";
             "Up to 16 numbers, vectors or colors for the shader, by name in alphabetical order." params: Map = "{}";
-            "On a model of a file: keep the colors and images of the file, and only add `shader` and `params`." keep: Bool = "false";
+            "On a model of a file: keep the colors and images of the file, and only add `shader`, `params` and `lamp_limit`." keep: Bool = "false";
         },
         items: None,
         example: r##"{"albedo": "#c84", "roughness": 0.6}"##,

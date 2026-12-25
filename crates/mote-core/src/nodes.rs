@@ -840,6 +840,7 @@ Light3D: Node3D {
     props {
         "Color." light_color: Color = WHITE;
         "Strength." light_energy: Float = 1.0, Range(0.0, 1000.0);
+        "Radius in metres, for lamps: nearer than that nothing gets brighter. A lantern among people wants 1 or so, or faces beside it burn out." light_size: Float = 0.1, Range(0.01, 100.0);
         "Cast shadows." shadow_enabled: Bool = false;
     }
 }

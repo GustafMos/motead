@@ -837,7 +837,7 @@ fn lights(s: &Scene3d, plan: &ShadowPlan) -> (Vec<[f32; 4]>, Vec<[f32; 4]>) {
         data.push(l.pos.extend(l.range).into());
         data.push(l.color.extend(face).into());
         data.push(dir.extend(outer).into());
-        data.push([soft, 2.0 * tan / plan.cell as f32, 0.0, 0.0]);
+        data.push([soft, 2.0 * tan / plan.cell as f32, l.size, 0.0]);
     }
     for (m, place) in &plan.faces {
         data.extend(m.to_cols_array_2d());

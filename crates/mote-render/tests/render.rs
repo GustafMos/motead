@@ -355,6 +355,30 @@ fn many_lights_cast_shadows_at_once() {
     assert!(left[2] * 2 < open[2] && left[0] > 100, "blue is blocked on the left: {left:?}");
 }
 
+/// `light_size` calms what is close to a lamp and leaves the rest as it is.
+#[test]
+fn lamps_have_a_size() {
+    let picture = |size: f32| {
+        game("", &format!("[Node3D] Root\n  [WorldEnvironment] E\n    environment = {{\"ambient_color\": \"#000\", \"tonemap\": \"none\"}}\n  [Camera3D] C\n    position = [0, 6, 0]\n    rotation_degrees = [-90, 0, 0]\n  [MeshInstance3D] F\n    mesh = \"plane\"\n    size = [60, 1, 60]\n  [OmniLight3D] L\n    position = [0, 0.5, 0]\n    light_energy = 0.3\n    light_size = {size}\n")).draw()
+    };
+    let (point, lamp) = (picture(0.1), picture(1.5));
+    assert!(px(&point, 160, 90)[0] > px(&lamp, 160, 90)[0] + 30, "calmer under the lamp: {:?} {:?}", px(&point, 160, 90), px(&lamp, 160, 90));
+    assert_eq!(px(&point, 235, 90), px(&lamp, 235, 90), "the same farther away");
+    assert!(px(&lamp, 235, 90)[0] > 5, "lit there: {:?}", px(&lamp, 235, 90));
+}
+
+/// `lamp_limit` levels off strong lamplight on one material, not weak light, nor what has no limit.
+#[test]
+fn lamplight_can_be_limited() {
+    let picture = |energy: f32, limit: f32| {
+        let i = game("", &format!("[Node3D] Root\n  [WorldEnvironment] E\n    environment = {{\"ambient_color\": \"#000\", \"tonemap\": \"none\"}}\n  [Camera3D] C\n    position = [0, 6, 0]\n    rotation_degrees = [-90, 0, 0]\n  [MeshInstance3D] F\n    mesh = \"plane\"\n    size = [60, 1, 60]\n    material = {{\"albedo\": \"#444\", \"lamp_limit\": {limit}}}\n  [OmniLight3D] L\n    position = [0, 2, 0]\n    omni_range = 20\n    light_energy = {energy}\n")).draw();
+        px(&i, 160, 90)[0]
+    };
+    assert_eq!(picture(1.0, 2.0), picture(1.0, 0.0), "weak light stays");
+    assert!(picture(8.0, 2.0) + 30 < picture(8.0, 0.0), "strong light is calmer: {} {}", picture(8.0, 2.0), picture(8.0, 0.0));
+    assert!(picture(8.0, 2.0) >= picture(3.0, 2.0) && picture(3.0, 2.0) > picture(1.0, 2.0), "more light is never darker");
+}
+
 /// A dark room 320 x 180 with a white floor and one light.
 fn dark(light: &str, rest: &str) -> Game {
     game("", &format!("[Node2D] Root\n  [CanvasModulate] Night\n    color = \"#000\"\n  [DrawShape2D] Floor\n    position = [160, 90]\n    size = [320, 180]\n  [{light}] Lamp\n    shadow_enabled = true\n{rest}"))
