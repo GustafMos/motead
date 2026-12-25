@@ -31,6 +31,9 @@ pub struct Plan {
     /// Level strips of masonry: quays and moles.
     #[serde(default)]
     pub levels: Vec<Strip>,
+    /// Alleys between walls that climb: where they do, steps lead from `a` to `b`, or down.
+    #[serde(default)]
+    pub steps: Vec<Strip>,
     #[serde(default)]
     pub vines: Vec<Vineyard>,
     /// Kind, x, z, quarter turns as in [`crate::town::House`], and number of the site.
@@ -141,6 +144,7 @@ pub struct Isle {
     pub near_walls: Bins,
     pub near_vines: Bins,
     pub near_levels: Bins,
+    pub near_steps: Bins,
 }
 
 impl Isle {
@@ -148,7 +152,7 @@ impl Isle {
         let plan = i.laid.clone().expect("read with the recipe");
         let at = i.at;
         let walls: Vec<_> = plan.walls.iter().flat_map(|w| w.windows(2)).map(|w| (at + DVec2::from(w[0]), at + DVec2::from(w[1]))).collect();
-        let (mut near_walls, mut near_vines, mut near_levels) = (Bins::default(), Bins::default(), Bins::default());
+        let (mut near_walls, mut near_vines, mut near_levels, mut near_steps) = (Bins::default(), Bins::default(), Bins::default(), Bins::default());
         for (k, w) in walls.iter().enumerate() {
             near_walls.add_line(w.0, w.1, 3.0, k);
         }
@@ -159,7 +163,10 @@ impl Isle {
         for (k, s) in plan.levels.iter().enumerate() {
             near_levels.add_line(at + DVec2::from(s.a), at + DVec2::from(s.b), s.half as f64 + 6.0, k);
         }
-        Isle { plan, at, band, rough: i.rough, walls, near_walls, near_vines, near_levels }
+        for (k, s) in plan.steps.iter().enumerate() {
+            near_steps.add_line(at + DVec2::from(s.a), at + DVec2::from(s.b), s.half as f64, k);
+        }
+        Isle { plan, at, band, rough: i.rough, walls, near_walls, near_vines, near_levels, near_steps }
     }
     pub fn half(&self) -> DVec2 {
         DVec2::from(self.plan.size) / 2.0

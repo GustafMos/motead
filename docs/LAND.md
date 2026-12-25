@@ -108,6 +108,7 @@ The plan lies beside the recipe. All of it is in metres from the middle of the i
 | `roads` | `{"kind": "road" or "track", "points"}` between places |
 | `streets` | ways inside them: `{"a", "b", "half"}` |
 | `levels` | quays and moles: strips of masonry, `{"a", "b", "half", "y"}`, that people walk on |
+| `steps` | alleys between walls, `{"a", "b", "half"}`: where they climb, level steps with upright fronts are laid from wall to wall, and landings where it is flat. For the eye only, people walk on the ground below, at most a hand lower |
 | `walls` | dry stone walls as lines of points. Leave gaps for gates, nobody climbs them |
 | `vines` | vineyards: `{"at", "half", "turn"}`, the rows run along the second side |
 

@@ -830,6 +830,57 @@ impl Build {
     }
 }
 
+/// Steps in an alley as masons lay them: level, straight from wall to wall, with an upright front. Each goes on until the
+/// ground has climbed by the height of the next, so where it is nearly level there is a landing.
+fn stairs(land: &Land, b: &mut Build, at: &dyn Fn(DVec2, f32) -> Vec3, p: DVec2, q: DVec2, half: f64) {
+    const RISE: f32 = 0.17;
+    const PART: f64 = 0.2;
+    let (p, q) = if land.height(p) <= land.height(q) { (p, q) } else { (q, p) };
+    let (far, along) = (p.distance(q), (q - p).normalize_or(DVec2::X));
+    let side = along.perp() * half;
+    // How high the ground has come up to here, over the whole width.
+    let mut top = f32::MIN;
+    let ground: Vec<f32> = (0..=(far / PART) as usize).map(|i| {
+        let m = p + along * (i as f64 * PART);
+        top = [-1.0, -0.5, 0.0, 0.5, 1.0].map(|w| land.height(m + side * w)).into_iter().fold(top, f32::max);
+        top
+    }).collect();
+    let (first, last) = (ground[0], ground[ground.len() - 1]);
+    if last - first < RISE * 1.6 {
+        return;
+    }
+    // Front edges, and how high each step is.
+    let mut fronts: Vec<(usize, f32)> = vec![];
+    let mut now = first + 0.02;
+    for (i, g) in ground.iter().enumerate() {
+        if *g > now {
+            // On steep ground they are higher, not narrower than a foot.
+            let ahead = ground[(i + 2).min(ground.len() - 1)];
+            now = (now + RISE).max(ahead);
+            match fronts.last_mut() {
+                Some(l) if i - l.0 < 2 => l.1 = now,
+                _ => fronts.push((i, now)),
+            }
+        }
+    }
+    let mut below = first;
+    for (n, (i, y)) in fronts.iter().enumerate() {
+        let from = p + along * (*i as f64 * PART);
+        let to = p + along * fronts.get(n + 1).map_or(far, |f| f.0 as f64 * PART);
+        let deep = from.distance(to) as f32;
+        let run = |a: DVec2| (a - p).dot(along.perp()) as f32 + *y * 37.0;
+        let (l, r) = (from - side, from + side);
+        let (stone, tread) = (paint("#b4ad9d", 0.9, kind::SLAB), [near_wall(land, l), near_wall(land, r)].map(byte));
+        b.quad([at(l, below - 0.25), at(r, below - 0.25), at(r, *y), at(l, *y)], [Vec2::new(run(l), below - 0.25), Vec2::new(run(r), below - 0.25), Vec2::new(run(r), *y), Vec2::new(run(l), *y)], stone, [0.45, 0.45, 0.9, 0.9]);
+        let v = b.v.len();
+        b.quad([at(r, *y), at(to + side, *y), at(to - side, *y), at(l, *y)], [Vec2::new(run(r), 0.0), Vec2::new(run(r), deep), Vec2::new(run(l), deep), Vec2::new(run(l), 0.0)], paint("#c2bcae", 1.0, kind::SLAB), [1.0; 4]);
+        for (k, near) in [1, 1, 0, 0].into_iter().enumerate() {
+            b.v[v + k].color[0] = tread[near] / 2;
+        }
+        below = *y;
+    }
+}
+
 /// Dry stone walls, quays and moles, and vineyards from far away; close by `plants.rs` has the vines.
 fn on_islands(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
     let size = k.0 as f64;
@@ -881,6 +932,13 @@ fn on_islands(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
                     }
                 }
                 from = to;
+            }
+        }
+        for i in isle.near_steps.within(corner, corner + size).into_iter().filter(|_| k.0 <= ROCKS) {
+            let s = isle.plan.steps[i as usize];
+            let (p, q) = (isle.at + DVec2::from(s.a), isle.at + DVec2::from(s.b));
+            if inside((p + q) / 2.0) {
+                stairs(land, b, &at, p, q, s.half as f64);
             }
         }
         for i in isle.near_levels.within(corner, corner + size).into_iter().filter(|_| k.0 <= HOUSES) {

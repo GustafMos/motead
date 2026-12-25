@@ -468,7 +468,7 @@ impl Land {
                 let d = self.near_houses.at(p).iter().map(|h| self.houses[*h as usize].distance(p)).fold(FAR, f32::min);
                 // Squares too: open ground with houses on three sides, or between the houses and the quay.
                 let mut sides = [FAR; 4];
-                if d > 5.0 {
+                if d > 2.0 {
                     for h in self.near_houses.within(p - 24.0, p + 24.0) {
                         let h = &self.houses[h as usize];
                         let (way, k) = (h.at - p, h.distance(p));
@@ -483,10 +483,16 @@ impl Land {
                     }
                     sides.sort_by(f32::total_cmp);
                 }
-                let near = d.min(sides[2] - 14.0) + 1.5 * noise(seed ^ 415, p.x / 5.0, p.y / 5.0);
+                // Nobody has set stones on a slope that is open. There a narrow strip follows the walls, and the land begins.
+                let climb = |way: DVec2| (isle.height(p + way) - isle.height(p - way)).abs() / 8.0;
+                let level = if d > 2.0 { smoothstep(0.2, 0.1, climb(DVec2::X * 4.0).max(climb(DVec2::Y * 4.0))) } else { 0.0 };
+                let near = (d + 0.8 * noise(seed ^ 415, p.x / 5.0, p.y / 5.0), sides[2] - 14.0 + 1.5 * noise(seed ^ 415, p.x / 5.0, p.y / 5.0));
                 // Never below the water of a quay.
-                s.paved[i] = s.paved[i].max(smoothstep(8.5, 6.0, near) * smoothstep(0.7, 1.2, s.height[i]));
+                let stones = smoothstep(4.6, 1.2, near.0).max(smoothstep(8.5, 6.0, near.1) * level);
+                s.paved[i] = s.paved[i].max(stones * smoothstep(0.7, 1.2, s.height[i]));
                 s.woods[i] *= smoothstep(4.0, 12.0, d);
+                // Soil has gathered against the walls, and bare rock begins beyond it.
+                s.stony[i] *= 0.2 + 0.8 * smoothstep(5.0, 22.0, d);
                 s.hedge[i] = s.hedge[i].min(d - 12.0);
             }
             // Tended soil between the rows of vines.
