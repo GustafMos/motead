@@ -95,6 +95,8 @@ The `data` of its `UILayer`s is filled in: `done` and `all` count steps where th
 Before play, shaders are compiled on all processor cores, so that they do not stop the game when something is first seen. Which
 ones a game needs is noted while it is played, in `shaders.json` beside the player's saved games. Copy that file into the
 project after playing through it, and new players have it from the first start. Recordings and tests have neither of the two.
+Without a graphics card, the example `drive` of `mote-runtime` does the same: play to what matters, `shot` it, then `shaders
+shaders.json` adds what was drawn to that list.
 
 ## Web
 
