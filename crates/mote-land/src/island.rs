@@ -39,6 +39,9 @@ pub struct Plan {
     /// Dry stone walls as lines of points.
     #[serde(default)]
     pub walls: Vec<Vec<(f64, f64)>>,
+    /// Where no boulders lie, for example around boats on a beach: x, z and metres around it. Quays and moles have none anyway.
+    #[serde(default)]
+    pub clear: Vec<(f64, f64, f64)>,
     #[serde(skip)]
     pub ground: Vec<[u8; 3]>,
 }
@@ -207,6 +210,10 @@ impl Isle {
     /// Metres to the edge of the vineyard at a place, positive inside.
     pub fn vines(&self, p: DVec2) -> f64 {
         self.near_vines.at(p).iter().map(|k| self.plan.vines[*k as usize].inside(p - self.at)).fold(-99.0, f64::max)
+    }
+    /// Whether boulders stay away from here.
+    pub fn keeps_clear(&self, p: DVec2) -> bool {
+        self.level(p).is_some_and(|(d, _)| d < 5.0) || (p - self.at).abs().cmplt(self.half()).all() && self.plan.clear.iter().any(|c| DVec2::new(c.0, c.1).distance(p - self.at) < c.2)
     }
     pub fn is_walled(&self, p: DVec2, far: f32) -> bool {
         self.near_walls.at(p).iter().any(|k| { let w = self.walls[*k as usize]; to_line(p, w.0, w.1).0 < far })
