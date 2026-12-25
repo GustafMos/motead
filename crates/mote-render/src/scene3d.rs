@@ -329,6 +329,8 @@ pub struct Sun {
 pub struct Lamp {
     pub pos: Vec3,
     pub range: f32,
+    /// Nearer than this nothing gets brighter.
+    pub size: f32,
     pub color: Vec3,
     /// Direction, outer and inner half angle of a spot light.
     pub spot: Option<(Vec3, f32, f32)>,
@@ -587,7 +589,7 @@ impl Walk<'_> {
                 return;
             };
             if Frustum::new(self.s.cam.view_proj).sees(pos, range) {
-                self.s.lamps.push(Lamp { pos, range, color, spot, shadow });
+                self.s.lamps.push(Lamp { pos, range, size: n.f32(Light3D::light_size).max(0.01), color, spot, shadow });
             }
             return;
         }

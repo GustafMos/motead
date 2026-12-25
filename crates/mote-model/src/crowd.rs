@@ -32,6 +32,8 @@ pub struct Step {
 struct Gaits {
     stand: Vec<usize>,
     walk: Vec<usize>,
+    /// Between walking and running.
+    trot: Vec<usize>,
     run: Vec<usize>,
 }
 
@@ -135,8 +137,9 @@ impl Cast {
                     match k.as_str() {
                         "stand" => g.stand = c.steps_of(v, false, &mut problems),
                         "walk" => g.walk = c.steps_of(v, true, &mut problems),
+                        "trot" => g.trot = c.steps_of(v, true, &mut problems),
                         "run" => g.run = c.steps_of(v, true, &mut problems),
-                        _ => problems.push(format!("moves: pose {key} has `{k}`; there are only stand, walk and run, or a single `move`")),
+                        _ => problems.push(format!("moves: pose {key} has `{k}`; there are only stand, walk, trot and run, or a single `move`")),
                     }
                 }
                 Entry::Gaits(g)
@@ -169,7 +172,7 @@ impl Cast {
         let stand = find(&["idle", "idle_loop", "standing"], false).into_iter().collect();
         let walk = find(&["walk", "walk_loop", "walking"], true).into_iter().collect();
         let run = find(&["run", "run_loop", "jog_fwd_loop", "running", "sprint_loop"], true).into_iter().collect();
-        Gaits { stand, walk, run }
+        Gaits { stand, walk, trot: vec![], run }
     }
 
     fn steps_of(&mut self, v: &Value, walks: bool, problems: &mut Vec<String>) -> Vec<usize> {
@@ -178,8 +181,8 @@ impl Cast {
         for v in if let Value::List(l) = v { l } else { one } {
             let empty = BTreeMap::new();
             let more = v.as_map().unwrap_or(&empty);
-            if let Some(k) = more.keys().find(|k| !matches!(k.as_str(), "move" | "speed" | "rate" | "loop")) {
-                problems.push(format!("moves: a move has `{k}`; there are only move, speed, rate and loop"));
+            if let Some(k) = more.keys().find(|k| !matches!(k.as_str(), "move" | "speed" | "rate" | "loop" | "stride")) {
+                problems.push(format!("moves: a move has `{k}`; there are only move, speed, rate, loop and stride"));
             }
             match self.step(more.get("move").unwrap_or(v).as_str(), walks, more) {
                 Ok(i) => out.push(i),
@@ -195,6 +198,10 @@ impl Cast {
         let mut clip = model.animation(name).ok_or_else(|| model.no_animation(name))?;
         let mut stride = None;
         let mut loops = true;
+        let part = more.get("stride").map(|v| v.as_f32().clamp(0.1, 1.0));
+        if part.is_some() && !(walks && model.human.is_ok()) {
+            return Err(format!("`stride` of `{name}` shortens the steps of a person who walks or runs, and this is something else"));
+        }
         if let Ok(human) = &model.human {
             let own = model.animations.iter().any(|a| a.name == name);
             let read = own.then(|| Move::record(name, clip.length, &model.nodes, &model.order, human, |t| model.sample(name, t)));
@@ -204,6 +211,10 @@ impl Cast {
                 if own && walks && m.travel.length() > 0.1 {
                     // The crowd moves the unit, so the move must stay in place.
                     clip = Arc::new(human.bake(&model, m));
+                }
+                if let Some(part) = part {
+                    clip = model.shorter(name, human, m, part);
+                    stride = stride.map(|s| s * part);
                 }
             }
         }
@@ -298,16 +309,24 @@ impl Cast {
             None => return (None, false),
         };
         let was = |l: &[usize]| before.is_some_and(|b| l.contains(&b));
-        let moving = was(&g.walk) || was(&g.run);
+        let moving = was(&g.walk) || was(&g.trot) || was(&g.run);
         let speed = u.speed / u.scale.max(0.01);
         if speed < if moving { STANDS } else { WALKS } {
             return (pick(&g.stand), false);
         }
-        let (walk, run) = (pick(&g.walk), pick(&g.run));
-        let pace = |i: Option<usize>, or: f32| i.map(|i| &self.steps[i]).and_then(|s| Some(s.stride? / s.clip.length)).unwrap_or(or);
-        // Between the two speeds, nearer to the one it already shows.
-        let edge = (pace(walk, 1.4) * pace(run, 4.0)).sqrt() * if was(&g.run) { 0.93 } else { 1.07 };
-        let best = if speed > edge { run.or(walk) } else { walk.or(run) };
+        let pace = |i: usize, or: f32| { let s = &self.steps[i]; s.stride.map_or(or, |l| l / s.clip.length * s.rate) };
+        let mut best: Option<(usize, f32)> = None;
+        for (gait, or) in [(&g.walk, 1.4), (&g.trot, 2.5), (&g.run, 4.0)] {
+            let Some(i) = pick(gait) else { continue };
+            let own = pace(i, or);
+            // Between the two speeds, nearer to the one it already shows.
+            if best.is_none_or(|(_, slower)| speed > (slower * own).sqrt() * if was(gait) { 0.93 } else { 1.07 }) {
+                best = Some((i, own));
+            } else {
+                break;
+            }
+        }
+        let best = best.map(|b| b.0);
         (best.or(pick(&g.stand)), false)
     }
 

@@ -3,6 +3,7 @@
 use mote_core::glam::{EulerRot, Mat4, Mat3, Quat, Vec3};
 use mote_core::AssetSource;
 use mote_model::human::BONES;
+use mote_model::moves::Move;
 use mote_model::Model;
 use mote_packs::{import, slug, sync};
 use mote_runtime::assets::DirAssets;
@@ -264,6 +265,54 @@ fn moves_fit_other_skeletons() {
         assert_eq!(saved.animations.len(), 1);
         does_it(&saved, "Greet", &rig);
     }
+}
+
+/// Half the way with each step in the same time: feet on the ground stay there, and nothing breaks.
+#[test]
+fn a_run_can_have_shorter_steps() {
+    let d = Dir::new("short");
+    let rig = Rig::new(UNREAL);
+    d.write("man.gltf", rig.gltf(None));
+    let m = d.model("man.gltf");
+    let human = m.human.as_ref().unwrap();
+    // A round of two steps: a leg swings, and its knee bends on the way forward.
+    let stand = m.rest_pose();
+    let run = Move::record("Run_Loop", 0.8, &m.nodes, &m.order, human, |t| {
+        let mut p = stand.clone();
+        for (thigh, shin, half) in [(11, 12, 0.0), (14, 15, 0.5)] {
+            let a = (t / 0.8 + half) * std::f32::consts::TAU;
+            for (i, q) in [(thigh, a.cos() * -0.6), (shin, 0.3 + (-a.sin()).max(0.0) * 1.2)] {
+                let node = human.bones[BONES.iter().position(|b| *b == BODY[i].0).unwrap()].unwrap();
+                p.locals[node].r *= Quat::from_rotation_x(q);
+            }
+        }
+        p
+    });
+    assert!(run.loops && run.pace > 1.0, "{} {}", run.loops, run.pace);
+    let short = run.shorter(0.5);
+    assert!((short.pace / run.pace - 0.5).abs() < 1e-3 && short.seconds == run.seconds && short.loops);
+    let path = |r: &Move, bone: &str| {
+        let clip = human.bake(&m, r);
+        (0..=24).map(|k| {
+            let mut p = stand.clone();
+            clip.apply(k as f32 / 24.0 * r.seconds, &mut p);
+            m.globals(&p)[human.bone(bone).unwrap()].w_axis.truncate()
+        }).collect::<Vec<Vec3>>()
+    };
+    let span = |p: &[Vec3], c: usize| p.iter().map(|v| v[c]).fold(f32::MIN, f32::max) - p.iter().map(|v| v[c]).fold(f32::MAX, f32::min);
+    let low = |p: &[Vec3]| p.iter().map(|v| v.y).fold(f32::MAX, f32::min);
+    for foot in ["LeftFoot", "RightFoot"] {
+        let (long, less) = (path(&run, foot), path(&short, foot));
+        // Not quite, because the thighs of this one are longer than its shins.
+        assert!((span(&less, 2) / span(&long, 2) - 0.5).abs() < 0.06, "{} of {}", span(&less, 2), span(&long, 2));
+        assert!((low(&less) - low(&long)).abs() < 0.02, "the ground is at {} and was at {}", low(&less), low(&long));
+        assert!(span(&less, 1) < span(&long, 1));
+        // From picture to picture it goes on evenly, without a jerk.
+        let jerk = |p: &[Vec3]| p.windows(2).map(|w| w[0].distance(w[1])).fold(0.0, f32::max);
+        assert!(jerk(&less) < jerk(&long), "{} {}", jerk(&less), jerk(&long));
+    }
+    let knee = path(&short, "LeftLowerLeg").iter().zip(path(&short, "LeftFoot")).zip(path(&short, "LeftUpperLeg")).map(|((k, f), h)| k.z - (f.z + h.z) / 2.0).fold(f32::MAX, f32::min);
+    assert!(knee > -0.01, "the knee bends backwards by {knee}");
 }
 
 /// A program saved the character in the middle of a move, placed and scaled, as RSMPS does. How it

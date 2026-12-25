@@ -77,9 +77,9 @@ fn units_share_poses_and_fade_between_moves() {
 
 #[test]
 fn wrong_moves_are_explained() {
-    let (_, p) = Cast::new(robot(), &json(r#"{"0": {"stand": "idel", "swim": "walk"}, "aim": "wave", "2": {"move": "wave", "speeed": 1}}"#), 0.0, 1.0);
+    let (_, p) = Cast::new(robot(), &json(r#"{"0": {"stand": "idel", "swim": "walk"}, "aim": "wave", "2": {"move": "wave", "speeed": 1}, "3": {"run": {"move": "walk", "stride": 0.5}}}"#), 0.0, 1.0);
     let all = p.join("\n");
-    for part in ["Did you mean `idle`?", "`swim`", "`aim` is not the number", "`speeed`"] {
+    for part in ["Did you mean `idle`?", "`swim`", "`aim` is not the number", "`speeed`", "`stride` of `walk`"] {
         assert!(all.contains(part), "{part} is missing in\n{all}");
     }
 }
@@ -105,4 +105,20 @@ fn hands_stay_closed_around_what_they_hold() {
     cast.close(4, &mut walks);
     assert!(between(&walks).abs_diff_eq(held, 1e-4) && m(&walks, upper) == m(&open, upper));
     assert!(!between(&open).abs_diff_eq(held, 1e-3));
+}
+
+/// Of walk, trot and run the one shows whose own speed is nearest.
+#[test]
+fn a_trot_lies_between_walking_and_running() {
+    let gait = |name: &str, speed: f32, rate: f32| format!(r#"{{"move": "{name}", "speed": {speed}, "rate": {rate}}}"#);
+    let moves = json(&format!(r#"{{"0": {{"stand": "idle", "walk": {}, "trot": {}, "run": {}}}}}"#, gait("walk", 1.0, 1.0), gait("wave", 1.6, 1.25), gait("idle", 4.0, 1.0)));
+    let (cast, problems) = Cast::new(robot(), &moves, 0.0, 1.0);
+    assert!(problems.is_empty(), "{problems:?}");
+    let shows = |speed: f32, last: &mut _| cast.steps[cast.show(&Unit { speed, walked: 1.0, ..UNIT }, last, 1.0, 1, 0.0).0 .0 as usize].name.clone();
+    for (speed, name) in [(0.8, "walk"), (1.3, "walk"), (1.7, "wave"), (2.6, "wave"), (3.2, "idle"), (9.0, "idle")] {
+        assert_eq!(shows(speed, &mut None), name, "{speed}");
+    }
+    // Nobody changes back and forth at the border.
+    let mut last = None;
+    assert_eq!((shows(3.2, &mut last), shows(2.8, &mut last), shows(2.5, &mut last), shows(2.8, &mut last)), ("idle".into(), "idle".into(), "wave".into(), "wave".into()));
 }
