@@ -669,9 +669,11 @@ impl Pass3d {
         plan.texel = 1.0 / size as f32;
         if let Some((dir, distance)) = sun {
             let c = &s.cam;
-            let end = (distance * reach).min(c.far);
             // Nothing is spent on empty air in front of the camera. In steps, so that edges keep still while it moves.
-            let nearest = s.draws.iter().filter(|d| view.sees(d.center, d.radius)).map(|d| nearest(meshes, c, d)).fold(end * 0.7, f32::min);
+            let nearest = s.draws.iter().filter(|d| view.sees(d.center, d.radius)).map(|d| nearest(meshes, c, d)).fold(c.far * 0.5, f32::min);
+            // However far away all of it is, the nearest things keep their shadows: seen from high above, a town without
+            // any would look like a toy.
+            let end = (distance * reach).max(nearest * 2.0).min(c.far);
             let near = c.near.max(2f32.powf((nearest.max(1e-3).log2() * 2.0).floor() / 2.0)).min(end * 0.7);
             let start = near.max(end * 0.004);
             plan.distance = end;
