@@ -12,7 +12,6 @@ pub const SCREEN: F = F::Rgba8Unorm;
 pub const DEPTH: F = F::Depth32Float;
 const DATA_WIDTH: u32 = 1024;
 
-#[derive(Clone)]
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -76,6 +75,13 @@ impl Gpu {
         let max_texture = device.limits().max_texture_dimension_2d;
         let linear = sampler(&device, true, false);
         Ok(Gpu { instance, adapter, device, queue, hdr, max_texture, linear, stamps: None, lost })
+    }
+
+    /// The same device for a second renderer.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn share(&self) -> Gpu {
+        let (hdr, max_texture) = (self.hdr, self.max_texture);
+        Gpu { instance: self.instance.clone(), adapter: self.adapter.clone(), device: self.device.clone(), queue: self.queue.clone(), hdr, max_texture, linear: self.linear.clone(), lost: self.lost.clone(), stamps: None }
     }
 
     /// A card can be offered by a driver that then does not work, while another API does.

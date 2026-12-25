@@ -353,7 +353,7 @@ impl Renderer {
     /// For a second renderer on another thread that shows its pictures in this window.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn guest(&self) -> Option<Guest> {
-        self.window.as_ref().map(|w| Guest { gpu: self.e.sh.gpu.clone(), face: w.face.clone() })
+        self.window.as_ref().map(|w| Guest { gpu: self.e.sh.gpu.share(), face: w.face.clone() })
     }
     /// As a guest: show pictures instead of the owner's, or let those be seen again. Also takes over the window's size.
     #[cfg(not(target_arch = "wasm32"))]
