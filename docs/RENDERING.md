@@ -152,12 +152,20 @@ original bounds, and their normals stay.
 and `push(metres)` turns a way in the world into one to add to `position`, whatever the turn and size of the
 instance. `wind(at, time)`, 0 to 1, is how hard a gust blows at a place of the world: long uneven waves that
 travel with the environment's `wind_direction` and `wind_speed` (`g.wind.xy`, metres a second along x and z).
-Bend grass with it and brighten it in `surface` by the same value, and one sees the gusts run over a meadow:
+When the wind changes, gusts and clouds go on from where they are.
+
+Pushing a plant aside by metres makes it longer, and a low one leaves the ground on the other side. `bent(way, angle, up)`
+bends it over its root instead: it gives the metres to add for a point `up` (0 to 1) the plant when its tip turns by
+`angle` towards `way`, a direction of length 1 along x and z. The plant keeps its length and at least 0.6 of its height
+above the ground, however large the angle, also uphill. It needs the plant's height and the slope of the ground: the plants
+of `Land` and the files of its example `plants` have them, other meshes bring them in `shades`. Give a storm more shaking
+rather than more bending, and brighten the blades in `surface` by the same gust, and one sees it run over a meadow:
 
 ```wgsl
 fn displace(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> {
     let gust = wind(place_in_world(position), time);
-    return position + push(vec3<f32>(g.wind.x, 0.0, g.wind.y) * 0.06 * gust * uv.y * uv.y);
+    let shake = 0.06 * sin(time * 3.0 + position.x);
+    return position + push(bent(normalize(g.wind.xy + 1e-4), 1.4 * (1.0 - exp(-gust)) + shake, uv.y));
 }
 ```
 

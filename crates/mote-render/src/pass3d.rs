@@ -7,7 +7,7 @@ use crate::scene3d::{REVEALS, Camera, Draw, Env, Frustum, MeshInst, Scene3d, Spr
 use crate::shader::{engine_module, ShaderId};
 use crate::textures::Textures;
 use mote_core::glam::camera::rh::{proj::directx, view::look_to_mat4};
-use mote_core::glam::{Mat4, Vec3, Vec4};
+use mote_core::glam::{Mat4, Vec2, Vec3, Vec4};
 use mote_model::Transparency;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -170,6 +170,8 @@ pub struct Pass3d {
     id_sprites: Vec<SpriteCall>,
     id_depth: Option<Target>,
     frame_bind: Option<wgpu::BindGroup>,
+    /// How far the wind has blown, and the time up to which.
+    blown: Option<(Vec2, f32)>,
 }
 /// The baked sky.
 struct Sky {
@@ -229,6 +231,7 @@ impl Pass3d {
             id_sprites: vec![],
             id_depth: None,
             frame_bind: None,
+            blown: None,
         }
     }
 
@@ -428,7 +431,10 @@ impl Pass3d {
         self.id_sprites.sort_by(|a, b| b.depth.total_cmp(&a.depth));
 
         // Upload.
-        let mut globals = self.globals(s, size, &shadow, soft_edges(gpu, samples));
+        // Gusts and clouds go on from where they are when the wind changes. Speed times time would throw them far away.
+        let blown = self.blown.map_or(s.env.wind * s.time, |(way, until)| way + s.env.wind * (s.time - until));
+        self.blown = Some((blown, s.time));
+        let mut globals = self.globals(s, size, &shadow, soft_edges(gpu, samples), blown);
         let mut bytes: Vec<u8> = vec![];
         let mut put = |g: &Globals| {
             bytes.extend_from_slice(bytemuck::bytes_of(g));
@@ -744,7 +750,7 @@ impl Pass3d {
         (views, plan)
     }
 
-    fn globals(&self, s: &Scene3d, (w, h): (u32, u32), plan: &ShadowPlan, soft: bool) -> Globals {
+    fn globals(&self, s: &Scene3d, (w, h): (u32, u32), plan: &ShadowPlan, soft: bool, blown: Vec2) -> Globals {
         let (c, e) = (&s.cam, &s.env);
         let rgb = |c: Vec3, w: f32| -> [f32; 4] { c.extend(w).into() };
         let mut suns = [[[0.0; 4]; 2]; 4];
@@ -769,7 +775,7 @@ impl Pass3d {
             ground: sky(e.ground, e.sky_shows.y),
             counts: [s.suns.len() as u32, GRID[0], GRID[1], GRID[2]],
             grid: [range.0, range.1, soft as u32 as f32, c.reveal_light],
-            haze: [e.fog_sky, 0.0, 0.0, 0.0],
+            haze: [e.fog_sky, blown.x, blown.y, 0.0],
             origin: rgb(c.origin, 1.0),
             wind: [e.wind.x, e.wind.y, e.clouds, e.wetness],
             suns,

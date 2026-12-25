@@ -105,9 +105,13 @@ impl Surface {
     }
     /// Metres up per metre.
     pub fn slope(&self, p: DVec2) -> f32 {
+        self.rise(p).length()
+    }
+    /// The same along x and along z.
+    pub fn rise(&self, p: DVec2) -> Vec2 {
         let (i, ..) = self.cell(p);
         let h = &self.height;
-        Vec2::new(h[i + 1] - h[i] + h[i + self.n + 1] - h[i + self.n], h[i + self.n] - h[i] + h[i + self.n + 1] - h[i + 1]).length() / (2.0 * self.step as f32)
+        Vec2::new(h[i + 1] - h[i] + h[i + self.n + 1] - h[i + self.n], h[i + self.n] - h[i] + h[i + self.n + 1] - h[i + 1]) / (2.0 * self.step as f32)
     }
     /// Is another crop, or none, nearest to a place inside a field?
     pub fn other_crop(&self, p: DVec2, crop: i32) -> bool {
