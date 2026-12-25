@@ -481,11 +481,10 @@ impl View {
         let hidden = self.hidden();
         let covered = self.wait(seconds, hidden);
         if !hidden && !covered && !self.play.is_scripted() {
-            self.painter.frame(seconds);
+            let level = self.painter.draws(seconds, self.play.session.game.world.detail);
             if let Some(g) = &mut self.play.gauge {
-                g.level = self.painter.level;
+                g.level = level;
             }
-            let level = self.play.session.game.world.detail.map_or(self.painter.level, usize::from);
             if let Some(r) = &mut self.play.session.renderer {
                 r.detail = mote_render::Detail::LEVELS[level];
             }
