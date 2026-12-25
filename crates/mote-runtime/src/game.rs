@@ -597,6 +597,11 @@ impl Game {
         res.map(|_| ())
     }
 
+    /// Pieces of the land that the picture still waits for.
+    pub fn land_to_make(&mut self) -> usize {
+        self.world.with_module(|_, l: &mut mote_land::Lands| l.making()).unwrap_or(0)
+    }
+
     pub fn audio<R>(&mut self, f: impl FnOnce(&mut World, &mut mote_audio::Audio) -> R) -> R {
         self.world.with_module(f).expect("audio module")
     }

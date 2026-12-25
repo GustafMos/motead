@@ -16,6 +16,8 @@ pub mod net;
 pub mod packs;
 #[cfg(not(target_arch = "wasm32"))]
 mod reload;
+#[cfg(feature = "view")]
+pub mod overlay;
 mod store;
 mod timeline;
 

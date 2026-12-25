@@ -39,7 +39,7 @@ Read this first. It explains how the engine is put together and which file to op
 | `mote-runtime` | A game: project folder or pack + world + modules. Hot reload, replay, rewind. |
 | `mote-agent` | Commands for agents, MCP and HTTP server, project check, `.test` runner, playtest with in-game chat, editing scenes while they run (`SCENE_EDIT.md`). |
 | `mote-server` | A game without picture, interface and sound: built without the `view` feature of `mote-runtime`. |
-| `mote-player` | Window, gamepads, sound device; and the browser entry point. |
+| `mote-player` | Window, gamepads, sound device; the browser entry point; speed and errors in test versions (`MEASURING.md`). |
 | `mote-cli` | The `mote` command. |
 | `csharp/` | `Mote.Sdk` (API for scripts), generator, hosts. |
 

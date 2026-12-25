@@ -139,6 +139,11 @@ folded, and the node keeps running. Small methods can be inlined, and then the l
 | MOTE107, 108 | `Console`; `System.IO.File` |
 | MOTE110 | signal handler without a name |
 
+## Numbers of your own in test versions
+
+F7 shows the speed of `mote play` and of releases made with `--dev` or `--test`, F8 writes a report ([MEASURING.md](MEASURING.md)). The method
+`public string GetDebugText()` in the script of the main scene's first node adds lines `name: value`. It must only read.
+
 ## Hot reload
 
 `start_build` compiles in the background; `CSharpHost::reload` swaps the code between two ticks. If

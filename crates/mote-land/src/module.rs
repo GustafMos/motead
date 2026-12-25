@@ -166,6 +166,10 @@ impl Lands {
     pub fn new() -> Lands {
         Lands::default()
     }
+    /// Pieces of the land that the picture still waits for.
+    pub fn making(&self) -> usize {
+        self.view.borrow().making()
+    }
     fn open(&mut self, w: &World, path: &str, seed: i64) -> Result<(), String> {
         let bytes = w.assets.read(path).ok_or_else(|| format!("there is no file {path}"))?;
         let text = std::str::from_utf8(&bytes).map_err(|_| format!("{path} is not UTF-8 text"))?;

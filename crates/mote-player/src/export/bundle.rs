@@ -56,7 +56,7 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
         Some(p) => Some(p.clone()),
         None => Some(scripts(project::publish_native(job.root, &project::host_rid(), false))?),
     };
-    let data = pack(job.root, &job.settings, &mut job.notes)?;
+    let data = pack(job.root, &job.settings, job.options.test, &mut job.notes)?;
     let icon = icon(job)?;
     let packs = |to: &Path| std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display())).and_then(|()| mote_runtime::packs::write_packs(to, &data, mote_runtime::packs::LARGE));
     let (out, name) = (job.out, job.slug.clone());
@@ -258,7 +258,7 @@ pub fn web(job: &mut Job, has_scripts: bool) -> Result<(), String> {
     let wasm = read(&player.join("mote_player_bg.wasm"))?;
     let glue = read(&player.join("mote_player.js"))?;
     drop(turn);
-    let data = pack(job.root, &job.settings, &mut job.notes)?;
+    let data = pack(job.root, &job.settings, false, &mut job.notes)?;
     // Browsers keep files that did not change since the last visit, so several small ones are better than one.
     let packs = super::packs_in_memory(&data, WEB_PACK)?;
     let icon = icon(job)?;

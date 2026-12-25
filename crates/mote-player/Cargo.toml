@@ -29,7 +29,7 @@ required-features = ["console"]
 [features]
 default = ["window", "tools", "export"]
 # Desktop window, gamepads, clipboard and sound device.
-window = ["dep:winit", "dep:gilrs", "dep:arboard", "dep:image", "mote-runtime/device", "mote-runtime/internet", "mote-steam/client"]
+window = ["dep:chrono", "dep:mote-text", "dep:winit", "dep:gilrs", "dep:arboard", "dep:image", "mote-runtime/device", "mote-runtime/internet", "mote-steam/client"]
 # Development: agent server, hot reload, playtest; `window.mote` in browsers.
 tools = ["dep:mote-agent", "mote-steam/sdk"]
 # Making releases.
@@ -55,6 +55,8 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 mote-link = { path = "../mote-link", optional = true }
 mote-update = { path = "../mote-update", optional = true }
 mote-import = { path = "../mote-import", optional = true }
+chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
+mote-text = { path = "../mote-text", optional = true }
 winit = { version = "0.30", optional = true }
 gilrs = { version = "0.11", optional = true }
 arboard = { version = "3", optional = true, default-features = false, features = ["wayland-data-control"] }

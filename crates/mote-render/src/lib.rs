@@ -19,12 +19,14 @@ mod scene3d;
 mod shader;
 mod shadow2d;
 mod textures;
+mod timing;
 
 pub use debug::Debug;
 pub use mote_model::Image;
 pub use scene2d::Viewport;
 pub use scene3d::FreeCamera3D;
 pub use shader::{check_shader, with_includes};
+pub use timing::{CardTime, Timing};
 pub use wgpu;
 
 use canvas::{Canvas, CanvasPass, Inst, Style, NO_TEXTURE};
@@ -40,6 +42,7 @@ use shader::{Problems, ShaderId, Shaders, DEFAULT};
 use std::collections::HashMap;
 use std::sync::Arc;
 use textures::{TexId, Textures};
+use timing::{Moment, Stamps};
 
 /// How to look at the world this frame.
 #[derive(Clone, Copy, Debug)]
@@ -221,6 +224,9 @@ pub struct Renderer {
     seen: Option<scene3d::Camera>,
     stats: Stats,
     pub detail: Detail,
+    /// Milliseconds from any fixed point. While there is one, [`Renderer::timing`] is kept up to date.
+    pub clock: Option<fn() -> f64>,
+    timing: Timing,
     /// Target pixels per pixel as web pages count them: more than 1 on phones and sharp screens.
     pub density: f32,
 }
@@ -252,7 +258,7 @@ impl Renderer {
     fn with(gpu: Gpu, width: u32, height: u32, window: Option<Window>) -> Renderer {
         let size = (width.clamp(1, gpu.max_texture), height.clamp(1, gpu.max_texture));
         let viewport = Viewport { scale: 1.0, offset: Vec2::ZERO, size: Vec2::new(size.0 as f32, size.1 as f32) };
-        Renderer { e: Engine::new(gpu, size, Interp::default()), window, canvas: Canvas::default(), scene2d: Default::default(), ids: None, viewport, design: mote_core::settings::Window { width: size.0, height: size.1, ..Default::default() }, drawn_3d: false, seen: None, stats: Stats::default(), detail: Detail::LEVELS[0], density: 1.0 }
+        Renderer { e: Engine::new(gpu, size, Interp::default()), window, canvas: Canvas::default(), scene2d: Default::default(), ids: None, viewport, design: mote_core::settings::Window { width: size.0, height: size.1, ..Default::default() }, drawn_3d: false, seen: None, stats: Stats::default(), detail: Detail::LEVELS[0], clock: None, timing: Timing::default(), density: 1.0 }
     }
 
     /// Name of the graphics card and API in use.
@@ -260,8 +266,17 @@ impl Renderer {
         let i = self.e.sh.gpu.adapter.get_info();
         format!("{} ({})", i.name, i.backend)
     }
+    /// Its driver, as far as the system tells.
+    pub fn driver(&self) -> String {
+        let i = self.e.sh.gpu.adapter.get_info();
+        format!("{} {}", i.driver, i.driver_info).trim().to_string()
+    }
     pub fn stats(&self) -> Stats {
         self.stats
+    }
+    /// Where the time of the last pictures went. Needs [`Renderer::clock`].
+    pub fn timing(&self) -> Timing {
+        self.timing
     }
     /// Megabytes that the driver gave to pictures, meshes and everything else. `None` where it does not tell.
     pub fn memory(&self) -> Option<f64> {
@@ -359,7 +374,7 @@ impl Renderer {
         let new = Self::new_for_surface(target, w, h, true).await?;
         let old = std::mem::replace(self, new);
         self.e.sh.interp = old.e.sh.interp;
-        (self.design, self.detail, self.density) = (old.design, old.detail, old.density);
+        (self.design, self.detail, self.density, self.clock) = (old.design, old.detail, old.density, old.clock);
         Ok(())
     }
 
@@ -423,8 +438,14 @@ impl Renderer {
         self.stats = Stats { draw_calls: flat.draws, instances: flat.instances, triangles: flat.instances as u64 * 2, lights: canvas_pass.light_count(), ..Default::default() };
 
         // Draw.
+        match (self.clock, &mut sh.gpu.stamps) {
+            (Some(_), Some(s)) => self.timing.card = s.begin().or(self.timing.card),
+            (Some(_), s) => *s = Stamps::new(&sh.gpu.device, &sh.gpu.queue),
+            (None, s) => (*s, self.timing) = (None, Timing::default()),
+        }
         let gpu = &sh.gpu;
         let mut e = gpu.encoder();
+        gpu.stamp(&mut e, Moment::Start);
         drop(color_pass(&mut e, "clear", &screen.view, Some(wgpu::Color::BLACK)));
         self.drawn_3d = scene.is_some();
         self.seen = cam;
@@ -436,6 +457,7 @@ impl Renderer {
             let fit = |v: u32| ((v as f32 * k).round() as u32).clamp(1, gpu.max_texture);
             let samples = gpu.msaa(w.settings.render.msaa.min(self.detail.msaa));
             let r = pass3d.draw(gpu, &mut e, &sh.textures, meshes, s, (fit(area[2]), fit(area[3])), samples, (w.settings.render.shadow_resolution.min(self.detail.shadow_resolution), self.detail.cascades, self.detail.shadow_reach), |e, src, cam, k| post.ssao(gpu, e, src, cam, k));
+            gpu.stamp(&mut e, Moment::World);
             post.finish(gpu, &mut e, &sh.textures, pass3d.color(), &s.env, false, time as f32, screen, area);
             self.stats.draw_calls += r.draws;
             self.stats.instances += r.instances;
@@ -444,7 +466,11 @@ impl Renderer {
             self.stats.shadow_triangles = r.shadow_triangles;
             self.stats.shadow_maps = r.shadow_maps;
             (self.stats.pixels, self.stats.samples) = (fit(area[2]) * fit(area[3]), samples);
+        } else {
+            gpu.stamp(&mut e, Moment::Shadows);
+            gpu.stamp(&mut e, Moment::World);
         }
+        gpu.stamp(&mut e, Moment::Effects);
         canvas_pass.draw_lights(gpu, &mut e, &sh.textures);
         let mut blur = |e: &mut wgpu::CommandEncoder, t: &Target, sigma: f32, exact: bool| post.blur(gpu, e, t, sigma, exact);
         canvas_pass.draw(gpu, &mut e, &sh.textures, &sh.shaders2d, screen, area, false, false, &mut blur);
@@ -457,8 +483,16 @@ impl Renderer {
         }
         let mut blur = |e: &mut wgpu::CommandEncoder, t: &Target, sigma: f32, exact: bool| post.blur(gpu, e, t, sigma, exact);
         canvas_pass.draw(gpu, &mut e, &sh.textures, &sh.shaders2d, screen, area, true, false, &mut blur);
+        gpu.stamp(&mut e, Moment::End);
         gpu.queue.submit([e.finish()]);
+        if let Some(s) = &mut self.e.sh.gpu.stamps {
+            s.ask();
+        }
+        let begun = self.clock.map(|c| c());
         self.present()?;
+        if let (Some(t), Some(c)) = (begun, self.clock) {
+            self.timing.wait = c() - t;
+        }
         Ok(self.stats)
     }
 
