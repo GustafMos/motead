@@ -500,7 +500,7 @@ fn only_a_release_for_testers_measures_itself() {
     std::fs::write(&player, old.replace("Speed = 150;", "Speed = 150;\n    public override void _Ready() => throw new System.InvalidOperationException(\"the ice broke\");")).unwrap();
     let scene = std::fs::read_to_string(root.join("main.scene")).unwrap();
     // The first node of the scene gets a script, if it has none, that says something about the game.
-    std::fs::write(root.join("scripts/About.cs"), "using Mote;\npublic partial class About : Node2D { public string DebugText() => \"Coins: 7\\nPlace: here, now\"; }\n").unwrap();
+    std::fs::write(root.join("scripts/About.cs"), "using Mote;\npublic partial class About : Node2D { public string GetDebugText() => \"Coins: 7\\nPlace: here, now\"; }\n").unwrap();
     let head = scene.lines().next().unwrap().to_string();
     assert!(!scene.lines().nth(1).unwrap().contains("script"), "{scene}");
     std::fs::write(root.join("main.scene"), scene.replacen(&head, &format!("{head}\n  script = \"About\""), 1)).unwrap();

@@ -89,8 +89,8 @@ impl Overlay {
     }
     /// Where an element is, in pixels of the page.
     pub fn place(&mut self, target: &str) -> Option<Vec4> {
-        match self.world.call(self.page, "get_rect", &[target.into()]).ok()?.as_list() {
-            [x, y, w, h] => Some(Vec4::new(x.as_f32(), y.as_f32(), w.as_f32(), h.as_f32())),
+        match self.world.call(self.page, "get_rect", &[target.into()]) {
+            Ok(Value::Vec4(rect)) => Some(rect),
             _ => None,
         }
     }

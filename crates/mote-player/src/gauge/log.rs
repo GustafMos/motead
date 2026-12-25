@@ -35,6 +35,8 @@ pub struct Log {
     times: Vec<f64>,
     sum: Sum,
     all: Vec<f32>,
+    /// Milliseconds of the middle picture in the last line.
+    typical: f64,
     stutters: usize,
     stutters_now: usize,
     notes: Vec<String>,
@@ -47,7 +49,7 @@ fn at<T: Copy + Default>(sorted: &[T], q: f64) -> T {
 
 impl Log {
     pub fn new(dir: PathBuf) -> Log {
-        Log { dir, file: None, broken: false, next: EVERY, times: vec![], sum: Sum::default(), all: vec![], stutters: 0, stutters_now: 0, notes: vec![] }
+        Log { dir, file: None, broken: false, next: EVERY, times: vec![], sum: Sum::default(), all: vec![], typical: 0.0, stutters: 0, stutters_now: 0, notes: vec![] }
     }
 
     pub fn picture(&mut self, c: &Cost) {
@@ -57,7 +59,8 @@ impl Log {
         if self.all.len() < 2_200_000 {
             self.all.push(c.whole as f32);
         }
-        if c.whole >= STUTTER {
+        // Where every picture takes long, only much longer ones are worth a line.
+        if c.whole >= STUTTER.max(self.typical * 2.0) {
             self.stutters += 1;
             self.stutters_now += 1;
             if self.stutters <= STUTTERS {
@@ -92,6 +95,7 @@ impl Log {
         }
         self.times.sort_by(f64::total_cmp);
         let times = std::mem::take(&mut self.times);
+        self.typical = at(&times, 0.5);
         let mut sum = std::mem::take(&mut self.sum).mean();
         sum.card = f.card;
         let c = &sum.cost;

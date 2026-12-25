@@ -2,7 +2,7 @@
 //! the developers. For people: `docs/MEASURING.md`.
 //!
 //! [`Gauge`] belongs to the player, not to the game: the state of the game never contains any of it, and it only reads. What
-//! the game adds comes from its method `DebugText`. Nothing leaves the computer; files go into one folder ([`log`],
+//! the game adds comes from its method `GetDebugText`. Nothing leaves the computer; files go into one folder ([`log`],
 //! [`report`]).
 
 mod log;
@@ -39,6 +39,8 @@ const LATELY: f64 = 5.0;
 const SETTLE: f64 = 2.0;
 /// Milliseconds from which a picture is felt as a stutter.
 const STUTTER: f64 = 50.0;
+/// Milliseconds below which nobody needs more speed.
+const FINE: f64 = 21.0;
 /// Pictures in the graph, and milliseconds at its upper edge.
 const BARS: usize = 170;
 const TALL: f64 = 50.0;
@@ -110,12 +112,15 @@ impl Sum {
         let c = &self.cost;
         if c.whole <= 0.0 {
             ""
-        } else if self.card.is_some_and(|t| t.sum() > c.whole * 0.85) {
+        } else if c.whole < FINE {
+            "nothing, it is fast enough"
+        } else if self.card.is_some_and(|t| t.sum() > c.whole * 0.6) {
+            // Then the processor may wait for it at many places, also while it prepares the picture.
             "the graphics card"
-        } else if c.game + c.picture > c.whole * 0.85 {
-            if c.game > c.picture { "the processor, with the game" } else { "the processor, with the picture" }
+        } else if c.game > c.picture {
+            "the processor, with the game"
         } else {
-            "nothing, there is time left"
+            "the processor, with the picture"
         }
     }
 }
@@ -436,7 +441,7 @@ impl Gauge {
             let wide = g.z / BARS as f32;
             for (i, (_, ms)) in self.times.iter().rev().take(BARS).enumerate() {
                 let high = (ms / TALL).min(1.0) as f32 * g.w;
-                let color = if *ms < 21.0 { Vec4::new(0.61, 0.81, 0.62, 0.9) } else if *ms < STUTTER { Vec4::new(0.94, 0.81, 0.49, 0.9) } else { Vec4::new(1.0, 0.61, 0.48, 1.0) };
+                let color = if *ms < FINE { Vec4::new(0.61, 0.81, 0.62, 0.9) } else if *ms < STUTTER { Vec4::new(0.94, 0.81, 0.49, 0.9) } else { Vec4::new(1.0, 0.61, 0.48, 1.0) };
                 bars.push((Vec4::new(g.x + g.z - (i + 1) as f32 * wide, g.y + g.w - high, wide, high), color));
             }
             // 60 and 30 a second.
@@ -482,19 +487,19 @@ fn part_name(module: &str) -> &str {
     }
 }
 
-/// What the game says about itself: the method `DebugText` of the main scene's first node and of nodes that stay loaded.
+/// What the game says about itself: the method `GetDebugText` of the main scene's first node and of nodes that stay loaded.
 /// Lines are `name: value`.
 fn own_text(s: &mut Session) -> Vec<(String, String)> {
     let w = &mut s.game.world;
     let mut out = vec![];
     for id in w.node(w.root).children.clone() {
         let Some(host) = w.host() else { break };
-        if !w.get_node(id).is_some_and(|n| n.script_attached) || !host.has_method(w, id, "DebugText") {
+        if !w.get_node(id).is_some_and(|n| n.script_attached) || !host.has_method(w, id, "GetDebugText") {
             continue;
         }
-        match w.call(id, "DebugText", &[]) {
+        match w.call(id, "GetDebugText", &[]) {
             Ok(v) => out.extend(v.as_str().lines().map(|l| l.split_once(": ").map_or((String::new(), l.to_string()), |(a, b)| (a.to_string(), b.to_string())))),
-            Err(e) => out.push(("DebugText".into(), shorten(first_line(&e), 160))),
+            Err(e) => out.push(("GetDebugText".into(), shorten(first_line(&e), 160))),
         }
     }
     out
@@ -549,7 +554,7 @@ mod tests {
         assert_eq!(of(cost(30.0, 3.0, 2.0), Some(29.0)), "the graphics card");
         assert_eq!(of(cost(30.0, 25.0, 4.0), Some(9.0)), "the processor, with the game");
         assert_eq!(of(cost(30.0, 5.0, 24.0), None), "the processor, with the picture");
-        assert_eq!(of(cost(16.7, 5.0, 4.0), Some(6.0)), "nothing, there is time left");
+        assert_eq!(of(cost(16.7, 5.0, 4.0), Some(6.0)), "nothing, it is fast enough");
     }
 
     #[test]

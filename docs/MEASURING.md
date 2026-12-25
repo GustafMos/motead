@@ -29,7 +29,7 @@ Notes, marks and pictures of a playtest, reports, `mote shot` and films never co
 Nothing is sent anywhere. Whoever tests gives the files to the developers.
 
 - `measured/<date>.csv`, one for each session longer than ten seconds: a line every ten seconds, for any spreadsheet. Lines with `#` say
-  what the computer is, what caused each picture above 50 ms, which errors came, and at the end the whole session in one line.
+  what the computer is, what caused each picture above 50 ms that took twice as long as usual, which errors came, and at the end the whole session in one line.
   The newest 60 stay.
 - `reports/<date>/`: `picture.png` without any tool, `report.txt` with all numbers, the errors and the end of the log,
   and `report.save`, a saved game of that moment. Put it into the folder of saved games to load it as the slot `report`; in a project that is
@@ -37,12 +37,12 @@ Nothing is sent anywhere. Whoever tests gives the files to the developers.
 
 ## What the game adds
 
-The first node of the main scene, and each autoload, can have a method `DebugText`. Its lines `name: value` stand at the end of the full view, in
+The first node of the main scene, and each autoload, can have a method `GetDebugText`. Its lines `name: value` stand at the end of the full view, in
 reports and in the last column of the table:
 
 ```csharp
 /// <summary>For the view of test versions.</summary>
-[Local] public string DebugText() => $"Enemies: {_enemies.Count}\nPlace: {Player.Position}";
+[Local] public string GetDebugText() => $"Enemies: {_enemies.Count}\nPlace: {Player.Position}";
 ```
 
 It is called twice a second while the full view is open, every ten seconds for the table, and for a report. In a shared game it runs on one
