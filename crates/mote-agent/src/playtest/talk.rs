@@ -162,11 +162,7 @@ impl Playtest {
         self.link.busy = None;
         self.turn_ended = self.t;
         self.writing.clear();
-        if self.held {
-            self.held_before = false;
-        } else {
-            s.held = false;
-        }
+        self.go_on(s);
     }
 
     pub(super) fn talk(&mut self, s: &mut Session) {
