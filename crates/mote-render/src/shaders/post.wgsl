@@ -194,7 +194,8 @@ fn unfold(o: vec2<f32>) -> vec3<f32> {
 fn fs_ssao(v: Out) -> @location(0) vec4<f32> {
     let s = textureSampleLevel(src, smp, v.uv, 0.0);
     if s.w <= 0.0 || s.w > 500.0 { return vec4<f32>(1.0); }
-    let at = view_pos(v.uv, s.w);
+    // What 16 bits leave of the depth counts too: 30 m away they are 1.6 cm, enough to shade flat floors in stripes.
+    let at = view_pos(v.uv, s.w + s.z);
     // View space with depth growing away from the camera.
     let w = unfold(s.xy);
     let n = vec3<f32>(dot(w, cam.right.xyz), dot(w, cam.up.xyz), dot(w, cam.forward.xyz));
@@ -206,7 +207,8 @@ fn fs_ssao(v: Out) -> @location(0) vec4<f32> {
         let r = sqrt((f32(i) + 0.5) / 14.0);
         let a = f32(i) * 2.3999632 + turn;
         let uv = v.uv + vec2<f32>(cos(a) * p.b.y / p.b.x, sin(a)) * r * reach;
-        let q = textureSampleLevel(src, smp, uv, 0.0).w;
+        let there = textureSampleLevel(src, smp, uv, 0.0);
+        let q = there.w + there.z;
         if q <= 0.0 { continue; }
         let d = view_pos(uv, q) - at;
         let len = length(d);

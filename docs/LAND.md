@@ -48,6 +48,8 @@ every place can be reached on foot.
   with boards at its edge. Roads through mines are clear.
 - `bridges_down` breaks this share of the bridges, but none without which some place could not be reached. Small rivers
   get fords far from the bridges.
+  Near the camera the water mesh carries flat cards for foam at fallen pieces and piers: `uv.x` is metres across
+  minus 100, `uv.y` metres down the current. A water shader tells them by `uv.x < -50`.
 - `forests` are dense and have names. A place with `"yards": true` stands on trodden ground instead of on a meadow.
   Houses `along` a road can show it their `gables`, have barns `behind` them and leave a `green` open in the middle.
 
@@ -71,6 +73,8 @@ with the church lies beside the main crossing. Keys of the place:
 - `avenue`, `avenue_corners`: what faces the boulevards and the ring, best of one height. `outer`: closed rows outside of the
   ring too. `grand`: stand once each in the middle of a side of the boulevards. `pavement`: metres of it beside boulevards; from 5 on there is room for trees.
 - `bends`: how many metres the lanes of the centre bend aside at most. Houses follow in steps of a metre.
+- `fronts`: true builds the row at the wider street first where a block is too narrow for two, so that boulevards are closed on
+  both sides. It moves houses, so lands of saved games keep it off. The example `fronts` lists what stays open.
 
 `Land.Lines()` gives the lines with their points and stops, `Land.Squares(point, radius)` the squares and parks,
 `Land.Streets(point, radius)` the streets with their widths, for lamps and trees along them. What
@@ -79,6 +83,39 @@ drives, stands or waits there is up to the game.
 `"floors": [{"at": [x, z], "size": [w, d], "height": -30}]` keeps flat ground for cellars and tunnels, best where nobody
 comes, such as in the sea at the edge. It is solid until a script opens cells with `Crowd.SetCells`; where two overlap the
 later one counts, so platforms can be higher than the track.
+
+## Islands
+
+A country by the sea can get islands that somebody drew, each with a plan of its own:
+
+```json
+"islands": [{"name": "Skarn", "plan": "skarn.json", "x": [-21000, 21000], "z": [25000, 27600], "rough": 0.35,
+  "band": {"name": "isle", "at": 0, "height": 0, "trees": [["olive", 3], ["pine", 1]]}}]
+```
+
+Every seed finds its own berth: the point within `x` and `z` where the whole plan lies over open sea, as near to land as
+it goes and away from `floors`. The rest of the country stays as it is without the island, to the last house. `band` is
+the band that holds on it, with trees, names and houses as in `bands`; `at` and `height` don't matter there. `rough` is how
+much of the small bumps of the land it gets.
+
+The plan lies beside the recipe. All of it is in metres from the middle of the island, x to the east and z to the south:
+
+| Key | |
+| --- | --- |
+| `size` | metres that the pictures cover, as `[x, z]` |
+| `heights` | a height map as above: `{"file", "low", "high"}`. It should end below the sea |
+| `cover` | a colored picture: red bare stone, green woods, blue fields |
+| `sites` | places: `{"kind", "name", "at", "radius", "people"}`. The kind is one of `places` with `"layout": "laid"` |
+| `houses` | `[kind, x, z, quarter turns, number of the site]` |
+| `roads` | `{"kind": "road" or "track", "points"}` between places |
+| `streets` | ways inside them: `{"a", "b", "half"}` |
+| `levels` | quays and moles: strips of masonry, `{"a", "b", "half", "y"}`, that people walk on |
+| `steps` | alleys between walls, `{"a", "b", "half"}`: where they climb, level steps with upright fronts are laid from wall to wall, and landings where it is flat. For the eye only, people walk on the ground below, at most a hand lower |
+| `walls` | dry stone walls as lines of points. Leave gaps for gates, nobody climbs them |
+| `vines` | vineyards: `{"at", "half", "turn"}`, the rows run along the second side |
+
+`"paved": true` on such a place sets the ground between its houses with stones, from wall to wall. Tiles of the ground and of
+houses on an island have 1 in `custom.z`, so that a shader can give it another stone.
 
 ## What is saved
 
@@ -108,7 +145,7 @@ Chunks of 128 m are loaded within `reach` of the watched units and given up 128 
 tick at most. The camera decides nothing, so a replay is the same whoever looks. The crowd walks on the
 heights and kinds of ground that are drawn (`Crowd.Height`); cells changed with `Crowd.SetCell` stay
 changed when their chunk is gone. Houses are solid boxes: a game that opens one asks `Land.Houses`,
-hides it with `Land.ShowHouse(id, false)`, draws its own and replaces the cells; `Land.Mow(point, radius)` keeps grass out of what it adds. Rocks wider than 1.6 m
+hides it with `Land.ShowHouse(id, false)`, draws its own and replaces the cells; `Land.Mow(point, radius)` keeps grass out of what it adds, and with `true` as a third argument leaves the stubble of cut grain. Rocks wider than 1.6 m
 are walked around like trees; all other plants and stones are only drawn.
 
 ## People
@@ -144,11 +181,11 @@ In a browser there are no threads and the picture makes them itself. `detail` se
 
 | Part | `uv` | `color` | `custom.x` |
 |---|---|---|---|
-| ground | metres to the edge of the road; kind of road 0 track, 1 road, 2 rails, or below 0 how wet | stony up to 0.5, paved up to 1; woods; crop (sixths); edge of the field at 0.5, a sixteenth per metre | metres between points |
+| ground | metres to the edge of the road; kind of road 0 track, 1 road, 2 rails, or below 0 how wet | stony up to 0.5, paved up to 1; woods; crop (sixths); edge of the field at 0.5, a sixteenth per metre, but on paved ground 0.35 at the wall of a house down to 0 seven metres from it | metres between points |
 | ground with more than 4 m between points | share of road; minus the share of water | the same | |
 | water | depth; metres from the bank | | metres between points |
-| houses | metres along the wall from its middle, metres above the floor | color; kind: 0 wall, 0.2 wall with the door, 0.4 roof, 0.6 flat, 0.8 stone, 1 metal and wood | |
-| trees | across and along a bunch of leaves | color; kind: 0 stem, 0.25 needles, 0.5 leaves; bushes also have 0.35 as below | |
+| houses | metres along the wall from its middle, metres above the floor; `uv.y` below -50 is a single squared stone without joints, and `uv.x` its number | color; kind: 0 wall, 0.2 wall with the door, 0.4 roof, 0.6 flat, 0.8 stone, 0.9 stones laid without mortar, 0.95 slabs of a quay (on top `uv.y` is metres to the edge at the water, and red 1 at the wall of a house down to 0 seven metres from it), 1 metal and wood | |
+| trees | across and along a bunch of leaves; for needles see below | color; kind: 0 stem, 0.25 needles, 0.5 leaves; bushes also have 0.35 as below | |
 | trees far away | side of the picture + 0 to 1, its row + 0 to 1 | how light, 0.8 for as it is; blue: 1 keeps its leaves; kind: 0.75 pointed, 1 round. The normal is that of the card | |
 | branches | across and along the piece of wood | color; kind: 0.1 branches, 0.35 twigs (a card along its branch, whose shader draws the shoots) | |
 
@@ -158,9 +195,19 @@ beside it. From a door in a village a path leads to the road, as a narrow track.
 
 A kind of house in the recipe can name meshes of the project for close by: `"near": ["meshes/inn.mesh"]`, with the
 front along -z and the middle of the floor at the origin. A `LandMesh3D` with the part `near_houses`, placed before
-the one with `houses`, draws them within 130 m times `detail`, colored through the instance; farther away stands
-the simple shape. `"hip": 3.5` gives that one a roof with four slopes, 3.5 m high,
-and `"towers": [{"at": [x, z], "width": 5, "height": 25, "cap": 9, "color": "#..."}]` towers with a round roof (`"pointed": true` for a spire).
+the one with `houses`, draws them within 300 m times the node's `detail`, on every picture setting, colored through the instance; farther away stands
+the simple shape. `"pitch": 0.4` makes its ridge 0.4 m higher for each metre from the eaves (without it 0.75 to 1), `"gabled": true`
+turns the gable to the street, `"solid": 8.5` says that nobody can see through the house up to 8.5 m above its floor (what stands
+wholly behind such houses is not drawn, only its shadow; leave it out for halls and arcades), and `"hip": 3.5` gives it a roof with four slopes, 3.5 m high,
+and `"towers": [{"at": [x, z], "width": 5, "height": 25, "cap": 9, "color": "#..."}]` towers with a round roof (`"pointed": true` for a spire, `"round": true` when it is round from the ground up), `"open": true`
+leaves broken walls around rubble, for ruins.
+
+Needles say more in the whole parts of `uv`. That of `uv.x` is twice the height of the branch on its tree in quarters of a metre,
+and one more for the card that hangs below the branch like a curtain (there 1 is at the branch and 0 at the lower edge). That of
+`uv.y` is the length of the branch in eighths of a metre, so that a shader can draw shoots and needles in their true size. Both 0
+is the dark inside of a tree. Where firs stand close together `custom.y` of a tree says up to how many metres it has lost its
+branches; the shader leaves those out. Each tree has its full shape close by, a simpler one farther away, and from 170 m times
+`detail` on it is its picture.
 
 **Trees far away** are pictures on two upright cards across each other, up to 512 m squares one for each tree, and from there to
 4096 m squares one for a grove, wherever the ground knows of woods. The material of `trees` holds the pictures, for example
@@ -191,7 +238,11 @@ counts all people, so nobody is ever lost unnoticed.
 
 Each wants a shader of the game's own. What grows where follows from the ground: tall
 grass, flowers and hedges at the edges of fields, reeds and willows (`"wet": true` in the recipe) at water,
-ferns in woods, gravel and boulders where it is stony. The same plants, rocks and trees as single files:
+ferns in woods, gravel and boulders where it is stony. The floor of a wood is dark: ferns in groups, low shrubs under
+conifers, dead branches, mushrooms (the shader decides in which season), hardly any grass, and young trees that crowd into the
+gaps between the old ones, except along winding passages. `rocks` also holds stumps and fallen trees, some with their roots:
+blue of the vertex color is 0 for bark (`uv` in metres around and along), 0.16 for sawn or broken wood, 0.31 for the earth
+between roots, and 0.5 for stones; alpha says how much moss. Walkers go round a fallen trunk (`Land::fallen`). The same plants, rocks and trees as single files:
 `cargo run --release -p mote-land --example plants -- <recipe.json> <folder>`.
 
 ## Measured

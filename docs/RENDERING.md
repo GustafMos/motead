@@ -270,7 +270,8 @@ iridescence, are left out unless the file calls them required, which is an error
   step. The web page starts at level 3 on phones. It takes more away while half of the frames take
   over 40 ms and drawing, not the game, is what takes them, and gives it back when there is time again.
 - A WebGL context that was taken away and given back needs `recover_on(canvas)`, because nothing of the old one works.
-- Shadow maps of the sun begin where the nearest visible thing is, so a camera high above the ground wastes none on air.
+- Shadow maps of the sun begin where the nearest visible thing is, so a camera high above the ground wastes none on air,
+  and reach at least twice as far, even beyond `shadow_max_distance`.
   They draw shapes as coarse as their texels allow, and nothing smaller than one. `Stats` has the triangles that go into
   them, `Renderer::memory` the megabytes on the graphics card.
 - `shadow_resolution` is limited to half of the largest texture.

@@ -203,6 +203,28 @@ fn the_same_place_is_the_same_whoever_asks_and_edges_fit() {
 }
 
 #[test]
+fn trees_lie_in_the_woods_and_never_on_a_road() {
+    use mote_core::glam::DVec2;
+    use mote_land::ground::{For, Land, CHUNK};
+    let land = Land::new(mote_land::recipe::Recipe::parse(RECIPE).unwrap(), 7);
+    let mut many = 0;
+    for c in (-6..6).flat_map(|x| (-6..6).map(move |z| (x, z))) {
+        let at = DVec2::new(c.0 as f64, c.1 as f64) * CHUNK as f64;
+        let fine = land.surface(at, 2.0, CHUNK as usize / 2 + 1, For::Sight);
+        let fallen = land.fallen(c, &fine);
+        assert_eq!(fallen, land.fallen(c, &land.walked(c)));
+        for t in fallen {
+            many += 1;
+            for i in 0..=(t.long as i32) {
+                let s = land.surface(t.at + t.way * i as f64, 1.0, 2, For::Sight);
+                assert!(s.road[0] > 0.5 && s.woods[0] > 0.1, "{t:?}");
+            }
+        }
+    }
+    assert!(many > 5, "{many}");
+}
+
+#[test]
 fn mistakes_are_explained() {
     let mut w = world();
     let e = |w: &mut World, f: &str, a: &[Value]| w.call_global(f, a).unwrap_err();

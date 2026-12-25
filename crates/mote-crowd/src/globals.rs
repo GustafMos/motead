@@ -18,6 +18,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "crowd.stop", sig: "(id: Int)", doc: "Drop the order and stand still." },
     GlobalDef { name: "crowd.face", sig: "(id: Int, point: Vec3)", doc: "Turn a standing unit towards a point, by the usual turning speed. Call it each tick." },
     GlobalDef { name: "crowd.place", sig: "(id: Int, position: Vec3)", doc: "Put a unit somewhere at once." },
+    GlobalDef { name: "crowd.carry", sig: "(id: Int, position: Vec3, yaw: Float)", doc: "Take a unit along in a boat or on a cart: at that height instead of on the ground, turned that way, and drawn smoothly between ticks. Make it a ghost first and call this each tick; `place` puts it back on the ground." },
     GlobalDef { name: "crowd.throw", sig: "(id: Int, velocity: Vec3)", doc: "Throw a unit, also a ghost, through the air, by a blast for example. Walls stop it. Until it lies still it follows no orders and `states` has bit 16." },
     GlobalDef { name: "crowd.set_speed", sig: "(id: Int, speed: Float)", doc: "Walking speed in metres per second." },
     GlobalDef { name: "crowd.set_team", sig: "(id: Int, team: Int)", doc: "Change sides." },
@@ -135,6 +136,12 @@ impl Crowd {
                 u.state &= !state::THROWN;
                 let id = u.id;
                 self.agents.flights.retain(|f| f.id != id);
+                self.far_fresh = false;
+            }
+            "crowd.carry" => {
+                let p = finite(1)?;
+                let u = self.agent(func, &a[0])?;
+                (u.at, u.height, u.yaw, u.velocity, u.way) = (flat(p), p.y, a[2].as_f32(), Vec2::ZERO, DVec2::NAN);
                 self.far_fresh = false;
             }
             "crowd.throw" => {

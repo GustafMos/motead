@@ -25,6 +25,7 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
   `look_mask = 127 << 50` draws only units whose number in these bits is the one in its `look`.
 - **Blasts**: `Throw` sends a unit through the air until it lies still.
 - **Bodies**: `SetGhost` keeps a unit where it is and lets others walk over it.
+- **Boats and carts**: `Carry` takes a unit along at a height of its own, drawn smoothly. Make it a ghost first; `Place` puts it back on the ground.
 
 ## Rigged people
 

@@ -122,6 +122,8 @@ impl Network {
         for i in ends.1 {
             n.climb(r, l, i);
         }
+        n.islands(r, l);
+        n.unfinished(l);
         n.at_node.resize(n.nodes.len(), vec![]);
         n.near_roads = n.sites.iter().map(|s| {
             let reach = s.radius as f64 * 1.3 + 40.0;
@@ -346,6 +348,25 @@ impl Network {
         self.add_way(kind, two, far);
         true
     }
+    /// Where a road ends on a deck over a river, because the middle of its village lies at the water, the bridge once went on:
+    /// it broke off there. The road itself stays as it is, since people walk to its end.
+    fn unfinished(&mut self, l: &Relief) {
+        for w in &self.roads {
+            for (node, points) in [(w.ends.1, w.points.clone()), (w.ends.0, w.points.iter().rev().copied().collect::<Vec<_>>())] {
+                let Some(last) = points.last().copied().filter(|p| p.free) else { continue };
+                if self.at_node.get(node).is_some_and(|o| o.len() > 1) || self.broken.iter().any(|b| b.end.distance(last.at) < 30.0) {
+                    continue;
+                }
+                let Some(a) = points.iter().rposition(|p| !p.free) else { continue };
+                let Some((level, half)) = l.rivers_at(last.at).min_by(|x, y| x.1.total_cmp(&y.1)).map(|(r, _, t)| (r[0].level + (r[1].level - r[0].level) * t, r[0].half)) else { continue };
+                let along = (last.at - points[a].at).normalize_or(DVec2::X);
+                let wet = |p: DVec2| l.rivers_at(p).any(|r| r.1 < half - 2.0);
+                let piers = (1..6).map(|k| (last.at + along * k as f64 * 14.0, level + (k * 7 % 5) as f32 * 0.6 - 0.8)).take_while(|p| wet(p.0)).collect();
+                // The cracked edge is drawn 6 m before the end.
+                self.broken.push(Broken { last: false, bank: points[a].at, end: last.at + along * 6.0, along, y: last.y, piers });
+            }
+        }
+    }
     /// Can one still walk from one point of the grid to another, over land and what bridges are left?
     fn joined(&self, l: &Relief, from: usize, to: usize) -> bool {
         // From both ends in turn, as the smaller side is known sooner.
@@ -506,6 +527,36 @@ impl Network {
         let length = points.windows(2).map(|w| w[0].at.distance(w[1].at) as f32).sum();
         self.roads.push(Way { kind, ends, points, length });
         self.roads.len() - 1
+    }
+
+    /// Places and roads that plans of islands bring with them.
+    fn islands(&mut self, r: &Recipe, l: &Relief) {
+        for isle in &l.isles {
+            for s in &isle.plan.sites {
+                let place = r.places.iter().position(|p| p.kind == s.kind).expect("checked");
+                let at = isle.at + DVec2::from(s.at);
+                self.nodes.push(at);
+                self.sites.push(Site { place, band: isle.band, name: s.name.clone(), at, radius: s.radius, angle: 0.0, people: s.people, node: self.nodes.len() - 1 });
+            }
+            for w in &isle.plan.roads {
+                let mut points: Vec<WayPoint> = w.points.iter().map(|p| isle.at + DVec2::from(*p)).map(|at| WayPoint { at, y: l.base(at).max(1.2), free: false, town: false }).collect();
+                level(&mut points, 6, false);
+                for q in points.windows(2) {
+                    let (a, b) = (l.index(q[0].at), l.index(q[1].at));
+                    for (i, p) in [(a, q[0].at), (b, q[1].at)] {
+                        let at = self.on_road.entry(i as u32).or_insert(p);
+                        if p.distance(l.at(i)) < at.distance(l.at(i)) {
+                            *at = p;
+                        }
+                    }
+                    if a != b {
+                        self.links.insert((a.min(b) as u32, a.max(b) as u32));
+                    }
+                }
+                self.nodes.push(points[0].at);
+                self.add_way(w.kind, self.nodes.len() - 1, points);
+            }
+        }
     }
 
     /// Turn after turn up the wall, as steep as a path can be, to a hut; from there steeper; and then no farther.

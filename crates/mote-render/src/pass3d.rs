@@ -372,7 +372,9 @@ impl Pass3d {
             // Size of a texel of the sun's maps in metres; lamps are near what they light.
             let texel = if *radius == 0.0 { 2.0 / m.row(0).truncate().length() / tile[2] as f32 } else { 0.0 };
             let coarse = Some(texel * s.env.coarse);
-            let calls = self.calls(gpu, meshes, s, &order, Pass::Shadow, 1, &mut insts, coarse, |d| d.casts && sees(d.center, d.radius) && (d.skinned || size_of_copy(meshes, d) > texel * s.env.coarse));
+            // On rough settings small things lose their shadows sooner than large ones their shape.
+            let small = texel * s.env.coarse.powf(1.5);
+            let calls = self.calls(gpu, meshes, s, &order, Pass::Shadow, 1, &mut insts, coarse, |d| d.casts && sees(d.center, d.radius) && (d.skinned || size_of_copy(meshes, d) > small));
             let mut sprites = vec![];
             for (d, r) in s.sprites.iter().zip(&sprite_ranges).filter(|(d, _)| d.casts && sees(d.center, d.radius)) {
                 sprites.push(self.sprite_call(gpu, tex, d, r.clone(), Pass::Shadow, 1));
@@ -382,10 +384,6 @@ impl Pass3d {
 
         // What the camera sees.
         let surface = if meshes.wire() { Pass::Wire } else { Pass::Main };
-        let mut main = self.calls(gpu, meshes, s, &order, surface, samples, &mut insts, None, |d| f.sees(d.center, d.radius));
-        // What is near first: it spares the light of what it hides.
-        main.sort_by(|a, b| a.depth.total_cmp(&b.depth));
-        let prepass = if wants_prepass { self.again(gpu, meshes, &main, Pass::Prepass) } else { vec![] };
         // What stands between the camera and the places that should stay in sight.
         let places: Vec<(Vec3, f32)> = s.cam.reveal.iter().filter(|r| r.w > 0.0).map(|r| (r.truncate(), r.w)).collect();
         let hides = |c: Vec3, r: f32| {
@@ -395,6 +393,12 @@ impl Pass3d {
                 along - r < far && (p - dir * along).length() < r + wide * VEIL_REACH
             })
         };
+        // Houses that open for someone hide nothing.
+        let covers = crate::covers::Covers::new(&s.cam, s.solids.iter().filter(|b| !hides(b.center(), b.radius())));
+        let mut main = self.calls(gpu, meshes, s, &order, surface, samples, &mut insts, None, |d| f.sees(d.center, d.radius) && !covers.hides(d.center, d.radius));
+        // What is near first: it spares the light of what it hides.
+        main.sort_by(|a, b| a.depth.total_cmp(&b.depth));
+        let prepass = if wants_prepass { self.again(gpu, meshes, &main, Pass::Prepass) } else { vec![] };
         let veil = if places.is_empty() || surface == Pass::Wire {
             vec![]
         } else {
@@ -669,9 +673,11 @@ impl Pass3d {
         plan.texel = 1.0 / size as f32;
         if let Some((dir, distance)) = sun {
             let c = &s.cam;
-            let end = (distance * reach).min(c.far);
             // Nothing is spent on empty air in front of the camera. In steps, so that edges keep still while it moves.
-            let nearest = s.draws.iter().filter(|d| view.sees(d.center, d.radius)).map(|d| nearest(meshes, c, d)).fold(end * 0.7, f32::min);
+            let nearest = s.draws.iter().filter(|d| view.sees(d.center, d.radius)).map(|d| nearest(meshes, c, d)).fold(c.far * 0.5, f32::min);
+            // However far away all of it is, the nearest things keep their shadows: seen from high above, a town without
+            // any would look like a toy.
+            let end = (distance * reach).max(nearest * 2.0).min(c.far);
             let near = c.near.max(2f32.powf((nearest.max(1e-3).log2() * 2.0).floor() / 2.0)).min(end * 0.7);
             let start = near.max(end * 0.004);
             plan.distance = end;
