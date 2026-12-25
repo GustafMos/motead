@@ -7,7 +7,7 @@ import { startScripts, connectEngine } from "./mote-script.js";
 const config = JSON.parse(document.getElementById("mote-config").textContent);
 const canvas = document.getElementById("game");
 const typing = document.getElementById("typing");
-const at = (file) => new URL(`${file}?v=${config.build}`, import.meta.url);
+const at = (file) => new URL(`${file}?v=${config.builds[file] ?? config.build}`, import.meta.url);
 const query = new URLSearchParams(location.search);
 
 // ---------------------------------------------------------------- messages
@@ -121,15 +121,15 @@ async function open() {
   const scripted = query.has("mote-scripted") ? await (await fetch(query.get("mote-scripted"))).text() : "";
   const player = await import(at("mote_player.js"));
   // Errors of one part must not wait for the others.
-  const [engine, pack] = await Promise.all([
+  const [engine, packs] = await Promise.all([
     player.default({ module_or_path: load("mote_player_bg.wasm", "application/wasm") }),
-    load("game.pack", "application/octet-stream").then((r) => r.arrayBuffer()),
+    Promise.all(config.packs.map((p) => load(p, "application/octet-stream").then((r) => r.arrayBuffer()))),
     config.scripts && startScripts(new URL("./_framework/dotnet.js", import.meta.url).href),
     openStore().then((s) => (globalThis.__moteStore = s)),
   ]);
   if (config.scripts) connectEngine(engine);
   fit();
-  const page = await player.start(canvas, new Uint8Array(pack), config.scripts, scripted, config.talk ? 0 : 64);
+  const page = await player.start(canvas, config.packs, packs.map((p) => new Uint8Array(p)), config.scripts, scripted, config.talk ? 0 : 64);
   document.getElementById("loading").remove();
   play(page, scripted !== "");
 }

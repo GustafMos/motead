@@ -13,6 +13,7 @@ mod files;
 mod game;
 #[cfg(all(feature = "net", not(target_arch = "wasm32")))]
 pub mod net;
+pub mod packs;
 #[cfg(not(target_arch = "wasm32"))]
 mod reload;
 mod store;
@@ -28,7 +29,7 @@ impl Renderer {
     fn invalidate(&mut self, _: &str) {}
 }
 
-pub use assets::{build_pack, PackAssets};
+pub use packs::{build_pack, PackAssets};
 pub use game::{Applied, Game, Options, Perf, Storage};
 #[cfg(not(target_arch = "wasm32"))]
 pub use reload::{Change, ScriptState};

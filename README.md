@@ -17,6 +17,10 @@ mote play                                              # F1 opens the chat when 
 mote export web                                        # or linux, windows, macos, host
 ```
 
+**Small updates by default.** Change one line and players download about that, not the whole game: on Steam, and from your
+own web host with `mote publish`. `mote compare old/ new/` tells the size of an update and its causes before
+it goes out. [docs/UPDATES.md](docs/UPDATES.md) says how, and what it cannot do.
+
 Keep the clone: the command finds the C# library and builds releases from it. On Linux, building needs the
 packages `libasound2-dev`, `libudev-dev` and `pkg-config`.
 

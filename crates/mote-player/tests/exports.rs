@@ -114,6 +114,80 @@ fn a_web_release_plays_like_the_project() {
     }
 }
 
+/// The same project gives the same release, and a small change a small update, in every way that updates take.
+#[test]
+fn small_changes_are_small_updates() {
+    let root = game("fall", "updates/fall");
+    let noise = |seed: u32, n: usize| -> Vec<u8> { (0..n as u32).scan(seed, |s, _| { *s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); Some((*s >> 24) as u8) }).collect() };
+    std::fs::create_dir_all(root.join("art")).unwrap();
+    for i in 0..30 {
+        std::fs::write(root.join(format!("art/{i:02}.bin")), noise(i, 900_000)).unwrap();
+    }
+    std::fs::write(root.join("words.txt"), "Good morning.\n".repeat(50)).unwrap();
+    // The program is not what this is about.
+    let program = root.join("dist/program");
+    std::fs::create_dir_all(root.join("dist")).unwrap();
+    std::fs::write(&program, noise(99, 3_000_000)).unwrap();
+    let o = ExportOptions { player: Some(program), force: true, ..Default::default() };
+    let make = |name: &str| {
+        let out = root.join("dist").join(name);
+        export(&root, "linux", &out, &o).unwrap();
+        out
+    };
+    let one = make("one");
+    let same = compare(&one, &make("same")).unwrap();
+    assert!(same.causes.is_empty() && same.shop == 0 && same.removed == 0, "{same}");
+
+    std::fs::write(root.join("words.txt"), format!("{}Good night.\n", "Good morning.\n".repeat(50))).unwrap();
+    let text = compare(&one, &make("text")).unwrap();
+    println!("{text}");
+    assert!(text.size > 29_000_000 && text.shop < 2_200_000 && text.shop_in_place < 2_200_000 && text.own < 500_000, "{text}");
+    assert!(text.causes[0].name == "words.txt" && !text.causes[0].added, "{text}");
+
+    std::fs::write(root.join("art/07.bin"), noise(1000, 950_000)).unwrap();
+    std::fs::remove_file(root.join("art/20.bin")).unwrap();
+    std::fs::write(root.join("art/new.bin"), noise(1001, 10_000)).unwrap();
+    let art = compare(&root.join("dist/text"), &make("art")).unwrap();
+    println!("{art}");
+    assert_eq!(art.removed, 1);
+    assert!(art.causes[..2].iter().any(|c| c.name == "art/07.bin" && !c.added));
+    assert!(art.causes.iter().any(|c| c.name == "art/new.bin" && c.added));
+    assert!(art.shop < 6_500_000 && art.own < 1_800_000, "{art}");
+
+    // An export over an earlier one says it by itself, and leaves nothing behind.
+    let r = export(&root, "linux", &root.join("dist/one"), &o).unwrap();
+    assert!(r.notes[0].starts_with("update from the release that was here before: "), "{:?}", r.notes);
+    assert!(std::fs::read_dir(root.join("dist")).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".before")));
+
+    // The commands: two versions on a web host, and a copy that follows.
+    let word = |p: &str| root.join("dist").join(p).to_string_lossy().into_owned();
+    let run = |f: fn(&[String]) -> Result<String, String>, a: &[String]| f(a).unwrap();
+    println!("{}", run(publish_command, &[word("text"), word("web")]));
+    println!("{}", run(update_command, &[word("web"), word("Installed")]));
+    println!("{}", run(publish_command, &[word("art"), word("web"), "--version".into(), "2".into()]));
+    let said = run(update_command, &[word("web"), word("Installed")]);
+    assert!(said.contains("is version 2 now"), "{said}");
+    assert!(compare(&root.join("dist/art"), &root.join("dist/Installed")).unwrap().causes.is_empty());
+    assert!(update_command(&[word("web"), root.join("art").to_string_lossy().into_owned()]).unwrap_err().contains("not a release"));
+}
+
+/// Otherwise each developer's computer would make another update.
+#[test]
+fn scripts_are_the_same_wherever_they_are_compiled() {
+    if !ready() {
+        return;
+    }
+    let make = |place: &str| {
+        let root = game("coins", place);
+        let r = mote_script::project::publish_native(&root, &mote_script::project::host_rid(), false).unwrap();
+        assert!(r.ok, "{:?}", r.diagnostics);
+        std::fs::read(r.assembly).unwrap()
+    };
+    let (a, b) = (make("same/here"), make("same/in another folder"));
+    let different = a.iter().zip(&b).filter(|(x, y)| x != y).count();
+    assert!(a.len() == b.len() && different == 0, "{} and {} bytes, {different} of them different", a.len(), b.len());
+}
+
 /// Both use the same player: the second must not build it anew while the first still reads it.
 #[test]
 fn two_web_exports_at_once() {

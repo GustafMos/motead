@@ -5,19 +5,24 @@
 mod bundle;
 mod ci;
 mod command;
+mod compare;
 mod console;
 mod licenses;
 mod player;
+mod updates;
 mod verify;
 
 pub use ci::workflow;
 pub use command::{command, HELP};
+pub use compare::{amount, compare, Cause, Comparison};
 pub use console::{console_check, console_main, ConsoleReport, Memory};
 pub use player::{player, web_player};
+pub use updates::{compare_command, publish_command, update_command};
 pub use verify::{exercise, in_browser, reference, verify, WebHost};
 
 use mote_core::{AssetSource, Settings};
 use mote_runtime::assets::DirAssets;
+use mote_runtime::packs::Content;
 use mote_script::project;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -112,7 +117,7 @@ pub fn export(root: &Path, target: &str, out: &Path, options: &ExportOptions) ->
     if !options.force {
         gate(root)?;
     }
-    prepare_out(root, out)?;
+    let before = prepare_out(root, out)?;
     let mut job = Job { root, out, slug: slug(&settings.name), settings, options, notes: vec![] };
     if target == "web" { bundle::web(&mut job, has_scripts)? } else { bundle::desktop(&mut job, target, has_scripts)? }
     std::fs::write(out.join(licenses::FILE), licenses::text(root, &job.settings, has_scripts, has_scripts && options.dev && target != "web")).map_err(|e| format!("{}: {e}", out.display()))?;
@@ -120,6 +125,12 @@ pub fn export(root: &Path, target: &str, out: &Path, options: &ExportOptions) ->
     let mut report = Report { target: target.into(), dir: out.into(), notes: job.notes, ..Default::default() };
     list(out, "", &mut report.files);
     report.bytes = report.files.values().sum();
+    if let Some(b) = &before {
+        // Whoever releases often sees at once when something makes the update large. No reason to fail.
+        if let Ok(c) = compare(&b.0, out) {
+            report.notes.insert(0, format!("update from the release that was here before: {}", c.short()));
+        }
+    }
     if options.archive || target == "web" {
         let name = format!("{}-{}-{target}", job.slug, slug(&job.settings.version.replace('.', "-")).replace('-', "."));
         // Archives of Unix systems keep the mark that makes a file a program.
@@ -157,10 +168,23 @@ fn has_scripts(root: &Path) -> Result<bool, String> {
     Ok(DirAssets(root.into()).scan().keys().any(|f| f.ends_with(".cs")))
 }
 
+/// The release that was in a folder before, set aside to compare. It goes when this is dropped.
+#[derive(Debug)]
+struct Before(PathBuf);
+impl Drop for Before {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Above this many bytes a second copy of a release takes too much room and time without being asked for.
+const COMPARED: u64 = 4 << 30;
+
 /// An empty folder. Only one that an earlier export made is ever emptied.
-fn prepare_out(root: &Path, out: &Path) -> Result<(), String> {
+fn prepare_out(root: &Path, out: &Path) -> Result<Option<Before>, String> {
     const MARK: &str = ".mote-export";
     let err = |e: std::io::Error| format!("{}: {e}", out.display());
+    let mut before = None;
     if out.exists() {
         let full = mote_script::project::real_path(out).map_err(err)?;
         if root.starts_with(&full) {
@@ -171,12 +195,23 @@ fn prepare_out(root: &Path, out: &Path) -> Result<(), String> {
         if !empty && !mark.is_file() {
             return Err(format!("{} is not empty and was not made by an export; delete it or choose another output folder", out.display()));
         }
-        std::fs::remove_dir_all(&full).map_err(err)?;
+        let mut there = BTreeMap::new();
+        list(&full, "", &mut there);
+        let aside = mark.with_extension("before");
+        if !empty && there.values().sum::<u64>() <= COMPARED {
+            // Left over from an export that was stopped.
+            let _ = std::fs::remove_dir_all(&aside);
+            before = std::fs::rename(&full, &aside).ok().map(|()| Before(aside));
+        }
+        if before.is_none() {
+            std::fs::remove_dir_all(&full).map_err(err)?;
+        }
     }
     std::fs::create_dir_all(out).map_err(err)?;
     let full = mote_script::project::real_path(out).map_err(err)?;
     let name = full.file_name().ok_or("choose a folder with a name for the output")?.to_string_lossy().into_owned();
-    std::fs::write(full.with_file_name(format!("{MARK}-{name}")), "This folder is replaced by every export.\n").map_err(err)
+    std::fs::write(full.with_file_name(format!("{MARK}-{name}")), "This folder is replaced by every export.\n").map_err(err)?;
+    Ok(before)
 }
 
 /// A name for files and programs.
@@ -219,18 +254,35 @@ fn texts(root: &Path, all: &[String]) -> Vec<String> {
     all.iter().filter(|f| TEXT.contains(&ext(f).as_str())).filter_map(|f| std::fs::read_to_string(root.join(f)).ok()).collect()
 }
 
-/// The files a player needs, as one pack.
-fn pack(root: &Path, settings: &Settings, notes: &mut Vec<String>) -> Result<Vec<u8>, String> {
+/// The files a player needs.
+fn pack(root: &Path, settings: &Settings, notes: &mut Vec<String>) -> Result<BTreeMap<String, Content>, String> {
     let mut files = files(root, settings, false, notes)?;
     // Stands for the scripts when two computers compare whether they have the same game.
-    files.insert(mote_runtime::net::SCRIPTS_ID.into(), mote_runtime::net::scripts_id(&DirAssets(root.into())).into_bytes());
-    Ok(mote_runtime::build_pack(files.iter().map(|(n, d)| (n.as_str(), d.as_slice()))))
+    files.insert(mote_runtime::net::SCRIPTS_ID.into(), Content::Here(mote_runtime::net::scripts_id(&DirAssets(root.into())).into_bytes()));
+    Ok(files)
+}
+
+/// The same packs as on disk, for releases that cannot read from it.
+fn packs_in_memory(files: &BTreeMap<String, Content>, large: u64) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut all = vec![];
+    for (name, content) in files {
+        let mut data = vec![];
+        content.write(&mut data)?;
+        all.push((name.as_str(), data));
+    }
+    Ok(mote_runtime::packs::build_packs(all.iter().map(|(n, d)| (*n, &d[..])), large))
 }
 
 /// The files that belong to a release. With `open` also those that only a developer needs, except what `exclude` names.
-fn files(root: &Path, settings: &Settings, open: bool, notes: &mut Vec<String>) -> Result<BTreeMap<String, Vec<u8>>, String> {
+fn files(root: &Path, settings: &Settings, open: bool, notes: &mut Vec<String>) -> Result<BTreeMap<String, Content>, String> {
     let assets = DirAssets(root.into());
-    let all: Vec<String> = assets.list();
+    let scan = assets.scan();
+    let all: Vec<String> = scan.keys().cloned().collect();
+    // Moves are not where their name says.
+    let content = |f: &String| match f.strip_prefix("packs/") {
+        Some(_) => assets.read(f).map(|d| Content::Here(d.to_vec())).ok_or_else(|| format!("{f}: cannot be read")),
+        None => Ok(Content::There(root.join(f), scan[f].0)),
+    };
     let texts = texts(root, &all);
     let tools = mote_link::tools()?;
     let mut files = BTreeMap::new();
@@ -238,20 +290,20 @@ fn files(root: &Path, settings: &Settings, open: bool, notes: &mut Vec<String>) 
         let work = open && OPEN.contains(&ext(f).as_str());
         // Without its scripts the game would not compile again, and the editor of scenes needs its list.
         if work && ext(f) == "cs" || open && f == SHELF {
-            files.insert(f.clone(), assets.read(f).ok_or_else(|| format!("{f}: cannot be read"))?.to_vec());
+            files.insert(f.clone(), content(f)?);
             continue;
         }
         if mote_link::make::is_source(&tools, f) || !work && SOURCES.contains(&ext(f).as_str()) || f.ends_with("LICENSE") || settings.export.exclude.iter().any(|p| mote_import::matches(p, f)) {
             continue;
         }
-        let data = assets.read(f).ok_or_else(|| format!("{f}: cannot be read"))?.to_vec();
-        if let Some(name) = f.strip_prefix("packs/").and_then(|n| n.strip_suffix(".moves")) {
-            if !settings.packs.only.iter().any(|p| p == name) && !uses_pack(name, &data, &texts) {
+        let data = content(f)?;
+        if let (Some(name), Content::Here(data)) = (f.strip_prefix("packs/").and_then(|n| n.strip_suffix(".moves")), &data) {
+            if !settings.packs.only.iter().any(|p| p == name) && !uses_pack(name, data, &texts) {
                 continue;
             }
             notes.push(format!("animation pack {name} is in the release ({} KB)", data.len() / 1024));
         }
-        files.extend(mote_import::made(root, f));
+        files.extend(mote_import::made(root, f).into_iter().map(|(n, d)| (n, Content::Here(d))));
         files.insert(f.clone(), data);
     }
     for p in &settings.export.exclude {
@@ -264,18 +316,18 @@ fn files(root: &Path, settings: &Settings, open: bool, notes: &mut Vec<String>) 
             return Err(format!("mote.toml: [packs] only names `{p}`, which is not in the engine's folder. {}", mote_model::moves::GET));
         }
     }
-    let mut unused: Vec<(usize, &String)> = vec![];
+    let mut unused: Vec<(u64, &String)> = vec![];
     for (f, data) in &files {
         let name = f.rsplit('/').next().unwrap_or(f);
         let stem = name.rsplit_once('.').map_or(name, |s| s.0);
         // Names built by scripts, as in $"art/{kind}.png", still mention a part.
         if ASSETS.contains(&ext(f).as_str()) && !texts.iter().any(|t| t.contains(name) || t.contains(stem)) {
-            unused.push((data.len(), f));
+            unused.push((data.size(), f));
         }
     }
     unused.sort_by(|a, b| b.cmp(a));
     if !unused.is_empty() {
-        let kb: usize = unused.iter().map(|u| u.0).sum::<usize>() / 1024;
+        let kb = unused.iter().map(|u| u.0).sum::<u64>() / 1024;
         let names: Vec<&str> = unused.iter().take(8).map(|u| u.1.as_str()).collect();
         notes.push(format!("{} files ({kb} KB) are packed although no scene, page or script names them: {}{}. If they are not needed, list them in mote.toml under [export] exclude", unused.len(), names.join(", "), if unused.len() > 8 { ", ..." } else { "" }));
     }

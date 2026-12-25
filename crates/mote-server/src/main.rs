@@ -67,10 +67,10 @@ fn open(a: &Args) -> Result<Game, String> {
     if a.what.is_dir() {
         return Game::open(&a.what, o);
     }
-    let data = std::fs::read(&a.what).map_err(|e| format!("{}: {e}", a.what.display()))?;
+    let assets = Rc::new(mote_runtime::PackAssets::open_file(&a.what)?);
     let scripts = a.what.with_file_name(if cfg!(windows) { "scripts.dll" } else if cfg!(target_os = "macos") { "scripts.dylib" } else { "scripts.so" });
     let host = if scripts.is_file() { Some(Rc::new(CSharpHost::new(NativeLibrary::load(&scripts)?)?)) } else { None };
-    Game::from_pack(data.into(), host, o)
+    Game::from_assets(assets, host, o)
 }
 
 fn run(a: &Args) -> Result<(), String> {
