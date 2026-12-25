@@ -79,6 +79,10 @@ pub mod kind {
     pub const DRY: f32 = 0.9;
     /// Large slabs and hewn blocks of quays.
     pub const SLAB: f32 = 0.95;
+    /// Rough stone that stands in water, `uv.y` metres above it: footings, boulders, the lowest steps.
+    pub const WET: f32 = 0.85;
+    /// Masonry like `STONE` that stands in water, `uv.y` metres above it.
+    pub const PIER: f32 = 0.87;
 
     pub const STEM: f32 = 0.0;
     /// Limbs and branches inside the leaves.
@@ -786,6 +790,10 @@ impl Build {
         let n = self.v.len();
         self.v[n - 4..].iter_mut().for_each(|v| v.uv = [own, -60.0]);
     }
+    /// All that was made since the vertex `first` stands in water of this level.
+    fn wet(&mut self, first: usize, own: f32, level: f32) {
+        self.v[first..].iter_mut().for_each(|v| v.uv = [own, v.position[1] - level]);
+    }
     /// A round body on `m` from pairs of height and radius, from one end to the other.
     fn lathe(&mut self, m: Vec3, rings: &[(f32, f32)], color: [u8; 4]) {
         const N: usize = 9;
@@ -1064,11 +1072,54 @@ fn on_islands(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
                 let half = s.half as f64;
                 let run = |a: DVec2| (a - isle.at).dot(along) as f32;
                 let wall = paint("#bab4a6", 0.95, kind::SLAB);
-                for (a, z) in [(on(0.0, half), on(1.0, half)), (on(1.0, -half), on(0.0, -half))].into_iter().chain((j == 0 && ends[0].is_none()).then(|| (on(0.0, -half), on(0.0, half)))).chain((j + 1 == parts && ends[1].is_none()).then(|| (on(1.0, half), on(1.0, -half)))) {
+                let faces: Vec<_> = [(on(0.0, half), on(1.0, half)), (on(1.0, -half), on(0.0, -half))].into_iter().chain((j == 0 && ends[0].is_none()).then(|| (on(0.0, -half), on(0.0, half)))).chain((j + 1 == parts && ends[1].is_none()).then(|| (on(1.0, half), on(1.0, -half)))).collect();
+                for &(a, z) in &faces {
                     let (low, high, long) = (-5.0, s.y + 0.04, a.distance(z) as f32);
                     let begin = if (z - a).dot(along).abs() > 1.0 { run(a) } else { 0.0 };
                     let end = begin + if (z - a).dot(along) < -1.0 { -long } else { long };
                     b.quad([at(a, low), at(z, low), at(z, high), at(a, high)], [Vec2::new(begin, low), Vec2::new(end, low), Vec2::new(end, high), Vec2::new(begin, high)], wall, [0.55, 0.55, 1.0, 1.0]);
+                }
+                // The wall stands on a footing of rough blocks that looks out of the water, no two of them alike.
+                for (a, z) in faces.into_iter().filter(|_| k.0 <= ROCKS) {
+                    let (way, long) = ((z - a).normalize_or(DVec2::X), a.distance(z));
+                    let out = if way.perp().dot((a + z) / 2.0 - m) > 0.0 { way.perp() } else { -way.perp() };
+                    let mut done = 0.0;
+                    while done < long {
+                        let own = crate::noise::hash(land.seed ^ 0x7e6, ((a.x + way.x * done) * 8.0) as i64, ((a.y + way.y * done) * 8.0) as i64);
+                        let g = |s: u32| (own >> s & 255) as f64 / 255.0;
+                        let wide = (0.9 + 0.9 * g(0)).min(long - done);
+                        let c = a + way * (done + wide / 2.0);
+                        done += wide;
+                        // One is gone here and there, and on a beach there is none.
+                        if g(8) < 0.06 || land.relief.base(c + out * 0.8) > 0.3 {
+                            continue;
+                        }
+                        let turn = way.rotate(DVec2::from_angle((g(16) - 0.5) * 0.07));
+                        let v3 = |p: DVec2| Vec3::new(p.x as f32, 0.0, p.y as f32);
+                        let (deep, first) = (0.2 + 0.13 * g(24), b.v.len());
+                        let c = c + out * (deep * 0.6 - 0.05);
+                        b.block(at(c, 0.0), v3(turn * (wide / 2.0 - 0.015)), v3(turn.perp() * deep), -2.0, 0.2 + 0.2 * g(32) as f32, paint("#958c79", 0.75 + 0.4 * g(40) as f32, kind::WET), paint("#a0988a", 0.8 + 0.3 * g(40) as f32, kind::WET));
+                        // The sea has worn its upper corners, each in its own way.
+                        let (c, high) = (at(c, 0.0), 0.2 + 0.2 * g(32) as f32);
+                        for v in b.v[first..].iter_mut().filter(|v| v.position[1] > 0.0) {
+                            let p = Vec3::from(v.position) - c;
+                            let corner = (p.dot(d) > 0.0) as u32 * 8 + (p.dot(side) > 0.0) as u32 * 16;
+                            let front = v3(out);
+                            let worn = v3(way) * p.dot(v3(way)) * -0.07 + front * p.dot(front).max(0.0) * -0.4;
+                            v.position = (c + p + worn * g(corner + 3) as f32).with_y(high - 0.12 * g(corner + 21) as f32).to_array();
+                        }
+                        b.wet(first, g(48) as f32 * 40.0, 0.0);
+                    }
+                }
+                // On every sixth piece of a mole stairs lead down to the boats, along the wall.
+                let stairs = s.half > 2.0 && s.half <= 3.5 && j % 6 == 5 && j + 1 < parts;
+                if stairs && k.0 <= ROCKS {
+                    for i in 0..8 {
+                        let (high, first) = (s.y - 0.17 - 0.24 * i as f32, b.v.len());
+                        let c = at(m, 0.0) - side * (s.half + 0.5) + d * (i as f32 * 0.34 - 1.4);
+                        b.block(c, d * if i == 7 { 0.55 } else { 0.175 }, side * 0.55, -2.0, high, paint("#a89f8d", 0.8 + 0.05 * (i % 3) as f32, kind::WET), paint("#bcb5a5", 0.95 - 0.04 * (i % 3) as f32, kind::WET));
+                        b.wet(first, i as f32 * 3.0, 0.0);
+                    }
                 }
                 // On top `uv.y` is how far the water's edge is, where a row of long stones lies, and red how near a wall is.
                 let land_side = [1.0, -1.0].map(|w| land.height(on(0.5, w * (half + 2.5))) > s.y - 0.8);
@@ -1094,8 +1145,13 @@ fn on_islands(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
                     let out = if c % 2 == 0 { 1.0 } else { -1.0 } * (s.half + 0.3 + 2.2 * g(0) * g(8));
                     let r = 0.45 + 0.75 * g(16);
                     let q = at(m, 0.7 - 1.1 * (out.abs() - s.half - 0.3) - 0.4 * g(24)) + side * out + d * (g(32) - 0.5) * 8.6;
+                    if stairs && out < 0.0 && (g(32) - 0.5).abs() * 8.6 < 3.4 {
+                        continue;
+                    }
                     let turn = Vec3::new(g(40) - 0.5, 0.0, g(48) - 0.5).normalize_or(Vec3::X);
-                    b.chunk(q, turn, Vec3::new(r * 1.25, r * 0.8, r), own, paint("#a9a497", 0.8, kind::FLAT), paint("#bdb8ab", 0.9, kind::FLAT));
+                    let first = b.v.len();
+                    b.chunk(q, turn, Vec3::new(r * 1.25, r * 0.8, r), own, paint("#a9a497", 0.75 + 0.2 * g(4), kind::WET), paint("#bdb8ab", 0.9, kind::WET));
+                    b.wet(first, g(12) * 40.0, 0.0);
                 }
                 // Something to tie a boat to.
                 let post = at(m, 0.0) + side * (s.half - 0.45);
@@ -1508,7 +1564,18 @@ fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>, models: bo
         }
         let below = land.relief.base((p + q) / 2.0).min((y.0 + y.1) / 2.0 - 2.0) - 4.0;
         let m = (lp + lq) / 2.0;
-        b.block(Vec3::new(m.x, 0.0, m.z), along.normalize_or(Vec3::Z) * 0.8, side * 0.9, below, m.y - 1.0, stone(0.8), stone(0.8));
+        let c = (p + q) / 2.0;
+        // In a river it stands on a footing, and what grows there climbs up.
+        if let Some(level) = land.relief.rivers_at(c).filter(|r| r.1 < r.0[0].half).map(|(r, _, t)| lerp(r[0].level, r[1].level, t)).reduce(f32::max).filter(|l| *l < m.y - 1.0) {
+            let (first, way) = (b.v.len(), along.normalize_or(Vec3::Z));
+            b.block(Vec3::new(m.x, 0.0, m.z), way * 0.8, side * 0.9, below, m.y - 1.0, paint("#a39c8c", 0.8, kind::PIER), stone(0.8));
+            b.v[first..first + 16].iter_mut().for_each(|v| v.uv[1] -= level);
+            let first = b.v.len();
+            b.block(Vec3::new(m.x, 0.0, m.z), way * 1.15, side * 0.9 + side.normalize_or(Vec3::X) * 0.4, below, level + 0.18, paint("#8d8778", 0.75, kind::WET), paint("#979080", 0.8, kind::WET));
+            b.wet(first, (c.x + c.y).rem_euclid(40.0) as f32, level);
+        } else {
+            b.block(Vec3::new(m.x, 0.0, m.z), along.normalize_or(Vec3::Z) * 0.8, side * 0.9, below, m.y - 1.0, stone(0.8), stone(0.8));
+        }
     };
     for i in land.near_roads.within(corner, corner + size) {
         let (w, j) = land.road_pieces[i as usize];
@@ -1530,13 +1597,16 @@ fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>, models: bo
             // Broken off unevenly, course by course, on a footing that stands a little out of the water.
             let (h, m) = (crate::noise::hash(land.seed ^ 0x7d0, p.0.x as i64, p.0.y as i64), local(p.0, 0.0));
             let level = land.relief.rivers_at(p.0).map(|r| r.0[0].level).reduce(f32::max).unwrap_or(p.1);
-            b.block(m, along * 1.35, side * 3.7, level - 0.8, level + 0.16, stone(0.7), stone(0.6));
-            b.plain_top(1.0);
+            let first = b.v.len();
+            b.block(m, along * 1.35, side * 3.7, level - 0.8, level + 0.16, paint("#8d8778", 0.75, kind::WET), paint("#979080", 0.7, kind::WET));
+            b.wet(first, 1.0, level);
             for i in 0..3u64 {
                 let up = (p.1 + (h >> (i * 6) & 63) as f32 / 28.0 - 1.0).max(level + 0.5 + (h >> (i * 4) & 7) as f32 * 0.12);
                 let at = m + side * (i as f32 - 1.0) * 2.1;
-                b.block(at, along * 0.86, side * 1.06, level - 0.8, up, stone(0.8), stone(0.65));
+                let first = b.v.len();
+                b.block(at, along * 0.86, side * 1.06, level - 0.8, up, paint("#a39c8c", 0.8, kind::PIER), stone(0.65));
                 b.plain_top(i as f32 + 2.0);
+                b.v[first..first + 16].iter_mut().for_each(|v| v.uv[1] -= level);
                 // What is left of the next course.
                 for j in 0..6u64 {
                     let own = crate::noise::hash(h, i as i64, j as i64);
