@@ -45,6 +45,8 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.houses", sig: "(point: Vec3, radius: Float) -> List", doc: "Houses as maps: id, kind, style (kind of the recipe, which can be a variety of another), position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls." },
     GlobalDef { name: "land.show_house", sig: "(id: Int, visible: Bool = true)", doc: "Leave a house out of the picture near the camera, because the game shows its rooms or a model instead." },
     GlobalDef { name: "land.mow", sig: "(point: Vec3, radius: Float, stubble: Bool = false)", doc: "No grass, flowers, bushes or crops are drawn this near to a point any more, because something stands there, or with `stubble` because grain was cut. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point." },
+    GlobalDef { name: "land.wear", sig: "(houses: List, much: List)", doc: "How worn houses are, 0 to 1, one number for each id: the shader of `near_houses` reads it as `custom.x`, for cracks and fallen plaster. At 1 the house came down, and near and far only broken walls around rubble are drawn. Only for the picture and not part of saves: call it again after loading." },
+    GlobalDef { name: "land.mark", sig: "(squares: List, much: List)", doc: "Mark squares of 64 m, each given by a point in it, with a number from 0 to 1, such as how badly a fire has burnt them. Neighbours flow into each other. Shaders of ground, plants, rocks and trees read it as `in.mark` (single trees as `custom.z`), and most marked trees stand without leaves, see LAND.md. Only for the picture and not part of saves: call it again after loading." },
     GlobalDef { name: "land.build", sig: "(works: List)", doc: "What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with `kind`: \"road\" or \"track\" with `points` along its middle and `width`, or `widths` at the points (towards 0 it fades into the ground); roads that meet become one surface, also with those of the land; \"floor\" with `position`, `size` and `turn` in degrees, level ground for a house at the height of the position; \"clear\" with the same, where no trees, boulders and crops are; \"paved\" too, set with stones as in a town. Part of saves." },
     GlobalDef { name: "land.road_near", sig: "(point: Vec3, radius: Float) -> Map", doc: "The nearest place on the middle of a road or street of the land itself, not of what was built: `position`, `along` (its direction), `width`, `kind` (\"road\" or \"track\"). Empty when there is none so near." },
     GlobalDef { name: "land.trees", sig: "(point: Vec3, radius: Float) -> List", doc: "Trees as maps: id, kind, position, size. Felled ones are left out." },
@@ -441,6 +443,15 @@ impl Lands {
             "land.show_house" => {
                 let id = u32::try_from(a[0].as_i64()).ok().filter(|i| (*i as usize) < land.houses.len()).ok_or_else(|| format!("{func}: there is no house {}", a[0].as_i64()))?;
                 if a[1].as_bool() { self.hidden.remove(&id) } else { self.hidden.insert(id) };
+                return Ok(Value::Nil);
+            }
+            "land.wear" => {
+                let houses = a[0].as_list().iter().zip(a[1].as_list()).filter_map(|(i, v)| Some((u32::try_from(i.as_i64()).ok().filter(|i| (*i as usize) < land.houses.len())?, v.as_f32())));
+                self.view.get_mut().wear(&land, houses);
+                return Ok(Value::Nil);
+            }
+            "land.mark" => {
+                self.view.get_mut().mark(a[0].as_list().iter().zip(a[1].as_list()).map(|(p, v)| (flat(p.as_vec3()), v.as_f32())));
                 return Ok(Value::Nil);
             }
             "land.mow" => {
