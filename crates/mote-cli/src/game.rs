@@ -28,6 +28,10 @@ GAMES (in a project folder, or with --project <dir>)
   mote mcp [dir]               MCP server on stdin/stdout, for .mcp.json
   mote build                   compile the C# scripts
   mote export <target>         release for web, windows, macos, linux; `mote export --help`
+  mote compare <old release> <new release>   how large the update is for players, and why
+  mote publish <release> <folder> [--version v] [--news text]
+                               add a release to a folder for a web host, from which copies update themselves
+  mote update <folder> <installed release>   what such a copy does (docs/UPDATES.md)
   mote packs [words]           animation packs in the engine's folder and their moves
   mote steam                   the game's Steam: library, sign-in, names, cloud
   mote doctor                  what this computer lacks
@@ -74,6 +78,9 @@ pub fn main(args: &[String]) -> Option<ExitCode> {
         "stop" => root().and_then(|r| stop(&r)),
         "build" => root().and_then(|r| build(&r)),
         "export" => export(project, rest),
+        "compare" => compare(rest),
+        "publish" => publish(rest),
+        "update" => update(rest),
         "packs" => packs(root().ok(), rest),
         "steam" => root().and_then(|r| mote_player::steam_report(&r)).map(|t| println!("{t}")),
         "doctor" => doctor(project),
@@ -663,6 +670,37 @@ fn export(project: Option<PathBuf>, a: &[String]) -> Res {
     }
     println!("{}", mote_player::export::command(&a)?.trim_end());
     Ok(())
+}
+
+#[cfg(feature = "player")]
+fn updates(done: Result<String, String>) -> Res {
+    println!("{}", done?.trim_end());
+    Ok(())
+}
+#[cfg(feature = "player")]
+fn compare(a: &[String]) -> Res {
+    updates(mote_player::export::compare_command(a))
+}
+#[cfg(feature = "player")]
+fn publish(a: &[String]) -> Res {
+    updates(mote_player::export::publish_command(a))
+}
+#[cfg(feature = "player")]
+fn update(a: &[String]) -> Res {
+    updates(mote_player::export::update_command(a))
+}
+
+#[cfg(not(feature = "player"))]
+fn compare(_: &[String]) -> Res {
+    export(None, &[])
+}
+#[cfg(not(feature = "player"))]
+fn publish(_: &[String]) -> Res {
+    export(None, &[])
+}
+#[cfg(not(feature = "player"))]
+fn update(_: &[String]) -> Res {
+    export(None, &[])
 }
 
 #[cfg(not(feature = "player"))]

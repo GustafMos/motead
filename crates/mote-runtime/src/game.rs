@@ -1,6 +1,6 @@
 //! The `Game`: world, modules, scripts, and the timeline around them.
 
-use crate::assets::PackAssets;
+use crate::packs::PackAssets;
 use crate::timeline::{Abandoned, Course, Edit, Replay, ReplayError, Snap, Timeline};
 #[cfg(feature = "view")]
 use mote_core::draw::DrawList;

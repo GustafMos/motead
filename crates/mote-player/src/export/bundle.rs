@@ -1,7 +1,7 @@
 //! Laying out the files of a release.
 
 use super::{files, pack, player, scripts, web_player, Job};
-use crate::release::{ASSEMBLIES, DOTNET, PACK};
+use crate::release::{ASSEMBLIES, DOTNET};
 use mote_script::project;
 use std::io::Write;
 use std::path::Path;
@@ -58,11 +58,12 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
     };
     let data = pack(job.root, &job.settings, &mut job.notes)?;
     let icon = icon(job)?;
+    let packs = |to: &Path| std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display())).and_then(|()| mote_runtime::packs::write_packs(to, &data, mote_runtime::packs::LARGE));
     let (out, name) = (job.out, job.slug.clone());
     match target {
         "windows" => {
             write(&out.join(format!("{name}.exe")), brand(&read(&exe)?, job, &icon)?)?;
-            write(&out.join(PACK), data)?;
+            packs(out)?;
             if let Some(l) = library {
                 write(&out.join("scripts.dll"), read(&l)?)?;
             }
@@ -76,7 +77,7 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
         "macos" => {
             let contents = out.join(format!("{name}.app/Contents"));
             program(&exe, &contents.join("MacOS").join(&name))?;
-            write(&contents.join("Resources").join(PACK), data)?;
+            packs(&contents.join("Resources"))?;
             write(&contents.join("Resources/icon.icns"), icns(&icon)?)?;
             write(&contents.join("Info.plist"), plist(job))?;
             if let Some(l) = library {
@@ -87,7 +88,7 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
         }
         _ => {
             program(&exe, &out.join(&name))?;
-            write(&out.join(PACK), data)?;
+            packs(out)?;
             write(&out.join("icon.png"), png(&icon, 256)?)?;
             if let Some(l) = library {
                 write(&out.join("scripts.so"), read(&l)?)?;
@@ -123,7 +124,8 @@ fn open(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), String> {
     for (name, data) in std::mem::take(&mut all) {
         // The game knows moves by another name than the folder has.
         let name = name.strip_prefix("packs/").map(|n| format!(".mote/packs/{n}")).unwrap_or(name);
-        write(&there.join(name), data)?;
+        let to = there.join(name);
+        std::fs::create_dir_all(to.parent().unwrap_or(&there)).and_then(|()| std::fs::File::create(&to)).map_err(|e| format!("{}: {e}", to.display())).and_then(|mut f| data.write(&mut f))?;
     }
     if has_scripts {
         let rid = if target == "windows" { "win-x64".into() } else { project::host_rid() };
@@ -244,6 +246,9 @@ fn sign(job: &mut Job, app: &Path) {
 
 // ---------------------------------------------------------------- web
 
+/// Bytes of one pack on a page, about.
+const WEB_PACK: u64 = 8 << 20;
+
 pub fn web(job: &mut Job, has_scripts: bool) -> Result<(), String> {
     let (player, turn) = match &job.options.player {
         Some(p) => (p.clone(), None),
@@ -254,6 +259,8 @@ pub fn web(job: &mut Job, has_scripts: bool) -> Result<(), String> {
     let glue = read(&player.join("mote_player.js"))?;
     drop(turn);
     let data = pack(job.root, &job.settings, &mut job.notes)?;
+    // Browsers keep files that did not change since the last visit, so several small ones are better than one.
+    let packs = super::packs_in_memory(&data, WEB_PACK)?;
     let icon = icon(job)?;
     if has_scripts {
         let framework = scripts(project::publish_web(job.root, job.options.aot))?;
@@ -267,15 +274,16 @@ pub fn web(job: &mut Job, has_scripts: bool) -> Result<(), String> {
     let page = include_str!("../../web/page.js");
     let sound = include_str!("../../web/sound.js");
     let talk = if job.options.talk { include_str!("../../web/talk.js") } else { "" };
-    // In the addresses, so that no cache mixes two versions.
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for b in [&wasm[..], &glue, &data, page.as_bytes(), sound.as_bytes(), talk.as_bytes()].concat() {
-        hash = (hash ^ b as u64).wrapping_mul(0x0100_0000_01b3);
-    }
-    let (s, build) = (&job.settings, format!("{hash:016x}"));
+    // In the addresses, so that no cache mixes two versions, and none fetches again what is the same.
+    let hash = |data: &[u8]| mote_update::Id::of(data).to_string()[..16].to_string();
+    let mut builds: serde_json::Map<String, serde_json::Value> = [("mote_player_bg.wasm", &wasm[..]), ("mote_player.js", &glue), ("sound.js", sound.as_bytes()), ("talk.js", talk.as_bytes())].iter().map(|(n, d)| (n.to_string(), hash(d).into())).collect();
+    builds.extend(packs.iter().map(|(n, d)| (n.clone(), hash(d).into())));
+    let s = &job.settings;
+    let build = hash(format!("{}{}", serde_json::Value::from(builds.clone()), page).as_bytes());
     let mut config = serde_json::json!({
-        "name": s.name, "id": s.id, "version": s.version, "build": build, "scripts": has_scripts,
-        "size": [s.window.width, s.window.height], "sizes": {"wasm": wasm.len(), "pack": data.len()},
+        "name": s.name, "id": s.id, "version": s.version, "build": build, "builds": builds, "scripts": has_scripts,
+        "size": [s.window.width, s.window.height], "packs": packs.iter().map(|p| &p.0).collect::<Vec<_>>(),
+        "sizes": {"wasm": wasm.len(), "pack": packs.iter().map(|p| p.1.len()).sum::<usize>()},
     });
     if job.options.talk {
         config["talk"] = guide(&std::fs::read_to_string(job.root.join("talk.md")).unwrap_or_default());
@@ -291,7 +299,9 @@ pub fn web(job: &mut Job, has_scripts: bool) -> Result<(), String> {
     write(&out.join("mote_player.js"), glue)?;
     write(&out.join("mote_player_bg.wasm"), wasm)?;
     write(&out.join("mote-script.js"), read(&project::csharp_dir()?.join("web/mote-script.js"))?)?;
-    write(&out.join(PACK), data)?;
+    for (name, data) in packs {
+        write(&out.join(name), data)?;
+    }
     write(&out.join("icon.png"), png(&icon, 256)?)
 }
 

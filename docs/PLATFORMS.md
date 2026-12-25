@@ -24,7 +24,7 @@ mote export --check-console     see "Consoles"
 ```
 
 `mote export --help` lists the options. `mote check` must find no errors, or the export stops (`--force`). A release holds a player without agent server, hot reload and
-playtest (`mote-game`, or the page; `--dev` is the exception, see [PLAYTEST.md](PLAYTEST.md)), all project files in one `game.pack`, and the compiled scripts.
+playtest (`mote-game`, or the page; `--dev` is the exception, see [PLAYTEST.md](PLAYTEST.md)), all project files in `game.pack`, and the compiled scripts.
 Script sources, notes, tests and working files (`.cs .md .test .psd .blend` and similar) stay out;
 `[export] exclude = ["art/raw/*"]` in `mote.toml` leaves out more, and the report names large files that
 nothing seems to use. `window.icon` (square PNG) becomes the icon of window, program and page.
@@ -36,6 +36,9 @@ Linux, Windows                macOS                             Web
   scripts.so / .dll               Resources/game.pack icon.icns   mote-script.js _framework/   (scripts)
   icon.png (Linux)                Frameworks/scripts.dylib        game.pack icon.png
 ```
+
+Releases above 256 MB have more packs, `game-<folder>.pack`, beside `game.pack`; on the web from 8 MB on. How releases are laid
+out so that updates stay small, and how to see their size: [UPDATES.md](UPDATES.md).
 
 Every release also has `licenses.txt` beside the program, which many licences ask for. It names all packages of
 the player with their licences and sources, the fonts, .NET when there are scripts, the animation packs in the

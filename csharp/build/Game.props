@@ -21,6 +21,8 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <EnableDefaultItems>false</EnableDefaultItems>
     <Deterministic>true</Deterministic>
+    <!-- The same scripts give the same bytes in every folder and on every computer, which keeps updates small. -->
+    <PathMap Condition="'$(MoteTarget)' != ''">$(MSBuildProjectDirectory)=/game</PathMap>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <!-- 1591: missing docs. 0109: `new` on SignalName. 8618: fields set in _Ready are fine. -->
@@ -53,6 +55,8 @@
     <PublishAot>true</PublishAot>
     <NativeLib Condition="'$(NativeLib)' == ''">Shared</NativeLib>
     <StripSymbols>true</StripSymbols>
+    <!-- Symbols would put the folder of the project into the library's id. -->
+    <DebugType>none</DebugType>
     <OptimizationPreference>Speed</OptimizationPreference>
     <UseSystemResourceKeys>false</UseSystemResourceKeys>
     <StackTraceSupport>true</StackTraceSupport>
