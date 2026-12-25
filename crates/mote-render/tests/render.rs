@@ -1025,3 +1025,34 @@ fn holes_clouds_and_debris() {
     g.steps(60);
     assert!(still.rgba == g.draw().rgba, "debris still moves");
 }
+
+#[test]
+fn what_one_run_needed_is_ready_in_the_next() {
+    let make = || {
+        let mut g = game("", "[Node3D] Root\n  [WorldEnvironment] E\n    environment = {\"tonemap\": \"none\"}\n  [Camera3D] C\n    position = [0, 0, 3]\n  [MeshInstance3D] M\n    mesh = \"quad\"\n    material = {\"unshaded\": true, \"shader\": \"m.wgsl\", \"params\": {\"color\": \"#00ff00\"}}\n");
+        g.files.0.borrow_mut().insert("m.wgsl".into(), b"fn surface(in: SurfaceIn, base: Surface) -> Surface { var s = base; s.albedo = params.color.rgb; return s; }"[..].into());
+        g
+    };
+    let mut first = make();
+    let picture = first.draw();
+    let list = first.r.recipes();
+    assert!(!list.is_empty() && list.len() == first.r.recipe_count());
+    // As it comes from a file.
+    let list: Vec<Recipe> = serde_json::from_str(&serde_json::to_string(&list).unwrap()).unwrap();
+    let mut next = make();
+    let told = std::sync::Mutex::new(vec![]);
+    next.r.prepare(&next.w, &list, &|done, all| told.lock().unwrap().push((done, all)));
+    let told = told.into_inner().unwrap();
+    assert_eq!(told.iter().max(), Some(&(list.len() + 1, list.len() + 1)), "one shader, and each pipeline");
+    assert_eq!(next.r.recipes(), list);
+    assert_eq!(next.draw().rgba, picture.rgba);
+    assert_eq!(next.r.recipe_count(), list.len(), "nothing was missing");
+
+    // A shader that has a mistake by now is reported when it is used, not before.
+    let mut broken = make();
+    broken.files.0.borrow_mut().insert("m.wgsl".into(), b"fn surface(in: SurfaceIn, base: Surface) -> Surface { return 5; }"[..].into());
+    broken.r.prepare(&broken.w, &list, &|_, _| ());
+    assert!(broken.problems().is_empty());
+    broken.draw();
+    assert_eq!(broken.problems().len(), 1);
+}

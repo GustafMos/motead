@@ -1,15 +1,17 @@
 //! Windows, macOS and Linux: window, devices and the loop.
 
 use crate::gauge::{Gauge, Shown};
+use crate::loading::{Loading, Recipes};
 use crate::play::{Play, Session};
 use crate::release::{data_dir, Release};
 use crate::steam::{self, Found};
 use crate::{crash, keys, pads::Pads, PlayOptions};
 use mote_core::input::{InputEvent, TouchPhase};
-use mote_core::Settings;
+use mote_core::{AssetSource, Settings};
 use mote_render::Renderer;
 use mote_runtime::{Game, Options};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -41,7 +43,10 @@ pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
         }
         !matches!(found, Ok(Found::Again))
     };
-    let game = if what.is_dir() {
+    type Open = Box<dyn FnOnce() -> Result<Game, String>>;
+    type Files = Box<dyn FnOnce() -> Option<Rc<dyn AssetSource>> + Send>;
+    let folder = what.to_path_buf();
+    let (settings, open, files): (Settings, Open, Files) = if what.is_dir() {
         if scripted {
             // Snapshots cost time that a release does not spend.
             o.rewind_memory = 0;
@@ -49,31 +54,45 @@ pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
             o.snapshot_share = 0.005;
             o.store = match delivered(what) {
                 // The same saved games as a release for players.
-                Some(dir) => mote_runtime::Storage(std::rc::Rc::new(mote_runtime::FileStore::new(dir.join("saves")))),
+                Some(dir) => mote_runtime::Storage(Rc::new(mote_runtime::FileStore::new(dir.join("saves")))),
                 None => mote_runtime::project_storage(what),
             };
         }
-        // `Game::open` tells what is wrong with the file.
-        if let Some(s) = std::fs::read_to_string(what.join("mote.toml")).ok().and_then(|t| Settings::parse(&t).ok()) {
-            connect(&s);
+        match std::fs::read_to_string(what.join("mote.toml")).ok().and_then(|t| Settings::parse(&t).ok()) {
+            Some(s) => (s, Box::new({
+                let folder = folder.clone();
+                move || Game::open(folder, o)
+            }), Box::new(move || Some(Rc::new(mote_runtime::assets::DirAssets(folder)) as _))),
+            // `Game::open` tells what is wrong with the file.
+            None => return Game::open(what, o).map(drop),
         }
-        Some(Game::open(what, o)?)
-    } else if what.extension().is_some_and(|e| e == "pack") {
-        Release::of_pack(what).open(o, scripted, connect)?
     } else {
-        let r = Release::beside(what).ok_or_else(|| format!("{} is missing next to {}. A game consists of all files that were delivered together.", crate::release::PACK, what.display()))?;
-        r.open(o, scripted, connect)?
+        let r = if what.extension().is_some_and(|e| e == "pack") {
+            Release::of_pack(what)
+        } else {
+            Release::beside(what).ok_or_else(|| format!("{} is missing next to {}. A game consists of all files that were delivered together.", crate::release::PACK, what.display()))?
+        };
+        let read = r.read()?;
+        let pack = r.pack.clone();
+        (read.1.clone(), Box::new(move || r.open(read, o, scripted)), Box::new(move || Some(Rc::new(mote_runtime::PackAssets::open_file(&pack).ok()?) as _)))
     };
-    let Some(mut game) = game else { return Ok(()) };
+    if !connect(&settings) {
+        return Ok(());
+    }
     let (steam, no_steam) = match found {
         Ok(Found::On(c)) => (Some(c), None),
         Ok(_) => (None, None),
         Err(e) => (None, Some(e)),
     };
-    // The same player in every game made with the engine on this computer would be more than anybody asked for.
-    game.set_internet(data_dir(&game.world.settings.id).join("net.key"));
-    if let Some(c) = &steam {
-        steam::connect_friends(&mut game, c);
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn DisableProcessWindowsGhosting();
+        }
+        // Windows would lay a white window over the loading screen after five seconds.
+        // SAFETY: takes nothing and only changes how this process is treated.
+        unsafe { DisableProcessWindowsGhosting() };
     }
     let events = EventLoop::new().map_err(|e| {
         let screen = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"].iter().any(|v| std::env::var_os(v).is_some_and(|v| !v.is_empty()));
@@ -85,7 +104,7 @@ pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
     let mut app = App {
         root: what.is_dir().then(|| what.to_path_buf()),
         options,
-        game: Some(game),
+        start: Some(Start { settings, open, files }),
         steam,
         no_steam,
         view: None,
@@ -93,6 +112,10 @@ pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
     };
     events.run_app(&mut app).map_err(|e| format!("the window system failed: {e}"))?;
     if let Some(mut v) = app.view.take() {
+        drop(v.loading.take());
+        if let Some(r) = &v.play.session.renderer {
+            v.recipes.keep(r, f64::INFINITY);
+        }
         v.play.finish();
     }
     app.failed.map_or(Ok(()), Err)
@@ -105,10 +128,18 @@ fn delivered(project: &Path) -> Option<PathBuf> {
     Some(data_dir(&settings.id))
 }
 
+/// A game that waits for its window.
+struct Start {
+    settings: Settings,
+    open: Box<dyn FnOnce() -> Result<Game, String>>,
+    /// The project's files once more, for the thread of the loading screen.
+    files: Box<dyn FnOnce() -> Option<Rc<dyn AssetSource>> + Send>,
+}
+
 struct App {
     root: Option<PathBuf>,
     options: PlayOptions,
-    game: Option<Game>,
+    start: Option<Start>,
     steam: Option<steam::Shared>,
     /// Why a game that wants Steam has to do without.
     no_steam: Option<String>,
@@ -136,6 +167,9 @@ struct View {
     title: String,
     problem: Option<String>,
     painter: crate::clock::Painter,
+    /// Hides the game while it cannot draw.
+    loading: Option<Loading>,
+    recipes: Recipes,
 }
 
 impl App {
@@ -155,8 +189,7 @@ impl App {
     }
 
     fn open(&mut self, el: &ActiveEventLoop) -> Result<View, String> {
-        let game = self.game.take().ok_or("the window was closed")?;
-        let s = game.world.settings.clone();
+        let Start { settings: s, open, files } = self.start.take().ok_or("the window was closed")?;
         let monitor = el.primary_monitor().or_else(|| el.available_monitors().next());
         let size = match self.options.size {
             Some((w, h)) => LogicalSize::new(w as f64, h as f64),
@@ -167,17 +200,29 @@ impl App {
         };
         // What the player chose last time, then what the project says.
         let fullscreen = self.options.fullscreen.or_else(|| remembered(&s.id)).unwrap_or(s.window.fullscreen);
-        let icon = (!s.window.icon.is_empty()).then(|| game.world.assets.read(&s.window.icon)).flatten().and_then(|png| load_icon(&png));
         let attributes = Window::default_attributes()
             .with_title(&s.name)
-            .with_window_icon(icon)
             .with_resizable(s.window.resizable)
             .with_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)))
             .with_inner_size(size);
         let window = Arc::new(el.create_window(attributes).map_err(|e| format!("no window can be opened: {e}"))?);
         let px = window.inner_size();
         let vsync = s.window.vsync && self.options.scripted.is_none();
-        let renderer = block_on(Renderer::new_for_surface(window.clone(), px.width.max(1), px.height.max(1), vsync))?;
+        let mut renderer = block_on(Renderer::new_for_surface(window.clone(), px.width.max(1), px.height.max(1), vsync))?;
+        let loading = if self.options.scripted.is_some() { None } else { renderer.guest().map(|g| Loading::start(g, files)) };
+        let mut game = open()?;
+        // The same player in every game made with the engine on this computer would be more than anybody asked for.
+        game.set_internet(data_dir(&s.id).join("net.key"));
+        if let Some(c) = &self.steam {
+            steam::connect_friends(&mut game, c);
+        }
+        if !s.window.icon.is_empty() {
+            window.set_window_icon(game.world.assets.read(&s.window.icon).and_then(|png| load_icon(&png)));
+        }
+        let recipes = Recipes::new(&s, loading.is_some());
+        if let Some(l) = &loading {
+            recipes.prepare(&game, &mut renderer, l);
+        }
         let dir = self.root.as_ref().filter(|r| delivered(r).is_none()).map_or_else(|| data_dir(&s.id).join("crashes"), |r| r.join(".mote/crashes"));
         crash::watch(&game, &renderer.adapter(), dir);
         let refresh = monitor.and_then(|m| m.refresh_rate_millihertz()).unwrap_or(60_000).max(20_000);
@@ -219,6 +264,8 @@ impl App {
             title: s.name.clone(),
             problem: None,
             painter: Default::default(),
+            loading,
+            recipes,
         })
     }
 }
@@ -432,7 +479,8 @@ impl View {
         found.into_iter().for_each(|e| self.play.input(e));
         self.sound();
         let hidden = self.hidden();
-        if !hidden && !self.play.is_scripted() {
+        let covered = self.wait(seconds, hidden);
+        if !hidden && !covered && !self.play.is_scripted() {
             self.painter.frame(seconds);
             if let Some(g) = &mut self.play.gauge {
                 g.level = self.painter.level;
@@ -461,6 +509,19 @@ impl View {
             self.save_report();
             el.exit();
         }
+    }
+
+    /// Sign of life for the loading screen. While it hides the game, that loads what nobody saw yet. Whether it does.
+    fn wait(&mut self, seconds: f64, hidden: bool) -> bool {
+        let Some(l) = &self.loading else { return false };
+        let covered = l.is_shown();
+        let s = &mut self.play.session;
+        let more = covered && s.renderer.as_mut().is_some_and(|r| r.prepare_body(&s.game.world));
+        l.beat(seconds, !more, hidden);
+        if let Some(r) = &s.renderer {
+            self.recipes.keep(r, seconds);
+        }
+        covered
     }
 
     /// Also after a restart, which makes a new, silent game.

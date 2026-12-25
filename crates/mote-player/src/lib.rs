@@ -14,6 +14,8 @@ pub mod export;
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
 mod gauge;
 mod keys;
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+mod loading;
 mod pads;
 pub mod play;
 #[cfg(not(target_arch = "wasm32"))]

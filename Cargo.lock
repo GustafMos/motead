@@ -3163,6 +3163,7 @@ dependencies = [
  "mote-ui",
  "pollster",
  "resvg",
+ "serde",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
