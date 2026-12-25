@@ -9,6 +9,7 @@
 //! | `town.rs` | streets and houses |
 //! | `old_town.rs` | closed rows of houses, market squares, trams, an underground line |
 //! | `ground.rs` | the ground anywhere at any fineness, trees, tiles for the crowd |
+//! | `flora.rs` | wild plants by name, in patches where the ground suits them |
 //! | `built.rs` | ways and level floors that a game adds |
 //! | `draw.rs` | meshes for the camera, fine near it and coarse far away |
 //! | `folk.rs` | everyone who exists, at rest, on the way or in full detail |
@@ -19,6 +20,7 @@ pub mod bins;
 pub mod built;
 pub mod draw;
 pub mod floor;
+pub mod flora;
 pub mod folk;
 pub mod ground;
 pub mod heights;

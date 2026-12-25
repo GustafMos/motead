@@ -7,7 +7,9 @@ use serde_json::json;
 fn main() -> Result<(), String> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let [recipe, out] = &a[..] else { return Err("usage: plants <recipe.json> <folder>".into()) };
-    let recipe = Recipe::parse(&std::fs::read_to_string(recipe).map_err(|e| format!("{recipe}: {e}"))?)?;
+    let folder = std::path::Path::new(recipe).parent().unwrap_or(std::path::Path::new("."));
+    let mut recipe = Recipe::parse(&std::fs::read_to_string(recipe).map_err(|e| format!("{recipe}: {e}"))?)?;
+    recipe.load(|f| std::fs::read(folder.join(f)).ok())?;
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let short = |v: f32| (v as f64 * 1000.0).round() / 1000.0;
     // Files hold colors as people write them.

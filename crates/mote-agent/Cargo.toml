@@ -4,6 +4,7 @@ description = "Command protocol, MCP server, project checks, game tests and live
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [dependencies]

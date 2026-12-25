@@ -4,6 +4,7 @@ description = "Runs games: desktop window and browser page, devices, exports"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 # The player of a released game: no server, no hot reload, no playtest. `export` builds it with

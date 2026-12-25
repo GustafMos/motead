@@ -44,6 +44,13 @@ codegen-units = 1
 strip = "symbols"
 panic = "abort"
 
+# `mote` itself on a developer's computer: compiles in little more than half the time, plays about a tenth slower.
+# Releases of games always use the settings above.
+[profile.quick]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+
 # Physics, text and image code is too slow to play with unoptimised.
 [profile.dev.package."*"]
 opt-level = 2
