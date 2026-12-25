@@ -189,11 +189,12 @@ struct Now {
     down: BTreeSet<u32>,
     marks: Marks,
     mown: Vec<Mown>,
+    thin: Thin,
     felled: BTreeSet<i64>,
 }
 impl Now {
     fn make(&self, land: &Land, (k, trees): Job) -> Piece {
-        let mut piece = if trees { Piece::Woods(woods(land, &self.felled, &self.mown, k)) } else { Piece::Tile(tile(land, k, Gone { hidden: &self.hidden, down: &self.down }, &self.mown)) };
+        let mut piece = if trees { Piece::Woods(woods(land, &self.felled, &self.mown, k)) } else { Piece::Tile(tile(land, k, Gone { hidden: &self.hidden, down: &self.down }, &self.mown, &self.thin)) };
         if !self.marks.is_empty() {
             match &mut piece {
                 Piece::Tile(t) => t.mark(k, &self.marks),
@@ -265,6 +266,7 @@ pub struct View {
     marks: Marks,
     /// Places without plants: middle and radius.
     mown: Vec<Mown>,
+    thin: Thin,
     /// Tiles that are drawn as they were until new ones are made.
     stale: BTreeSet<Key>,
     tiles: HashMap<Key, (u64, Tile)>,
@@ -341,6 +343,20 @@ impl View {
         self.chosen_for = None;
     }
 
+    /// Draw only this share of a patch of wild plants, because somebody picked the rest.
+    pub fn thin(&mut self, land: &Land, id: i64, left: f32) {
+        let left = left.clamp(0.0, 1.0);
+        let was = if left < 1.0 { self.thin.insert(id, left) } else { self.thin.remove(&id) };
+        if was.unwrap_or(1.0) == left {
+            return;
+        }
+        let Some(p) = land.patch_of(id) else { return };
+        self.stamp += 1;
+        let size = LEAF as f64;
+        self.stale.extend(self.tiles.keys().filter(|k| k.0 == LEAF && { let corner = DVec2::new(k.1 as f64, k.2 as f64) * size; p.at.clamp(corner, corner + size).distance(p.at) <= p.radius as f64 }));
+        self.chosen_for = None;
+    }
+
     /// The land is another one within these boxes. What is drawn there now is made again at once, so that
     /// nothing coarse is seen in between.
     pub fn renew(&mut self, land: &Land, felled: &BTreeSet<i64>, areas: &[(DVec2, DVec2)]) {
@@ -354,7 +370,7 @@ impl View {
         for (k, (frame, t)) in &mut self.tiles {
             // Normals and plants look a little over the edge.
             if touched(k, 4.0) && shown(k, *frame) {
-                *t = tile(land, *k, Gone { hidden: &self.hidden, down: &self.down }, &self.mown);
+                *t = tile(land, *k, Gone { hidden: &self.hidden, down: &self.down }, &self.mown, &self.thin);
                 t.mark(*k, &self.marks);
             }
         }
@@ -569,7 +585,7 @@ impl View {
         let makers = self.makers.clone().expect("made above");
         let mut jobs = makers.lock();
         if jobs.now.stamp != self.stamp || self.frame == 1 {
-            jobs.now = Arc::new(Now { stamp: self.stamp, hidden: self.hidden.clone(), down: self.down.clone(), marks: self.marks.clone(), mown: self.mown.clone(), felled: felled.clone() });
+            jobs.now = Arc::new(Now { stamp: self.stamp, hidden: self.hidden.clone(), down: self.down.clone(), marks: self.marks.clone(), mown: self.mown.clone(), thin: self.thin.clone(), felled: felled.clone() });
         }
         let now = jobs.now.clone();
         self.take(&mut jobs);
@@ -698,6 +714,8 @@ pub(crate) fn vertex(position: Vec3, normal: Vec3, uv: Vec2, color: [u8; 4]) -> 
 
 /// Where nothing grows any more: a place, how far around it, and whether stubble is left of the grain.
 pub(crate) type Mown = (DVec2, f64, bool);
+/// Which share of a patch of wild plants still stands, by its number, where that is not all of it.
+pub(crate) type Thin = BTreeMap<i64, f32>;
 
 /// The points of a square with a road in it, as finely as the road needs. Its corners are `v`, and at its sides it lies as
 /// they do, because wheels wear the ground down only where the squares are small.
@@ -742,7 +760,7 @@ fn near_wall(land: &Land, p: DVec2) -> f32 {
     let d = land.near_houses.at(p).iter().map(|h| land.houses[*h as usize].distance(p)).fold(7.0, f32::min);
     1.0 - d.max(0.0) / 7.0
 }
-fn tile(land: &Land, k: Key, gone: Gone, mown: &[Mown]) -> Tile {
+fn tile(land: &Land, k: Key, gone: Gone, mown: &[Mown], thin: &Thin) -> Tile {
     let step = k.0 as f64 / CELLS as f64;
     let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
     // One more point on each side for the normals.
@@ -827,7 +845,7 @@ fn tile(land: &Land, k: Key, gone: Gone, mown: &[Mown]) -> Tile {
         }
     }
     let size = k.0 as f64;
-    let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown).done()).flatten();
+    let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown, thin).done()).flatten();
     let rocks = (k.0 <= ROCKS).then(|| stones(land, &s, corner, size, k.0 == LEAF).done()).flatten();
     Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(&s, step, |b| if k.0 <= HIDING { breakers(land, corner, size, b) }), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, gone, false)).flatten(), works: (k.0 <= MODELED).then(|| houses(land, k, corner, gone, true)).flatten(), low, high }
 }
