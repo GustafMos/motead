@@ -301,7 +301,9 @@ public partial class Extra : Node2D
     write("extra.scene", &f.file("extra.scene").replace("[Extra] Extra", "[Node2D] Extra\n  script = \"Extra\""));
     let toml = f.file("mote.toml") + "\n[packs]\nonly = [\"some-pack\"]\n";
     write("mote.toml", &toml);
+    write("chest.loot", "{\n  \"legendry\": [\"crown\"],\n  \"rare\": { \"loot/arms.loot\": 1, \"ring\": -1 },\n  \"common\": [\"bread\"]\n}");
     let t = f.ok("check", json!({}));
+    has(&t, &["chest.loot:2: error: no tier \"legendry\". Did you mean `legendary`?", "chest.loot:3: error: \"ring\" takes a weight above 0", "loot/arms.loot"]);
     has(&t, &["ui/lang/missing.json", ".nobody", "`some-pack` is not there. Animation packs are an optional extra", "itch.io/universal-animation-library-2"]);
     let problems = t.split_once(" error").unwrap().1;
     for no in ["slot-1", "only-b", "row.html", "en.json:", "red.svg", "CS0"] {

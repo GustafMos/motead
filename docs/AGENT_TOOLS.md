@@ -555,7 +555,7 @@ Engine reference: node types, properties, signals, functions, resources, CSS, C#
 |---|---|---|
 | `name` | string | Exact name: `CharacterBody2D`, `Sprite2D.frame`, `physics2d.raycast`, `material`, `flex-wrap`, or a C# class: `Input`, `GD`, `Mathf.Lerp`. |
 | `search` | string | Words that must all occur in names, descriptions, C# library or docs. |
-| `topic` | string | input, settings (every key of mote.toml), expressions, tests, scene, types, functions, resources, scripting, csharp, css, rendering, shaders (what WGSL code can call), audio, engine, programs (RSMPS, Blender and others). |
+| `topic` | string | input, settings (every key of mote.toml), expressions, tests, scene, types, functions, resources, scripting, csharp, css, rendering, shaders (what WGSL code can call), audio, loot, engine, programs (RSMPS, Blender and others). |
 | `all` | bool | With a type: explain inherited members too. |
 | `max` | int | Most hits; default 30. |
 
