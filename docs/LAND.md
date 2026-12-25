@@ -169,6 +169,39 @@ Everyone has one record for ever; nobody is made or removed by coming near. A pe
   then is the game's decision.
 - Units in full detail belong to scripts. Call `Folk.Stop` before giving the units of a group orders.
 
+## Wild plants
+
+`"flora": "flora.json"` in the recipe names a file of wild plants that have names, so that a game can let people look for them.
+Each kind grows in patches where the ground suits it:
+
+```json
+{"share": 0.42, "species": [
+  {"name": "yarrow", "on": [["meadow", 1], ["road", 0.7]], "heights": [0, 1300], "season": [3.9, 1.7], "high": [0.4, 0.7], "dense": 9}
+]}
+```
+
+| Key | Meaning |
+|---|---|
+| `share` | share of the places for a patch (one for every 14 by 14 m) that have one, where something grows well |
+| `on` | where it grows, with weights: `meadow`, `field` (the strip beside one), `road`, `house`, `woods` (trees with leaves), `conifers`, `glade` (where a wood thins out), `water`, `stony` |
+| `heights` | lowest and highest place in metres above the sea |
+| `season` | when it can be seen, in quarters of a year from 0 to 4 as the game counts them. `[3.2, 0.9]` goes over the turn of the year |
+| `radius` | smallest and largest patch in metres, at most 6 |
+| `dense` | plants on 10 square metres |
+| `high`, `wide` | metres high, smallest and largest, and how wide against that |
+| `flat` | it lies on the ground like a cushion |
+
+The place of a kind in the file is its number, so new ones belong at the end. `Land.Flora(point, radius)` gives the patches
+there as `id`, `kind`, `position`, `radius`, `plants` and `season`. It follows from the seed and the ground, so it is the same
+as what is drawn, also where nobody has been yet. `Land.Thin(patch, left)` draws only a share of a patch, for what has been picked.
+
+They are drawn with the other `plants`. The shader knows them by alpha: `color.a * 15` is 11, `color.r * 255` the number of the
+kind, `color.g` and `color.b` times 255 / 60 the season. It draws the plant itself on upright cards (`uv.x` the
+number of the plant times 2 plus 0 to 1 across, `uv.y` upwards) and hides what is out of season.
+
+`cargo run --release -p mote-land --example flora -- <recipe.json> <seed>` counts how much of each kind there is from north to
+south. Look at that first: a kind that wants two rare things grows nowhere.
+
 ## Drawing
 
 `LandMesh3D` nodes draw `ground`, `water`, `houses` (with bridges and rails), `trees` (with bushes),
