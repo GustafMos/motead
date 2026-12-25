@@ -147,6 +147,7 @@ impl Play {
     /// Let agents in, and start a playtest if one is wanted.
     pub fn start_tools(&mut self, root: &std::path::Path, options: Option<mote_agent::playtest::PlaytestOptions>) -> Result<(), String> {
         self.session.live = true;
+        self.session.game.watch_files();
         self.tools.server = Some(mote_agent::server::Server::start(root)?);
         #[cfg(feature = "window")]
         if mote_script::project::Delivered::here().is_some_and(|d| d.project == root) {

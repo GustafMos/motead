@@ -60,6 +60,28 @@ pub(crate) struct Live {
     /// A script changed while a build was running.
     again: bool,
     pub scripts: ScriptState,
+    /// Looks at the folder instead of the game's thread.
+    pub watch: Option<Watch>,
+}
+
+/// A thread that lists the project's files again and again. A folder with thousands of them takes long enough to be
+/// seen as a jerk in the picture, above all on Windows.
+pub(crate) struct Watch(std::sync::mpsc::Receiver<BTreeMap<String, (u64, SystemTime)>>);
+
+impl Watch {
+    const PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
+
+    fn start(root: PathBuf) -> Watch {
+        // Room for one list: with nobody to take it, the thread waits, and it ends with the receiver.
+        let (to, from) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let dir = DirAssets(root);
+            while to.send(dir.scan()).is_ok() {
+                std::thread::sleep(Self::PAUSE);
+            }
+        });
+        Watch(from)
+    }
 }
 
 impl Live {
@@ -69,6 +91,12 @@ impl Live {
 }
 
 impl Game {
+    /// From now on [`Game::poll_changes`] does not look at the folder itself, but takes what a thread has seen. For
+    /// games in a window; elsewhere a change must be there with the next call.
+    pub fn watch_files(&mut self) {
+        self.live.watch = self.root().map(Watch::start);
+    }
+
     pub fn root(&self) -> Option<PathBuf> {
         match &self.source {
             Source::Dir(r) => Some(r.clone()),
@@ -163,7 +191,11 @@ impl Game {
             self.live.job = None;
             out.push(self.finish_build(r));
         }
-        let now = DirAssets(root.clone()).scan();
+        let seen = match &self.live.watch {
+            Some(w) => w.0.try_iter().last(),
+            None => Some(DirAssets(root.clone()).scan()),
+        };
+        let now = seen.unwrap_or_else(|| self.live.files.clone());
         let old = std::mem::take(&mut self.live.files);
         let mut changed: Vec<String> = now.iter().filter(|(k, v)| old.get(*k) != Some(v)).map(|(k, _)| k.clone()).collect();
         changed.extend(old.keys().filter(|k| !now.contains_key(*k)).cloned());

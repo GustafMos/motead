@@ -3,13 +3,14 @@
 
 use crate::meshes::{ModelParts, NodePart};
 use crate::scene3d::{rows, Draw, Frustum, MeshInst, Walk};
-use mote_core::draw::Placed;
+use mote_core::draw::{shares_look, Placed};
 use mote_core::glam::{Mat4, Quat, Vec3, Vec4};
 use mote_core::nodes::*;
-use mote_core::{NodeId, Value};
+use mote_core::{NodeId, Value, World};
 use mote_model::crowd::{Cast, Key, Shown, Unit};
 use mote_model::{bone_of, to_linear, Model};
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// What is kept from picture to picture.
@@ -18,6 +19,34 @@ pub struct Crowds {
     troupes: HashMap<NodeId, Troupe>,
     /// Where each unit in view has a bone, by the attachment.
     held: HashMap<NodeId, HashMap<i64, Mat4>>,
+    units: Rc<Units>,
+}
+
+/// Everyone in this picture, by look: many share one, and a node only asks who has a certain look.
+#[derive(Default)]
+struct Units {
+    all: Vec<Placed>,
+    looks: Vec<(i64, Vec<u32>)>,
+}
+
+impl Units {
+    fn new(all: Vec<Placed>) -> Units {
+        let mut places: HashMap<i64, usize> = HashMap::new();
+        let mut looks: Vec<(i64, Vec<u32>)> = vec![];
+        for (i, u) in all.iter().enumerate() {
+            let at = *places.entry(u.look).or_insert(looks.len());
+            if at == looks.len() {
+                looks.push((u.look, vec![]));
+            }
+            looks[at].1.push(i as u32);
+        }
+        Units { all, looks }
+    }
+    fn of(&self, look: i64, mask: i64) -> Vec<&Placed> {
+        let mut who: Vec<u32> = self.looks.iter().filter(|(l, _)| shares_look(*l, look, mask)).flat_map(|(_, who)| who).copied().collect();
+        who.sort_unstable();
+        who.iter().map(|i| &self.all[*i as usize]).collect()
+    }
 }
 
 /// The units that share a model.
@@ -47,6 +76,25 @@ struct Style {
     off: f32,
 }
 
+impl Crowds {
+    /// Before a picture. A game may dress its people in thousands of nodes, so nothing here is done for each of them.
+    pub(crate) fn begin(&mut self, w: &World, alpha: f32) {
+        self.units = Rc::new(Units::new(if w.of_type(CrowdInstance3D::ID).is_empty() { vec![] } else { w.units(alpha) }));
+        self.troupes.retain(|n, _| w.alive(*n));
+        // Only what is in view now is held.
+        self.held.retain(|n, at| {
+            let used = !at.is_empty() && w.alive(*n);
+            at.clear();
+            used
+        });
+    }
+}
+
+/// The same moves, without looking into them when they are the same map.
+fn same_map(a: &Value, b: &Value) -> bool {
+    matches!((a, b), (Value::Map(x), Value::Map(y)) if Arc::ptr_eq(x, y)) || a == b
+}
+
 impl Walk<'_> {
     pub(crate) fn crowd(&mut self, id: NodeId, x: Mat4, time: f64) {
         let n = self.w.node(id);
@@ -56,21 +104,29 @@ impl Walk<'_> {
             pick: self.sh.pick_id(id),
             off: if bias > 0.0 { self.w.settings.render.model_error * self.s.env.coarse / bias } else { 0.0 },
         };
-        let mut crowds = std::mem::take(&mut self.sh.crowds);
         let on_bone = self.w.get_node(n.parent).filter(|p| p.is(BoneAttachment3D::ID)).filter(|p| self.w.get_node(p.parent).is_some_and(|g| g.is(CrowdInstance3D::ID)));
-        let units = self.w.placed(id, self.sh.interp.alpha);
+        // What nobody in view wears costs nothing: neither its file nor its place on the graphics card is needed.
+        if on_bone.is_some_and(|b| self.sh.crowds.held.get(&b.id).is_none_or(|at| at.is_empty())) {
+            return;
+        }
+        let all = self.sh.crowds.units.clone();
+        let units = all.of(n.i64(CrowdInstance3D::look), n.i64(CrowdInstance3D::look_mask));
+        if units.is_empty() {
+            return;
+        }
+        let mut crowds = std::mem::take(&mut self.sh.crowds);
         if let Some(bone) = on_bone {
             let own = self.sh.interp.under(self.w, id, &self.sh.interp.under(self.w, bone.id, &Mat4::IDENTITY));
             let at = crowds.held.get(&bone.id);
-            let placed = units.iter().filter_map(|u| Some((u, *at?.get(&u.id)? * own))).collect();
+            let placed = units.iter().filter_map(|u| Some((*u, *at?.get(&u.id)? * own))).collect();
             self.still(id, &style, placed);
         } else {
             let view = Frustum::new(self.s.cam.view_proj);
-            let placed = units.iter().filter(|u| view.sees(x.transform_point3(u.position), SHADOW)).map(|u| (u, x * Mat4::from_scale_rotation_translation(Vec3::splat(u.scale), Quat::from_rotation_y(u.yaw), u.position))).collect();
-            if n.str(CrowdInstance3D::model).is_empty() {
-                self.still(id, &style, placed);
-            } else {
-                self.troupe(id, &style, placed, time, &mut crowds);
+            let placed = units.iter().filter(|u| view.sees(x.transform_point3(u.position), SHADOW)).map(|u| (*u, x * Mat4::from_scale_rotation_translation(Vec3::splat(u.scale), Quat::from_rotation_y(u.yaw), u.position))).collect::<Vec<_>>();
+            match (placed.is_empty(), n.str(CrowdInstance3D::model).is_empty()) {
+                (true, _) => {}
+                (false, true) => self.still(id, &style, placed),
+                (false, false) => self.troupe(id, &style, placed, time, &mut crowds),
             }
         }
         self.sh.crowds = crowds;
@@ -92,15 +148,13 @@ impl Walk<'_> {
         let simple = if n.str(CrowdInstance3D::far_model).is_empty() { None } else { self.simple(id, &model) };
         let far_pixels = n.f32(CrowdInstance3D::far_pixels);
         let (moves, grips, shape) = (n.v(CrowdInstance3D::moves), n.v(CrowdInstance3D::grips), [n.f32(CrowdInstance3D::model_turn), n.f32(CrowdInstance3D::model_scale)]);
-        let same = crowds.troupes.get(&id).is_some_and(|t| Arc::ptr_eq(&t.cast.model, &model) && t.shape == shape && t.moves == *moves && t.grips == *grips);
+        let same = crowds.troupes.get(&id).is_some_and(|t| Arc::ptr_eq(&t.cast.model, &model) && t.shape == shape && same_map(&t.moves, moves) && same_map(&t.grips, grips));
         if !same {
             let (mut cast, mut problems) = Cast::new(model.clone(), moves, shape[0], shape[1]);
             problems.extend(cast.hold(grips));
             problems.into_iter().for_each(|p| self.sh.error(id, p));
             crowds.troupes.insert(id, Troupe { moves: moves.clone(), grips: grips.clone(), shape, cast, shown: HashMap::new(), pictures: 0 });
         }
-        crowds.troupes.retain(|n, _| self.w.alive(*n));
-        crowds.held.retain(|n, _| self.w.alive(*n));
         let t = crowds.troupes.get_mut(&id).expect("just added");
         t.pictures += 1;
         if t.pictures.is_multiple_of(256) {
@@ -116,7 +170,6 @@ impl Walk<'_> {
                 Ok((b, on)) => {
                     bones.push((*c, tracked.len(), on));
                     tracked.push(b);
-                    crowds.held.entry(*c).or_default().clear();
                 }
                 Err(e) => self.sh.error(*c, e),
             }

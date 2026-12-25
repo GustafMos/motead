@@ -13,7 +13,7 @@ use mote_core::glam::{DVec2, Vec3, Vec3Swizzles};
 use mote_core::sig::bind;
 use mote_core::world::{Args, CallResult, GlobalDef, Phase};
 use mote_core::draw::{Made, Placed};
-use mote_core::nodes::{CrowdInstance3D, LandMesh3D};
+use mote_core::nodes::LandMesh3D;
 use mote_core::{Module, NodeId, Value, World};
 use mote_crowd::{Cell, Crowd, Given, WATER};
 use crate::ground::ICE;
@@ -563,10 +563,8 @@ impl Module for Lands {
     fn global(&mut self, w: &mut World, func: &str, args: Args) -> CallResult {
         self.call(w, func, args)
     }
-    fn placed(&self, w: &World, node: NodeId, _alpha: f32, out: &mut Vec<Placed>) {
-        let n = w.node(node);
-        let (Some(land), true) = (&self.land, n.is(CrowdInstance3D::ID)) else { return };
-        let (bits, mask) = (n.i64(CrowdInstance3D::look), n.i64(CrowdInstance3D::look_mask));
+    fn placed(&self, _w: &World, _alpha: f32, out: &mut Vec<Placed>) {
+        let Some(land) = &self.land else { return };
         let mut heights = self.heights.borrow_mut();
         if heights.len() > 60_000 {
             heights.clear();
@@ -574,9 +572,6 @@ impl Module for Lands {
         self.folk.far(SEEN, |p, at, yaw, speed, walked| {
             let k = &self.folk.kinds[self.folk.kind[p as usize] as usize];
             let look = self.folk.look(p);
-            if !mote_core::draw::shares_look(look.bits, bits, mask) {
-                return;
-            }
             let y = *heights.entry(((at.x / 2.0).floor() as i32, (at.y / 2.0).floor() as i32)).or_insert_with(|| land.height(at));
             out.push(Placed { position: Vec3::new(at.x as f32, y, at.y as f32), yaw, scale: look.scale, color: look.color, custom: [walked, speed, k.pose, look.seed], id: -1 - p as i64, look: look.bits, pose_age: f32::INFINITY });
         });

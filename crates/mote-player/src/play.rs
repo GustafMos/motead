@@ -37,8 +37,12 @@ impl Session {
     }
 }
 
-/// Ticks may take this long before a frame is shown, in milliseconds.
-const PATIENCE: f64 = 100.0;
+/// Milliseconds of a frame that making up for lost ticks may take. Where one tick takes longer than it lasts, more of
+/// them before each picture would only make the next frame longer still, down to a few pictures a second. The
+/// game's time then runs slower instead.
+const CATCH_UP: f64 = 20.0;
+/// The same while others play along: they do not wait, so more of the frame goes into keeping up with them.
+const CATCH_UP_TOGETHER: f64 = 50.0;
 
 /// A recording to play instead of taking input.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -256,12 +260,20 @@ impl Play {
         };
         let clock = self.session.game.options.clock;
         let start = clock();
+        let patience = match self.scripted {
+            // Recordings have as many ticks in a frame as they say.
+            Some(_) => f64::INFINITY,
+            None if self.shared() => CATCH_UP_TOGETHER,
+            None => CATCH_UP,
+        };
         for i in 0..due {
             self.tick();
             if self.session.held || self.quit() {
                 break;
             }
-            if i + 1 < due && clock() - start > PATIENCE {
+            let spent = clock() - start;
+            // One more would take about as long as those before.
+            if i + 1 < due && spent * (i + 2) as f64 / (i + 1) as f64 > patience {
                 self.pacer.give_up();
                 break;
             }
@@ -273,6 +285,11 @@ impl Play {
         crash::sync(&self.session.game);
         self.show_log();
         if draw { self.draw() } else { Ok(()) }
+    }
+
+    /// Others play along.
+    fn shared(&self) -> bool {
+        self.session.game.world.input.link.players.iter().filter(|p| p.here).count() > 1
     }
 
     fn tick(&mut self) {

@@ -170,10 +170,15 @@ impl Session {
     /// `Game::poll_changes`, so that agents and the playtest hear of it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn poll_files(&mut self) {
-        self.poll_models();
-        let made = self.poll_makers();
-        self.work.changes.extend(made.iter().map(crate::link::told));
+        // Both go through the whole folder, which a game in a window would show as a jerk.
+        if !(self.live && self.work.link.rest) {
+            self.poll_models();
+            let made = self.poll_makers();
+            self.work.changes.extend(made.iter().map(crate::link::told));
+        }
         let changes = self.game.poll_changes(self.renderer.as_mut());
+        let busy = self.work.link.models.is_busy() || self.work.link.maker.as_ref().is_some_and(|m| m.is_busy());
+        self.work.link.rest = changes.is_empty() && !busy;
         if changes.is_empty() {
             return;
         }
