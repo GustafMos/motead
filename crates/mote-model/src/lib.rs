@@ -129,7 +129,10 @@ pub fn load(assets: &Rc<dyn AssetSource>, path: &str) -> Result<Arc<Model>, Stri
             }
         }
         let m = if path.starts_with("made/") { made::read(path).and_then(|bytes| load::load(&One(path, bytes), path, true)) } else { load::load(&**assets, path, true) }.map(|m| Arc::new(Model { library: library(assets), ..m }));
-        c.insert(path.into(), (Rc::downgrade(assets), m.clone()));
+        // A made model that was asked for too early may well be there the next time.
+        if m.is_ok() || !path.starts_with("made/") {
+            c.insert(path.into(), (Rc::downgrade(assets), m.clone()));
+        }
         m
     })
 }
