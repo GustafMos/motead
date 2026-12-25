@@ -24,7 +24,7 @@ mote export --check-console     see "Consoles"
 
 `mote export --help` lists the options. `mote check` must find no errors, or the export stops (`--force`). A release holds a player without agent server, hot reload and
 playtest (`mote-game`, or the page; `--dev` is the exception, see [PLAYTEST.md](PLAYTEST.md)), all project files in one `game.pack`, and the compiled scripts.
-Script sources, notes, tests and working files (`.cs .md .test .psd .blend` and similar) stay out;
+`--test` makes one for testers that shows its speed and errors ([MEASURING.md](MEASURING.md)). Script sources, notes, tests and working files (`.cs .md .test .psd .blend` and similar) stay out;
 `[export] exclude = ["art/raw/*"]` in `mote.toml` leaves out more, and the report names large files that
 nothing seems to use. `window.icon` (square PNG) becomes the icon of window, program and page.
 

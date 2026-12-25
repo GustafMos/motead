@@ -517,6 +517,10 @@ impl Playtest {
     }
 
     /// For the last argument of `Game::draw`.
+    /// The picture that is being drawn is one for the notes: no tool may be in it. Ask after [`Playtest::overlay`].
+    pub fn wants_clean(&self) -> bool {
+        self.clean
+    }
     pub fn overlay(&mut self, r: &Renderer, text: &Rc<RefCell<TextEngine>>) -> Vec<DrawList> {
         let c = (self.clock)();
         let lists = self.lists(r, text);

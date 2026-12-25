@@ -33,6 +33,8 @@ struct SurfaceIn {
     time: f32,
     /// Values of the instance: for crowds metres walked, speed, pose and seed.
     custom: vec4<f32>,
+    /// How marked this place of a landscape is, 0 to 1, see `Land.Mark`. 0 on everything else.
+    mark: f32,
 }
 /// What it returns. `base` comes filled in from the material.
 struct Surface {
@@ -93,7 +95,7 @@ struct Varying {
     @location(8) @interpolate(flat) roughness: f32,
     @location(9) @interpolate(flat) id: u32,
     @location(10) @interpolate(flat) custom: vec4<f32>,
-    @location(11) shade: f32,
+    @location(11) shade: vec2<f32>,      // light from all around, and what a mark has left
 }
 /// The same values as `SurfaceIn.custom`, for `displace`.
 var<private> custom: vec4<f32>;
@@ -144,7 +146,7 @@ fn place(v: VertexIn, i: InstanceIn, skin: mat3x4<f32>) -> Varying {
     o.pos = g.view_proj * vec4<f32>(o.world, 1.0);
     o.uv = v.uv;
     o.color = v.color;
-    o.shade = v.shade.x;
+    o.shade = v.shade.xy;
     o.local = v.position;
     o.albedo = i.albedo;
     o.emission = i.emission;
@@ -205,7 +207,7 @@ fn surface_of(v: Varying, front: bool) -> Surface {
     s.metallic = v.emission.w * orm.b;
     s.roughness = v.roughness * orm.g;
     s.emission = v.emission.rgb * sample_material(emission_tex, uv, v.world, gn).rgb;
-    s.occlusion = sample_material(occlusion_tex, uv, v.world, gn).r * v.shade;
+    s.occlusion = sample_material(occlusion_tex, uv, v.world, gn).r * v.shade.x;
     s.specular = 1.0;
     s.veil = 0.0;
     s.normal = gn;
@@ -237,6 +239,7 @@ fn surface_of(v: Varying, front: bool) -> Surface {
     in.depth = view_depth(v.world);
     in.time = g.camera.w;
     in.custom = v.custom;
+    in.mark = 1.0 - v.shade.y;
     return surface(in, s);
 }
 

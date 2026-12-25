@@ -1,0 +1,21 @@
+<link rel="stylesheet" href="page.css">
+
+<div class="corner {{beside ? 'beside' : ''}}">
+  <div class="notice {{n.kind}}" data-for="n in notices">
+    <div class="from">{{n.from}}</div>
+    <div>{{n.text}}</div>
+    <div class="dim" data-if="n.hint">{{n.hint}}</div>
+  </div>
+  <div class="full" data-if="full">
+    <div id="graph" class="graph"></div>
+    <div class="part" data-for="p in parts">
+      <div class="row" data-for="r in p"><span class="name">{{r[0]}}</span><span class="value">{{r[1]}}</span></div>
+    </div>
+  </div>
+  <div class="small" data-if="small">
+    <b class="{{slow}}">{{fps}}</b><span class="dim">fps</span>
+    <span class="dim">worst</span><span class="{{rough}}">{{worst}} ms</span>
+    <span class="bad" data-if="errors">{{errors}} {{errors == 1 ? 'error' : 'errors'}}</span>
+    <span class="dim" data-if="keys">{{keys}}</span>
+  </div>
+</div>

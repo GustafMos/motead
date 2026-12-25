@@ -78,7 +78,8 @@ nullables, in any nesting. Shared and circular references stay so. Other types g
 [MULTIPLAYER.md](MULTIPLAYER.md).
 
 Two runs with the same input must give the same game, so take random numbers from `GD` and time from
-`delta`, `Seconds` or a `Timer`. The compiler warns about the .NET calls that break this.
+`delta`, `Seconds` or a `Timer`. The compiler warns about the .NET calls that break this. For random loot there is
+`Loot.Roll`, see [LOOT.md](LOOT.md).
 
 ### Saved games
 
@@ -137,6 +138,11 @@ folded, and the node keeps running. Small methods can be inlined, and then the l
 | MOTE105, 106 | `HashCode`/`string.GetHashCode`; `Math.Sin` and friends |
 | MOTE107, 108 | `Console`; `System.IO.File` |
 | MOTE110 | signal handler without a name |
+
+## Numbers of your own in test versions
+
+F7 shows the speed of `mote play` and of releases made with `--dev` or `--test`, F8 writes a report ([MEASURING.md](MEASURING.md)). The method
+`public string GetDebugText()` in the script of the main scene's first node adds lines `name: value`. It must only read.
 
 ## Hot reload
 

@@ -15,6 +15,8 @@ mote export [project] <target> [options]    build a release
   --aot           web: compile scripts to wasm code; faster scripts, larger download
   --dev           for developers, not for players: web keeps window.mote for agents, the others are
                   like `mote play` on a computer without the engine (docs/PLAYTEST.md)
+  --test          windows, macos, linux: for testers. F7 shows pictures a second and where the time goes,
+                  F8 writes a report, errors are shown (docs/MEASURING.md)
   --talk          web: on claude.ai the page's owner can talk to Claude while playing (docs/PLAYTEST.md)
   --force         go on although the project has errors
   --player <p>    use this mote-game program, or for the web this folder
@@ -40,6 +42,7 @@ pub fn command(args: &[String]) -> Result<String, String> {
             "--archive" => o.archive = true,
             "--aot" => o.aot = true,
             "--dev" => o.dev = true,
+            "--test" => o.test = true,
             "--talk" => o.talk = true,
             "--force" => o.force = true,
             "--ci" => mode = "ci",
