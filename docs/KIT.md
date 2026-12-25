@@ -104,6 +104,7 @@ The head is made differently, because a face shows every fault:
 | `light` | the colors times this, 0.5 to 3, for a game that lights its people once more |
 | `scarf`, `gloves`, `pack`, `apron`, `belt`, `strap`, `armband` | colors |
 | `gas_mask` | `true` |
+| `glasses` | color of the rims; round ones |
 | `without` | `left-arm`, `right-arm`, `left-leg`, `right-leg`: gone, with a bandage. The bones stay, so moves still play |
 | `dirt` | 0 to 1 |
 | `dead` | `true`, or 0 to 1 for how rotten. Babies and children have no blood, no sores and closed mouths, only pale skin |

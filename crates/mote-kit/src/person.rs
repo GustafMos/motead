@@ -71,6 +71,8 @@ pub struct Person {
     strap: Option<String>,
     armband: Option<String>,
     gas_mask: bool,
+    /// Round glasses; the color of the rims.
+    glasses: Option<String>,
     /// An arm above the elbow or a leg above the knee that is gone, with a bandage.
     without: Option<Limb>,
     /// 0 clean .. 1 filthy.
@@ -137,7 +139,7 @@ impl Default for Person {
         Person {
             kind: String::new(), seed: 1, outfit: None, figure: None, face: None, shoulders: 0.0, chest: 0.0, waist: 0.0, hips: 0.0, age: Age::Adult, family: None, height: None, weight: None, muscle: None, features: Features::European, character: 0.7,
             skin: None, hair: None, eyes: None, hair_style: None, beard: None, shirt: None, jacket: None, vest: None, legs: None, shoes: None, boots: false, barefoot: false, sleeves: Sleeves::Long,
-            coat: 0.0, skirt: 0.0, stockings: None, hat: None, hat_style: HatStyle::Cap, scarf: None, gloves: None, pack: None, apron: None, belt: None, strap: None, armband: None, gas_mask: false,
+            coat: 0.0, skirt: 0.0, stockings: None, hat: None, hat_style: HatStyle::Cap, scarf: None, gloves: None, pack: None, apron: None, belt: None, strap: None, armband: None, gas_mask: false, glasses: None,
             without: None, dirt: 0.3, dead: Dead::Is(false), faces: false, fingers: Fingers::Are(true), triangles: 8000, light: 1.0,
         }
     }
@@ -267,7 +269,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         if let Some(v) = v { within(name, v, lo, hi)?; }
     }
     let rot = match k.dead { Dead::Is(d) => if d { 0.6 } else { 0.0 }, Dead::Much(v) => { within("dead", v, 0.0, 1.0)?; v } };
-    for (name, c) in [("skin", &k.skin), ("hair", &k.hair), ("shirt", &k.shirt), ("jacket", &k.jacket), ("vest", &k.vest), ("legs", &k.legs), ("shoes", &k.shoes), ("stockings", &k.stockings), ("hat", &k.hat), ("scarf", &k.scarf), ("gloves", &k.gloves), ("pack", &k.pack), ("apron", &k.apron), ("belt", &k.belt), ("strap", &k.strap), ("armband", &k.armband)] {
+    for (name, c) in [("skin", &k.skin), ("hair", &k.hair), ("shirt", &k.shirt), ("jacket", &k.jacket), ("vest", &k.vest), ("legs", &k.legs), ("shoes", &k.shoes), ("stockings", &k.stockings), ("hat", &k.hat), ("scarf", &k.scarf), ("gloves", &k.gloves), ("pack", &k.pack), ("apron", &k.apron), ("belt", &k.belt), ("strap", &k.strap), ("armband", &k.armband), ("glasses", &k.glasses)] {
         if let Some(c) = c { is_color(name, c)?; }
     }
 
@@ -1756,6 +1758,62 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         }
         let ly = q_of(lips);
         lathe(front(0.0, ly.y - 0.02) - Vec3::Z * 0.03 * hs, vec3(0.0, -0.42, 1.0), &[(-0.05, 0.095, rim), (0.05, 0.095, rim), (0.05, 0.150, tin), (0.075, 0.158, tin), (0.20, 0.158, tin), (0.225, 0.148, tin), (0.225, 0.110, tin * 0.7), (0.215, 0.105, dark), (0.215, 0.0, dark)]);
+    }
+
+    // Round glasses: two rims, a bridge, and arms that end at the ears. The lenses are left out, as nobody sees them.
+    if let Some(color) = k.glasses.as_deref().filter(|_| !k.gas_mask) {
+        let color = lin(color);
+        let few = k.triangles < 1500;
+        let (around, sides, thick) = if few { (8, 3, 0.013) } else { (20, 5, 0.0095) };
+        // The skin that is farthest forward beside an eye, and the widest place of the head at the height of the eyes.
+        let skin = |keep: &dyn Fn(Vec3) -> bool| part.clone().map(|i| q_of(body.p[i])).filter(|q| keep(*q)).collect::<Vec<_>>();
+        let reach = 0.112;
+        let mut tube = |line: &[Vec3], closed: bool| {
+            let first = ps.len() as u32;
+            let n = line.len();
+            for i in 0..n {
+                let (a, b) = if closed { (line[(i + n - 1) % n], line[(i + 1) % n]) } else { (line[i.saturating_sub(1)], line[(i + 1).min(n - 1)]) };
+                let way = (b - a).normalize_or(Vec3::X);
+                let side = way.cross(if way.z.abs() > 0.8 { Vec3::Y } else { Vec3::Z }).normalize_or(Vec3::Y);
+                let up = way.cross(side);
+                for s in 0..sides {
+                    let t = s as f32 / sides as f32 * TAU;
+                    let out = side * cos(t) + up * sin(t);
+                    ps.push(between + (line[i] + out * thick) * hs);
+                    ns.push(out);
+                    cs.push(color * (0.75 + 0.25 * out.y));
+                    care.push(40.0);
+                    ws.push(([to_bone[hb] as u8, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]));
+                    from_skin.push(u32::MAX);
+                }
+            }
+            for i in 0..if closed { n } else { n - 1 } {
+                for s in 0..sides {
+                    let v = |i: usize, s: usize| first + (i % n * sides + s % sides) as u32;
+                    tris.extend([[v(i, s), v(i, s + 1), v(i + 1, s + 1)], [v(i, s), v(i + 1, s + 1), v(i + 1, s)]]);
+                }
+            }
+        };
+        let mut inner = [Vec3::ZERO; 2];
+        for (n, e) in eye.iter().enumerate() {
+            let q = q_of(*e);
+            let x = q.x.signum();
+            let at = vec3(q.x * 1.02, q.y - 0.015, 0.0);
+            // A cheek is farther forward than a temple, so the rim leans back a little to the side.
+            let front = |to: f32| skin(&|p| (p.x - (at.x + x * to)).abs() < 0.05 && (p.y - at.y).abs() < reach && p.z > 0.0).iter().fold(q.z, |a, p| a.max(p.z));
+            let z = front(0.0).max(front(0.06)) + 0.035;
+            let lean = 0.28;
+            let rim = |t: f32| { let (dx, dy) = (cos(t) * reach, sin(t) * reach * 0.96); at + vec3(dx, dy, z - lean * (dx * x + 0.02)) };
+            tube(&(0..around).map(|i| rim(i as f32 / around as f32 * TAU)).collect::<Vec<_>>(), true);
+            inner[n] = rim(if x > 0.0 { PI - 0.45 } else { 0.45 });
+            let hinge = rim(if x > 0.0 { 0.35 } else { PI - 0.35 });
+            let side = |z: f32| skin(&|p| p.x * x > 0.0 && (p.z - z).abs() < 0.07 && (p.y - hinge.y).abs() < 0.05).iter().fold(hinge.x.abs(), |a, p| a.max(p.x.abs())) + 0.012;
+            let ear = -0.40;
+            tube(&(0..=5).map(|i| { let z = hinge.z + (ear - hinge.z) * i as f32 / 5.0; vec3(x * if i == 0 { hinge.x.abs() } else { side(z).min(0.35) }, hinge.y, z) }).collect::<Vec<_>>(), false);
+        }
+        let over = (inner[0] + inner[1]) * 0.5;
+        let nose = skin(&|p| p.x.abs() < 0.03 && (p.y - over.y).abs() < 0.05).iter().fold(over.z, |a, p| a.max(p.z + 0.012));
+        tube(&[inner[0], vec3(0.0, over.y + 0.02, nose), inner[1]], false);
     }
 
     // Clothes.

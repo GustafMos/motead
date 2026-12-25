@@ -17,6 +17,7 @@ fn kinds() -> Vec<String> {
         r#"{"kind": "person", "age": "baby", "dead": 0.8}"#,
         r#"{"kind": "person", "age": "old", "gas_mask": true, "fingers": false, "triangles": 1000}"#,
         r#"{"kind": "person", "fingers": "few", "triangles": 1500}"#,
+        r##"{"kind": "person", "age": "old", "glasses": "#222222"}"##,
     ].map(String::from).into();
     all.extend([
         r#"{"kind": "animal", "breed": "noriker", "triangles": 1500, "texture": 256}"#,
@@ -108,7 +109,7 @@ fn triangles(j: &serde_json::Value) -> Vec<u64> {
 fn a_person_is_a_body_and_a_painted_head_at_any_size() {
     // A crowd swaps the near model for the far one: both need the same meshes and parts.
     for (most, picture) in [(8000u64, 80_000u64), (2500, 8_000), (1000, 4_000)] {
-        for more in ["", r#", "figure": "man", "age": "old", "hat": null"#, r#", "age": "baby", "dead": 0.7"#, r#", "gas_mask": true"#] {
+        for more in ["", r#", "figure": "man", "age": "old", "hat": null"#, r#", "age": "baby", "dead": 0.7"#, r#", "gas_mask": true"#, r##", "glasses": "#222222""##] {
             let j = head(&build(&format!(r#"{{"kind": "person", "seed": 5, "triangles": {most}{more}}}"#)).unwrap());
             let meshes = j["meshes"].as_array().unwrap();
             assert_eq!(meshes.iter().map(|m| m["name"].as_str().unwrap()).collect::<Vec<_>>(), ["body", "head"], "{most}{more}");
