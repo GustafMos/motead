@@ -589,6 +589,11 @@ fn worn(v: [Vertex; 4], ways: &Ways, corner: DVec2, size: f64) -> Vec<Vertex> {
         v
     }).collect()
 }
+/// 1 at the wall of a house, 0 seven metres from any.
+fn near_wall(land: &Land, p: DVec2) -> f32 {
+    let d = land.near_houses.at(p).iter().map(|h| land.houses[*h as usize].distance(p)).fold(7.0, f32::min);
+    1.0 - d.max(0.0) / 7.0
+}
 fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> Tile {
     let step = k.0 as f64 / CELLS as f64;
     let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
@@ -616,7 +621,9 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> T
                 Vec2::new(share(s.road[i], 7.0), -share(s.river[i], 22.0))
             };
             let stony = lerp(s.stony[i] * 0.5, 1.0, s.paved[i]);
-            let color = [stony, s.woods[i], s.crop[i], 0.5 + s.hedge[i] / 16.0].map(byte);
+            // No field lies in a town, so there the last one tells how near a wall is.
+            let edge = if fine && s.paved[i] > 0.5 { near_wall(land, corner + DVec2::new(x as f64, z as f64) * step) * 0.35 } else { 0.5 + s.hedge[i] / 16.0 };
+            let color = [stony, s.woods[i], s.crop[i], edge].map(byte);
             v.push(vertex(Vec3::new(x as f32 * wide, height(i), z as f32 * wide), normal, uv, color));
         }
     }
@@ -882,11 +889,52 @@ fn on_islands(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
             let far = p.distance(q);
             let along = (q - p).normalize_or(DVec2::X);
             let (d, side) = (Vec3::new(along.x as f32, 0.0, along.y as f32), Vec3::new(-along.y as f32, 0.0, along.x as f32));
+            // Where the next piece goes on in another direction both are cut at the same slant.
+            let slant = |e: (f64, f64)| {
+                isle.plan.levels.iter().enumerate().filter(|(j, o)| *j != i as usize && o.y == s.y && o.half == s.half).find_map(|(_, o)| {
+                    let near = |a: (f64, f64)| (a.0 - e.0).hypot(a.1 - e.1) < 0.11;
+                    let way = (DVec2::from(o.b) - DVec2::from(o.a)).normalize_or(DVec2::X);
+                    (near(o.a) || near(o.b)).then_some(if way.dot(along) < 0.0 { -way } else { way })
+                }).map(|way| { let m = (way + along).normalize_or(along); m.perp() / m.dot(along).max(0.4) })
+            };
+            let ends = [slant(s.a), slant(s.b)];
             let parts = (far / 8.0).ceil().max(1.0) as usize;
             for j in (0..parts).filter(|j| inside(p.lerp(q, (*j as f64 + 0.5) / parts as f64))) {
                 let m = p.lerp(q, (j as f64 + 0.5) / parts as f64);
-                let grow = if j == 0 || j + 1 == parts { s.half.min(1.5) * 0.5 } else { 0.0 };
-                b.block(at(m, 0.0) + d * grow * if j == 0 && parts > 1 { -1.0 } else { 1.0 }, d * (far as f32 / parts as f32 / 2.0 + grow), side * s.half, -5.0, s.y + 0.04, paint("#bab4a6", 0.95, kind::SLAB), paint("#c2bcae", 1.0, kind::SLAB));
+                let grow = s.half.min(1.5) as f64 * 0.5;
+                // A cross section at each end of the piece: a place on the middle line, and from there half its width.
+                let cut = |j: usize| {
+                    let c = p.lerp(q, j as f64 / parts as f64);
+                    match if j == 0 { ends[0] } else if j == parts { ends[1] } else { None } {
+                        Some(across) => (c, across),
+                        None => (c + along * if j == 0 { -grow } else if j == parts { grow } else { 0.0 }, along.perp()),
+                    }
+                };
+                let (from, to) = (cut(j), cut(j + 1));
+                let on = |t: f64, w: f64| (from.0 + from.1 * w).lerp(to.0 + to.1 * w, t);
+                let half = s.half as f64;
+                let run = |a: DVec2| (a - isle.at).dot(along) as f32;
+                let wall = paint("#bab4a6", 0.95, kind::SLAB);
+                for (a, z) in [(on(0.0, half), on(1.0, half)), (on(1.0, -half), on(0.0, -half))].into_iter().chain((j == 0 && ends[0].is_none()).then(|| (on(0.0, -half), on(0.0, half)))).chain((j + 1 == parts && ends[1].is_none()).then(|| (on(1.0, half), on(1.0, -half)))) {
+                    let (low, high, long) = (-5.0, s.y + 0.04, a.distance(z) as f32);
+                    let begin = if (z - a).dot(along).abs() > 1.0 { run(a) } else { 0.0 };
+                    let end = begin + if (z - a).dot(along) < -1.0 { -long } else { long };
+                    b.quad([at(a, low), at(z, low), at(z, high), at(a, high)], [Vec2::new(begin, low), Vec2::new(end, low), Vec2::new(end, high), Vec2::new(begin, high)], wall, [0.55, 0.55, 1.0, 1.0]);
+                }
+                // On top `uv.y` is how far the water's edge is, where a row of long stones lies, and red how near a wall is.
+                let land_side = [1.0, -1.0].map(|w| land.height(on(0.5, w * (half + 2.5))) > s.y - 0.8);
+                let rows = (half / 1.2).ceil() as usize * 2;
+                let lanes = ((far / parts as f64) / 2.0).ceil() as usize;
+                for (u, v) in (0..lanes).flat_map(|u| (0..rows).map(move |v| (u, v))) {
+                    let spot = |a: usize, c: usize| (a as f64 / lanes as f64, (c as f64 / rows as f64 * 2.0 - 1.0) * half);
+                    let c = [spot(u, v + 1), spot(u + 1, v + 1), spot(u + 1, v), spot(u, v)];
+                    let edge = |w: f64| { let e = [half - w, half + w]; (0..2).filter(|k| !land_side[*k]).map(|k| e[k]).fold(9.0, f64::min) as f32 };
+                    let first = b.v.len();
+                    b.quad(c.map(|(t, w)| at(on(t, w), s.y + 0.04)), c.map(|(t, w)| Vec2::new(run(on(t, w)), edge(w))), paint("#c2bcae", 1.0, kind::SLAB), [1.0; 4]);
+                    for (k, (t, w)) in c.into_iter().enumerate() {
+                        b.v[first + k].color[0] = byte(near_wall(land, on(t, w)));
+                    }
+                }
                 if k.0 > ROCKS || s.half > 3.5 {
                     continue;
                 }

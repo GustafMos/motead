@@ -484,7 +484,8 @@ impl Land {
                     sides.sort_by(f32::total_cmp);
                 }
                 let near = d.min(sides[2] - 14.0) + 1.5 * noise(seed ^ 415, p.x / 5.0, p.y / 5.0);
-                s.paved[i] = s.paved[i].max(smoothstep(8.5, 6.0, near));
+                // Never below the water of a quay.
+                s.paved[i] = s.paved[i].max(smoothstep(8.5, 6.0, near) * smoothstep(0.7, 1.2, s.height[i]));
                 s.woods[i] *= smoothstep(4.0, 12.0, d);
                 s.hedge[i] = s.hedge[i].min(d - 12.0);
             }
