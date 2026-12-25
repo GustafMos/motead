@@ -376,6 +376,9 @@ pub struct House {
     /// Flat for ruins and factories.
     #[serde(default)]
     pub flat: bool,
+    /// The roof has fallen in: walls broken off unevenly around rubble.
+    #[serde(default)]
+    pub open: bool,
     /// Towers of the simple shape, so that a town keeps its outline from far away.
     #[serde(default)]
     pub towers: Vec<Tower>,
@@ -399,6 +402,9 @@ pub struct Tower {
     pub cap: f32,
     #[serde(default)]
     pub pointed: bool,
+    /// Round from the ground up, as turrets at corners are.
+    #[serde(default)]
+    pub round: bool,
     pub color: String,
 }
 
