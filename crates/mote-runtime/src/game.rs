@@ -378,6 +378,12 @@ impl Game {
         r
     }
 
+    /// What somebody should know before they change the running game. In a browser nobody plays along.
+    #[cfg(any(not(feature = "net"), target_arch = "wasm32"))]
+    pub fn before_a_change(&self) -> Option<&'static str> {
+        None
+    }
+
     /// First and last tick that [`Game::seek`] can reach.
     pub fn range(&self) -> (u64, u64) {
         (self.time.first, self.time.end)
