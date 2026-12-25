@@ -361,6 +361,10 @@ pub struct House {
     /// its floor at the origin. The part `near_houses` draws them; walls get their color through the instance.
     #[serde(default)]
     pub near: Vec<String>,
+    /// Mesh files of the same house as it stood before, for one that is a ruin now. Where a `Shroud3D` shows only a memory
+    /// of the place they are drawn instead of `near`.
+    #[serde(default)]
+    pub was: Vec<String>,
     /// The simple roof slopes to all four sides and is so high.
     #[serde(default)]
     pub hip: Option<f32>,

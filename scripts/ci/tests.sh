@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 case "${1:-all}" in
   all)
     cargo test --no-fail-fast \
-      -p mote-core -p mote-physics -p mote-crowd -p mote-land -p mote-collapse -p mote-text -p mote-ui -p mote-model -p mote-kit -p mote-packs -p mote-link -p mote-import -p mote-render -p mote-audio -p mote-steam \
+      -p mote-core -p mote-physics -p mote-crowd -p mote-land -p mote-collapse -p mote-shroud -p mote-text -p mote-ui -p mote-model -p mote-kit -p mote-packs -p mote-link -p mote-import -p mote-render -p mote-audio -p mote-steam \
       -p mote-script -p mote-runtime -p mote-agent -p mote-player \
       -p mote-cli
     scripts/ci/server.sh

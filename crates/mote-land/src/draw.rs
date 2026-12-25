@@ -211,6 +211,8 @@ pub struct View {
     shapes: Vec<[[Arc<Mesh>; 3]; 3]>,
     /// Meshes of houses close by, by kind; none for kinds without.
     models: Option<Vec<Vec<Arc<Mesh>>>>,
+    /// The same for `was`.
+    before: Vec<Vec<Arc<Mesh>>>,
     /// Which tiles were chosen for the last eye.
     chosen: Vec<Key>,
     chosen_for: Option<(Vec3, f32)>,
@@ -306,6 +308,7 @@ impl View {
     pub fn load_models(&mut self, land: &Land, read: impl Fn(&str) -> Option<Arc<Mesh>>) {
         if self.models.is_none() {
             self.models = Some(land.recipe.houses.iter().map(|h| h.near.iter().map_while(|f| read(f)).collect()).collect());
+            self.before = land.recipe.houses.iter().map(|h| h.was.iter().map_while(|f| read(f)).collect()).collect();
         }
     }
 
@@ -319,7 +322,7 @@ impl View {
         }
         self.choose(land, felled, part, detail, eye);
         let on_isle = |k: Key| { let m = DVec2::new(k.1 as f64 + 0.5, k.2 as f64 + 0.5) * k.0 as f64; land.relief.isles.iter().any(|i| i.touches(m, m)) as u8 as f32 };
-        let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, on_isle(k), 0.0], id: 0, look: 0, pose_age: f32::INFINITY }, solid: None };
+        let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, on_isle(k), 0.0], id: 0, look: 0, pose_age: f32::INFINITY }, solid: None, era: 0 };
         let close = |k: &Key, t: &Tile| k.0 <= MODELED && t.away(*k, eye) < MODELS * wide;
         if part == "near_houses" {
             let Some(models) = &self.models else { return };
@@ -336,7 +339,9 @@ impl View {
                     let r = &land.recipe.houses[h.kind];
                     // The whole house at once, with the first of its meshes.
                     let mut solid = r.solid.map(|high| [Vec3::new(-r.width / 2.0, 0.0, -r.depth / 2.0), Vec3::new(r.width / 2.0, high, r.depth / 2.0)]);
-                    out.extend(models[h.kind].iter().map(|m| Made { mesh: m.clone(), at, solid: solid.take() }));
+                    let was = &self.before[h.kind];
+                    out.extend(models[h.kind].iter().map(|m| Made { mesh: m.clone(), at, solid: solid.take(), era: !was.is_empty() as u32 }));
+                    out.extend(was.iter().map(|m| Made { mesh: m.clone(), at, solid: None, era: 2 }));
                 }
             }
             return;
@@ -370,7 +375,7 @@ impl View {
                 let away = Vec2::new(at.position.x - eye.x, at.position.z - eye.z).length();
                 if k.0 != LEAF && away > PICTURES * detail { 2 } else if k.0 != LEAF || detail <= 1.0 && away > FULL { 1 } else { 0 }
             };
-            out.extend(w.1.single.iter().map(|(s, at)| (&self.shapes[*s][dress][shape(at)], at)).filter(|(m, _)| !m.indices.is_empty()).map(|(m, at)| Made { mesh: m.clone(), at: *at, solid: None }));
+            out.extend(w.1.single.iter().map(|(s, at)| (&self.shapes[*s][dress][shape(at)], at)).filter(|(m, _)| !m.indices.is_empty()).map(|(m, at)| Made { mesh: m.clone(), at: *at, solid: None, era: 0 }));
         }
     }
 
@@ -403,7 +408,7 @@ impl View {
             }
             let Some(mesh) = &self.turf[&k] else { continue };
             let at = Placed { position: Vec3::new((k.0 * TURF) as f32, 0.0, (k.1 * TURF) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [0.0, TURF_REACH, 0.0, 0.0], id: 0, look: 0, pose_age: f32::INFINITY };
-            out.push(Made { mesh: mesh.clone(), at, solid: None });
+            out.push(Made { mesh: mesh.clone(), at, solid: None, era: 0 });
         }
     }
 

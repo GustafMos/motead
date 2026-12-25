@@ -521,6 +521,44 @@ pub struct Scene3d {
     pub sprites: Vec<SpriteDraw>,
     /// Three rows per joint.
     pub joints: Vec<[f32; 4]>,
+    pub shroud: Option<Shroud>,
+}
+
+/// Fog of war, see `Shroud3D`.
+pub struct Shroud {
+    pub map: mote_core::draw::Shrouded,
+    pub strength: f32,
+    /// As it should look on the screen.
+    pub unknown: Vec3,
+    pub seen_light: f32,
+    pub seen_saturation: f32,
+    /// Color and strength of the light in a memory.
+    pub memory: Vec3,
+    pub memory_saturation: f32,
+    pub fray: f32,
+    /// Height of the node.
+    pub high: f32,
+}
+impl Shroud {
+    fn find(w: &World) -> Option<Shroud> {
+        let id = w.of_type(Shroud3D::ID).into_iter().next()?;
+        let n = w.node(id);
+        let (strength, color) = (n.f32(Shroud3D::strength).clamp(0.0, 1.0), |p| to_linear(n.v(p).as_vec4()).truncate());
+        if strength <= 0.0 {
+            return None;
+        }
+        Some(Shroud {
+            map: w.shrouded(id)?,
+            strength,
+            unknown: color(Shroud3D::unknown_color),
+            seen_light: n.f32(Shroud3D::seen_light),
+            seen_saturation: n.f32(Shroud3D::seen_saturation),
+            memory: color(Shroud3D::memory_color) * n.f32(Shroud3D::memory_light),
+            memory_saturation: n.f32(Shroud3D::memory_saturation),
+            fray: n.f32(Shroud3D::fray),
+            high: n.v(Node3D::position).as_vec3().y,
+        })
+    }
 }
 
 pub fn rows(m: Mat4) -> [[f32; 4]; 3] {
@@ -538,7 +576,7 @@ pub(crate) struct Walk<'a> {
 }
 
 pub fn collect(w: &World, sh: &mut Shared, meshes: &mut Meshes, text: &mut TextEngine, cam: Camera, env: Env, time: f64) -> Scene3d {
-    let s = Scene3d { cam, env, time: time as f32, suns: vec![], lamps: vec![], draws: vec![], solids: vec![], sprites: vec![], joints: vec![] };
+    let s = Scene3d { cam, env, time: time as f32, suns: vec![], lamps: vec![], draws: vec![], solids: vec![], sprites: vec![], joints: vec![], shroud: Shroud::find(w) };
     let mut walk = Walk { w, sh, meshes, text, s, bones: Default::default() };
     walk.visit(w.root, Mat4::from_translation(-cam.origin), time);
     let mut s = walk.s;
@@ -597,6 +635,10 @@ impl Walk<'_> {
             return;
         }
         let far = n.f32(GeometryInstance3D::visibility_range_end);
+        // What was once is only seen in memories.
+        if self.era(id) == 2 && self.s.shroud.is_none() {
+            return;
+        }
         if far > 0.0 && x.w_axis.truncate().distance(self.s.cam.pos) > far {
             return;
         }
@@ -622,6 +664,9 @@ impl Walk<'_> {
                 let Ok(mesh) = m.mesh.downcast::<mote_model::Mesh>() else { continue };
                 let at = x * Mat4::from_scale_rotation_translation(Vec3::splat(m.at.scale), mote_core::glam::Quat::from_rotation_y(m.at.yaw), m.at.position);
                 let radius = mesh.min.distance(mesh.max) / 2.0 * m.at.scale;
+                if m.era == 2 && self.s.shroud.is_none() {
+                    continue;
+                }
                 if let Some([low, high]) = m.solid {
                     self.s.solids.push(crate::covers::Solid { m: at, low, high });
                 }
@@ -634,6 +679,10 @@ impl Walk<'_> {
                 for d in &mut self.s.draws[first..] {
                     d.inst.more[1..].copy_from_slice(&m.at.custom[..3]);
                     d.inst.ids[2] = m.at.custom[3].to_bits();
+                    if m.era != 0 {
+                        d.inst.ids[3] = m.era;
+                    }
+                    d.casts &= m.era != 2;
                 }
             }
         } else if n.is(Model3D::ID) {
@@ -653,7 +702,7 @@ impl Walk<'_> {
             self.meshes.batches.insert(id, b.clone());
             b
         });
-        let casts = n.bool(GeometryInstance3D::cast_shadow);
+        let casts = n.bool(GeometryInstance3D::cast_shadow) && self.era(id) != 2;
         let off = self.allowed_error(id);
         let pick = self.sh.pick_id(id);
         let cam = self.s.cam;
@@ -662,6 +711,7 @@ impl Walk<'_> {
             let p = &batch.parts[f.part];
             let mut inst = f.flock.insts[f.flock.range.start];
             inst.ids[0] = pick;
+            inst.ids[3] = self.era(id);
             self.s.draws.push(Draw {
                 inst,
                 many: (f.flock.range.len() > 1).then(|| f.flock.clone()),
@@ -724,6 +774,7 @@ impl Walk<'_> {
         for (p, insts) in parts.iter().zip(&heap.insts) {
             let mut inst = insts[0];
             inst.ids[0] = pick;
+            inst.ids[3] = self.era(id);
             for (i, c) in p.chunks.iter().enumerate() {
                 self.s.draws.push(Draw {
                     inst, many: (heap.count > 1).then(|| Flock { insts: insts.clone(), range: 0..heap.count }), mesh: p.mesh, material: p.material, center: heap.center, radius: heap.radius, skinned: false, mirrored: false, casts,
@@ -733,6 +784,11 @@ impl Walk<'_> {
         }
     }
 
+    /// `GeometryInstance3D.era` as the shader wants it.
+    fn era(&self, id: NodeId) -> u32 {
+        match self.w.node(id).str(GeometryInstance3D::era) { "now" => 1, "once" => 2, _ => 0 }
+    }
+
     /// Pixels by which a simpler version of a node's mesh may be off.
     fn allowed_error(&self, id: NodeId) -> f32 {
         let bias = self.w.node(id).f32(GeometryInstance3D::lod_bias);
@@ -740,16 +796,16 @@ impl Walk<'_> {
     }
 
     fn push(&mut self, id: NodeId, parts: &[crate::meshes::NodePart], x: Mat4, tint: Vec4) {
-        let casts = self.w.node(id).bool(GeometryInstance3D::cast_shadow);
+        let casts = self.w.node(id).bool(GeometryInstance3D::cast_shadow) && self.era(id) != 2;
         let off = self.allowed_error(id);
-        let pick = self.sh.pick_id(id);
+        let (pick, era) = (self.sh.pick_id(id), self.era(id));
         let mirrored = x.determinant() < 0.0;
         let scale = largest_axis(&x);
         for (p, i, c) in parts.iter().flat_map(|p| p.chunks.iter().enumerate().map(move |(i, c)| (p, i, c))) {
             let center = x.transform_point3(c.center);
             let metres = self.s.cam.allows(center, c.radius * scale, off);
             self.s.draws.push(Draw {
-                inst: MeshInst { m: rows(x), albedo: (p.albedo * tint).into(), emission: p.emission.extend(p.metallic).into(), more: [p.roughness, 0.0, 0.0, 0.0], ids: [pick, 0, 0, 0] },
+                inst: MeshInst { m: rows(x), albedo: (p.albedo * tint).into(), emission: p.emission.extend(p.metallic).into(), more: [p.roughness, 0.0, 0.0, 0.0], ids: [pick, 0, 0, era] },
                 many: None,
                 mesh: p.mesh,
                 material: p.material,

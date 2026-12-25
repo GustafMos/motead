@@ -1,0 +1,13 @@
+[package]
+name = "mote-shroud"
+description = "Fog of war: what each side sees now, has seen, and remembers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mote-core = { path = "../mote-core" }
+mote-crowd = { path = "../mote-crowd" }
+serde = { workspace = true }
+bincode = "1"

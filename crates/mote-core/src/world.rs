@@ -167,6 +167,10 @@ pub trait Module {
     /// Meshes of its own that `node` shows to a camera at `eye`. What is drawn never changes the game:
     /// a module may keep what it made for this, but nothing else may depend on it.
     fn made(&self, _w: &World, _node: NodeId, _eye: glam::Vec3, _fine: f32, _out: &mut Vec<crate::draw::Made>) {}
+    /// What a `Shroud3D` node lays over the picture.
+    fn shrouded(&self, _w: &World, _node: NodeId) -> Option<crate::draw::Shrouded> {
+        None
+    }
     /// What `save` gives is the same for all players of a shared game.
     fn shared(&self) -> bool {
         false
@@ -473,6 +477,10 @@ impl World {
             m.made(self, node, eye, fine, &mut out);
         }
         out
+    }
+    /// What a node hides of the land; see [`Module::shrouded`].
+    pub fn shrouded(&self, node: NodeId) -> Option<crate::draw::Shrouded> {
+        self.modules.iter().flatten().find_map(|m| m.shrouded(self, node))
     }
     /// Run `f` on a module, with the module taken out of the world meanwhile.
     pub fn with_module<M: 'static, R>(&mut self, f: impl FnOnce(&mut World, &mut M) -> R) -> Option<R> {

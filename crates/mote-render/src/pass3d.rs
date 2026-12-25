@@ -47,6 +47,7 @@ struct Globals {
     cascade_info: [[f32; 4]; CASCADES],
     reveal: [[f32; 4]; REVEALS],
     open: [[f32; 4]; REVEALS / 4],
+    shroud: [[f32; 4]; 4],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -163,6 +164,8 @@ pub struct Pass3d {
     shadow_atlas: Target,
     shadow_sampler: wgpu::Sampler,
     env_sampler: wgpu::Sampler,
+    shroud: Cells,
+    shroud_sampler: wgpu::Sampler,
     sky: Sky,
     targets: Option<Targets>,
     // Calls of the last frame; the pick pass draws them again.
@@ -171,6 +174,38 @@ pub struct Pass3d {
     id_depth: Option<Target>,
     frame_bind: Option<wgpu::BindGroup>,
 }
+/// Four bytes for each cell of the ground, for `Shroud3D`.
+struct Cells {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    version: u64,
+}
+impl Cells {
+    fn new(gpu: &Gpu, size: u32) -> Cells {
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("shroud"),
+            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        Cells { view: texture.create_view(&Default::default()), texture, version: 0 }
+    }
+    fn write(&mut self, gpu: &Gpu, map: &mote_core::draw::Shrouded) {
+        if self.texture.width() != map.size {
+            *self = Cells::new(gpu, map.size);
+        } else if self.version == map.version {
+            return;
+        }
+        self.version = map.version;
+        gpu.queue.write_texture(self.texture.as_image_copy(), &map.cells, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(map.size * 4), rows_per_image: None }, self.texture.size());
+    }
+}
+
 /// The baked sky.
 struct Sky {
     key: Option<[f32; 16]>,
@@ -190,7 +225,7 @@ impl Pass3d {
     pub fn new(gpu: &Gpu, meshes: &Meshes) -> Pass3d {
         let d = &gpu.device;
         let layouts = [
-            gpu.layout(&[entry::uniform(0, true), entry::data(1), entry::data(2)]),
+            gpu.layout(&[entry::uniform(0, true), entry::data(1), entry::data(2), entry::everywhere(entry::texture(3)), entry::everywhere(entry::sampler(4, false))]),
             gpu.layout(&[entry::data(0), entry::data(1), entry::everywhere(entry::depth(2)), entry::everywhere(entry::sampler(3, true)), entry::texture(4), entry::everywhere(entry::texture(5)), entry::everywhere(entry::sampler(6, false)), entry::texture(7)]),
         ];
         let pl = |l: &[Option<&wgpu::BindGroupLayout>]| d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: l, ..Default::default() });
@@ -224,6 +259,8 @@ impl Pass3d {
             shadow_sampler,
             sky: Sky::new(gpu),
             env_sampler,
+            shroud: Cells::new(gpu, 1),
+            shroud_sampler: crate::gpu::sampler(d, true, false),
             targets: None,
             ids: vec![],
             id_sprites: vec![],
@@ -448,6 +485,9 @@ impl Pass3d {
             globals.view_proj = v.0.to_cols_array_2d();
             put(&globals);
         }
+        if let Some(x) = &s.shroud {
+            self.shroud.write(gpu, &x.map);
+        }
         self.globals.write(gpu, &bytes);
         self.insts.write(gpu, bytemuck::cast_slice(&insts));
         self.sprite_insts.write(gpu, bytemuck::cast_slice(&sprite_insts));
@@ -458,7 +498,7 @@ impl Pass3d {
         }
         self.joints.write(gpu, &mut s.joints);
         let size1 = std::num::NonZeroU64::new(size_of::<Globals>() as u64);
-        let frame_with = |solid: &wgpu::TextureView| gpu.bind(&self.layouts[0], &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.globals.buffer, offset: 0, size: size1 }), wgpu::BindingResource::TextureView(&self.joints.view), wgpu::BindingResource::TextureView(solid)]);
+        let frame_with = |solid: &wgpu::TextureView| gpu.bind(&self.layouts[0], &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.globals.buffer, offset: 0, size: size1 }), wgpu::BindingResource::TextureView(&self.joints.view), wgpu::BindingResource::TextureView(solid), wgpu::BindingResource::TextureView(&self.shroud.view), wgpu::BindingResource::Sampler(&self.shroud_sampler)]);
         let frame = frame_with(&self.nothing.view);
         let frame_late = self.targets.as_ref().and_then(|t| t.prepass.as_ref()).map_or_else(|| frame.clone(), |p| frame_with(&p.0.view));
 
@@ -777,6 +817,10 @@ impl Pass3d {
             cascade_info: plan.info,
             reveal: c.reveal.map(Into::into),
             open: std::array::from_fn(|i| std::array::from_fn(|k| c.open[i * 4 + k])),
+            shroud: s.shroud.as_ref().map_or([[0.0; 4]; 4], |x| {
+                let at = x.map.corner - c.origin;
+                [[at.x, at.z, 1.0 / (x.map.cell * x.map.size as f32), x.strength], rgb(e.untonemap(x.unknown), x.seen_light), rgb(x.memory, x.memory_saturation), [x.seen_saturation, x.fray, x.high, 0.0]]
+            }),
         }
     }
 }

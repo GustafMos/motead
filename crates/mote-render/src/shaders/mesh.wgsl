@@ -49,6 +49,8 @@ struct Surface {
     /// How far it thins out like mist, 0 to 1, so that one sees what is behind. Only the foremost layer is left as a
     /// trace over it. For things that hide what `Camera3D.reveal` names; costs nothing where it is 0.
     veil: f32,
+    /// 1: a `Shroud3D` does not cover it. For signs that belong to the player and not to the land, such as a noise somebody heard.
+    unshrouded: f32,
 }
 
 /// Metres along the line of sight from this surface to the solid thing behind it.
@@ -78,7 +80,7 @@ struct InstanceIn {
     @location(10) albedo: vec4<f32>,
     @location(11) emission: vec4<f32>,   // color, metallic
     @location(12) more: vec4<f32>,       // roughness, first three custom values
-    @location(13) ids: vec4<u32>,        // pick id, first joint texel, bits of the last custom value
+    @location(13) ids: vec4<u32>,        // pick id, first joint texel, bits of the last custom value, era: 1 now, 2 once
 }
 struct Varying {
     @builtin(position) @invariant pos: vec4<f32>,
@@ -94,6 +96,7 @@ struct Varying {
     @location(9) @interpolate(flat) id: u32,
     @location(10) @interpolate(flat) custom: vec4<f32>,
     @location(11) shade: f32,
+    @location(12) @interpolate(flat) era: u32,
 }
 /// The same values as `SurfaceIn.custom`, for `displace`.
 var<private> custom: vec4<f32>;
@@ -136,6 +139,7 @@ fn place(v: VertexIn, i: InstanceIn, skin: mat3x4<f32>) -> Varying {
     o.roughness = i.more.x;
     o.id = i.ids.x;
     o.custom = custom;
+    o.era = i.ids.w;
     return o;
 }
 /// Normal under a matrix given by rows, right for uneven scales too.
@@ -193,6 +197,7 @@ fn surface_of(v: Varying, front: bool) -> Surface {
     s.occlusion = sample_material(occlusion_tex, uv, v.world, gn).r * v.shade;
     s.specular = 1.0;
     s.veil = 0.0;
+    s.unshrouded = 0.0;
     s.normal = gn;
     if mat.b.x > 0.5 {
         if mat.a.w > 0.5 {
@@ -222,6 +227,8 @@ fn surface_of(v: Varying, front: bool) -> Surface {
     in.depth = view_depth(v.world);
     in.time = g.camera.w;
     in.custom = v.custom;
+    shown = known(in.world_position);
+    if v.era != 0u && (v.era == 1u) == (dreamt() > 0.5) { discard; }
     return surface(in, s);
 }
 
@@ -249,6 +256,9 @@ fn fs_veil(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<
 }
 
 fn shaded(v: Varying, s: Surface) -> vec4<f32> {
+    let bare = s.unshrouded > 0.5 || g.haze.x > 1.5;
+    // Where nothing of the present is seen it needs no light.
+    let lit = bare || shown.sight > 0.0 || shown.seen > 0.0;
     // Sparkling highlights: where the normal changes within a pixel, treat the surface as rougher.
     let dn = fwidth(s.normal);
     // Edges of holes: hard where a pixel is one sample, soft over a pixel where it is several.
@@ -262,7 +272,7 @@ fn shaded(v: Varying, s: Surface) -> vec4<f32> {
     // Leaves and grass may be lit from the same side on both faces.
     var gn = normalize(v.normal);
     gn *= select(-1.0, 1.0, dot(gn, s.normal) > 0.0);
-    if mat.a.z < 0.5 {
+    if mat.a.z < 0.5 && lit {
         let view = view_direction(v.world);
         let metallic = clamp(s.metallic, 0.0, 1.0);
         let r0 = clamp(s.roughness, 0.045, 1.0);
@@ -284,11 +294,14 @@ fn shaded(v: Varying, s: Surface) -> vec4<f32> {
     c = c * cover + s.emission * alpha;
     if mat.b.y > 1.5 {
         // Additive: fog dims it instead of tinting it.
-        return vec4<f32>(c * (1.0 - fog_amount(v.world)), 0.0);
+        let clear = select(max(shown.sight, shown.seen * 0.4), 1.0, bare);
+        return vec4<f32>(c * (1.0 - fog_amount(v.world)) * clear, 0.0);
     }
     if g.haze.x > 2.5 { return vec4<f32>((s.normal * 0.5 + 0.5) * alpha, select(alpha, edge, soft)); }
     if g.haze.x > 1.5 { return vec4<f32>(s.albedo * alpha, select(alpha, edge, soft)); }
-    return vec4<f32>(fogged(c, v.world, alpha), select(alpha, edge, soft));
+    c = fogged(c, v.world, alpha);
+    if !bare { c = shrouded(c / max(alpha, 1e-4), s.albedo, s.normal, v.world + g.origin.xyz) * alpha; }
+    return vec4<f32>(c, select(alpha, edge, soft));
 }
 
 /// Shadow maps, only for materials with holes.

@@ -284,6 +284,31 @@ public static partial class Save
     public static void Write(string slot = "quick", string title = "", Dictionary<string, Variant>? data = null) { using var c = new Call("save.write"u8, 3); c.Add(slot); c.Add(title); c.Add(data); c.Run(); }
 }
 
+/// <summary>Functions of <c>shroud</c>.</summary>
+public static partial class Shroud
+{
+    /// <summary>Forget everything of a side, or of all.</summary>
+    public static void Clear(int side = -1) { using var c = new Call("shroud.clear"u8, 1); c.Add(side); c.Run(); }
+    /// <summary>Take a memory away again; without a name all of a side.</summary>
+    public static void Forget(int side, string name = "") { using var c = new Call("shroud.forget"u8, 2); c.Add(side); c.Add(name); c.Run(); }
+    /// <summary>Who of a side looks around now, a few times a second. Each eye is <c>[x, z, radius]</c> or <c>[x, z, radius, far]</c>: walls of the crowd's ground end the view, and up to <c>far</c> metres one makes out the land but not who is on it. Each spot is <c>[x, z, radius]</c>: in sight for another reason, walls or not. All of it counts as seen from then on.</summary>
+    public static void Look(int side, List<Variant> eyes, List<Variant>? spots = null) { using var c = new Call("shroud.look"u8, 3); c.Add(side); c.Add(eyes); c.Add(spots); c.Run(); }
+    /// <summary>A side knows a place as if it had been there: from a map, or from a tower.</summary>
+    public static void Mark(int side, Vector3 point, double radius) { using var c = new Call("shroud.mark"u8, 3); c.Add(side); c.Add(point); c.Add(radius); c.Run(); }
+    /// <summary>Places a side remembers without having seen them in this game. Each shape is a box <c>[x, z, width, depth, strength]</c> or a disc that fades outwards <c>[x, z, radius, strength]</c>; strength is 0 to 1. The same name replaces what was there. For the picture only: not saved, so tell it again after loading.</summary>
+    public static void Remember(int side, string name, List<Variant> shapes) { using var c = new Call("shroud.remember"u8, 3); c.Add(side); c.Add(name); c.Add(shapes); c.Run(); }
+    /// <summary>Things that are seen as a whole as soon as a part of them is, such as houses: <c>[x, z, width, depth]</c> each. Replaces those from before.</summary>
+    public static void SetBodies(List<Variant> bodies) { using var c = new Call("shroud.set_bodies"u8, 1); c.Add(bodies); c.Run(); }
+    /// <summary><c>to</c> learns all that <c>from</c> has seen.</summary>
+    public static void Share(int from, int to) { using var c = new Call("shroud.share"u8, 2); c.Add(from); c.Add(to); c.Run(); }
+    /// <summary>A square of the land as rows of characters, <c>0</c> to <c>3</c> as in <c>state</c>, for maps.</summary>
+    public static List<Variant> Sheet(int side, Vector3 corner, double metres, int cells) { using var c = new Call("shroud.sheet"u8, 4); c.Add(side); c.Add(corner); c.Add(metres); c.Add(cells); return c.Run().ToList<Variant>(); }
+    /// <summary>3 in sight, 2 seen before, 1 only remembered, 0 unknown. Remembering belongs to the picture of one computer, so in a shared game ask only whether it is 2 or more.</summary>
+    public static int State(int side, Vector3 point) { using var c = new Call("shroud.state"u8, 2); c.Add(side); c.Add(point); return c.Int(); }
+    /// <summary>The same for many points at once.</summary>
+    public static List<int> States(int side, List<Vector2> points) { using var c = new Call("shroud.states"u8, 2); c.Add(side); c.Add(Variant.FromList(points)); return c.Run().ToList<int>(); }
+}
+
 /// <summary>Functions of <c>steam</c>.</summary>
 public static partial class Steam
 {

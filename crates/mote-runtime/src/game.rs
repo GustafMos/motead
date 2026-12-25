@@ -201,6 +201,7 @@ impl Game {
         // The land gives the crowd its ground, so it comes first.
         world.add_module(Box::new(mote_land::Lands::new()));
         world.add_module(Box::new(mote_crowd::Crowd::new()));
+        world.add_module(Box::new(mote_shroud::Shroud::new()));
         world.add_module(Box::new(mote_collapse::Collapse::new()));
         world.add_module(Box::new(mote_model::Models));
         let steam = options.begin.as_ref().map_or_else(|| options.steam.borrow().clone(), |b| b.steam.clone());

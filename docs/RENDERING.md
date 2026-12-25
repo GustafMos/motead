@@ -145,7 +145,8 @@ On a model of a file, `"keep": true` leaves its colors and images as they are an
 
 Colors are linear here. `SurfaceIn`: `world_position`, `local_position`, `normal`, `view`, `uv`,
 `color`, `screen_uv`, `depth`, `time`. `Surface`: `albedo`, `alpha`, `metallic`, `roughness`, `normal`,
-`emission`, `occlusion`, `specular`, `veil`. Helpers: `noise3`, `fbm3`, `hash3`. Displaced meshes are culled by their
+`emission`, `occlusion`, `specular`, `veil`, `unshrouded`. Helpers: `noise3`, `fbm3`, `hash3`, and `dreamt()` for places under
+a fog of war that are only remembered (`SHROUD.md`). Displaced meshes are culled by their
 original bounds, and their normals stay.
 
 `displace` works in the mesh's own space. `place_in_world(position)` tells where a point stands in the world,

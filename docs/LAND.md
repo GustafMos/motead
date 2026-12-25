@@ -200,7 +200,8 @@ the simple shape. `"pitch": 0.4` makes its ridge 0.4 m higher for each metre fro
 turns the gable to the street, `"solid": 8.5` says that nobody can see through the house up to 8.5 m above its floor (what stands
 wholly behind such houses is not drawn, only its shadow; leave it out for halls and arcades), and `"hip": 3.5` gives it a roof with four slopes, 3.5 m high,
 and `"towers": [{"at": [x, z], "width": 5, "height": 25, "cap": 9, "color": "#..."}]` towers with a round roof (`"pointed": true` for a spire, `"round": true` when it is round from the ground up), `"open": true`
-leaves broken walls around rubble, for ruins.
+leaves broken walls around rubble, for ruins. `"was": ["meshes/old_inn.mesh"]` beside `near` names the
+house as it stood before, for a ruin that a `Shroud3D` shows as somebody remembers it (`SHROUD.md`).
 
 Needles say more in the whole parts of `uv`. That of `uv.x` is twice the height of the branch on its tree in quarters of a metre,
 and one more for the card that hangs below the branch like a curtain (there 1 is at the branch and 0 at the lower edge). That of

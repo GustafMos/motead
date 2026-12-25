@@ -17,7 +17,7 @@ mod globals;
 mod grid;
 
 pub use agents::{state, Agent, Agents, Goal, Id};
-pub use grid::{Cell, Given, Grid, Kind, HEIGHTS, SOLID, STEP, TILE, WATER};
+pub use grid::{blocks_sight, Cell, Given, Grid, Kind, HEIGHTS, SOLID, STEP, TILE, WATER};
 
 use mote_core::draw::{shares_look, Placed};
 use mote_core::glam::Vec3;

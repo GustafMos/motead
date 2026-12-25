@@ -28,5 +28,6 @@ wasm-bindgen-futures = "0.4"
 [dev-dependencies]
 mote-crowd = { path = "../mote-crowd" }
 mote-physics = { path = "../mote-physics" }
+mote-shroud = { path = "../mote-shroud" }
 mote-ui = { path = "../mote-ui" }
 serde_json = { workspace = true }

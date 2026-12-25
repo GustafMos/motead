@@ -37,6 +37,7 @@ fn game(toml: &str, scene: &str) -> Game {
     let size = (settings.window.width, settings.window.height);
     let mut w = World::new(settings, files.clone());
     w.add_module(Box::new(mote_crowd::Crowd::new()));
+    w.add_module(Box::new(mote_shroud::Shroud::new()));
     w.add_module(Box::new(mote_model::Models));
     w.mesh_loader = Some(mote_model::mesh_loader);
     w.start().unwrap();
@@ -1024,4 +1025,70 @@ fn holes_clouds_and_debris() {
     let still = g.draw();
     g.steps(60);
     assert!(still.rgba == g.draw().rgba, "debris still moves");
+}
+
+#[test]
+fn fog_of_war_hides_greys_and_remembers() {
+    // Four red slabs in a row: in sight, seen before, remembered, unknown. A blue block on each came later, a green one was there once.
+    let slab = |x: i32, i: i32| format!(r##"
+  [MeshInstance3D] Slab{i}
+    position = [{x}, 0, 0]
+    size = [30, 1, 60]
+    material = {{"albedo": "#e01010"}}
+  [MeshInstance3D] Later{i}
+    position = [{x}, 3, -12]
+    size = [12, 2, 12]
+    era = "now"
+    material = {{"albedo": "#1010e0"}}
+  [MeshInstance3D] Once{i}
+    position = [{x}, 3, 12]
+    size = [12, 2, 12]
+    era = "once"
+    material = {{"albedo": "#10c010"}}"##);
+    let slabs: String = [-75, -25, 25, 75].iter().zip(0..).map(|(x, i)| slab(*x, i)).collect();
+    let scene = format!(r##"
+[Node3D] Main
+  [DirectionalLight3D] Sun
+    rotation_degrees = [-80, 20, 0]
+  [Shroud3D] Shroud
+    fray = 0
+    seen_saturation = 0
+    memory_saturation = 1
+  [Camera3D] Cam
+    position = [0, 150, 0]
+    rotation_degrees = [-90, 0, 0]
+    fov = 40
+    current = true{slabs}
+"##);
+    let mut g = game("[window]\nwidth = 640\nheight = 240\n", &scene);
+    let clear = {
+        let shroud = g.at("Shroud");
+        g.w.set(shroud, "strength", 0.0f32.into()).unwrap();
+        g.steps(1);
+        let i = g.draw();
+        g.w.set(shroud, "strength", 1.0f32.into()).unwrap();
+        i
+    };
+    let spot = |x: f32, r: f32| -> Value { vec![vec![x.into(), 0.0f32.into(), Value::from(r)].into()].into() };
+    let mut call = |f: &str, a: &[Value]| g.w.call_global(&format!("shroud.{f}"), a).map(|_| ()).unwrap_or_else(|e| panic!("{e}"));
+    call("mark", &[0.into(), mote_core::glam::Vec3::new(-25.0, 0.0, 0.0).into(), 24.0f32.into()]);
+    call("remember", &[0.into(), "home".into(), vec![Value::from(vec![Value::from(25.0f32), 0.0f32.into(), 46.0f32.into(), 80.0f32.into(), 1.0f32.into()])].into()]);
+    call("look", &[0.into(), Value::List(Default::default()), spot(-75.0, 24.0)]);
+    g.steps(180);
+    let i = g.draw();
+    assert_eq!(g.problems(), Vec::<String>::new());
+    let x = |m: i32| (320.0 + m as f32 / (150.0 * 20f32.to_radians().tan()) * 120.0) as u32;
+    let (later, plain, once) = (120 - 26, 120, 120 + 26);
+    // In sight: as without a shroud, and what was once is not there.
+    for y in [later, plain, once] { near(&i, x(-75), y, px(&clear, x(-75), y), 6); }
+    // Seen before: no color.
+    let p = px(&i, x(-25), plain);
+    assert!((p[0] - p[2]).abs() < 30 && p[0] < px(&clear, x(-25), plain)[0], "{p:?}");
+    // Remembered: the slab keeps its color, without what came later and with what was there.
+    let (a, b, c) = (px(&i, x(25), later), px(&i, x(25), plain), px(&i, x(25), once));
+    assert!(a[0] > a[2] + 20 && b[0] > b[1] + 20, "{a:?} {b:?}");
+    assert!(c[1] > c[0] + 10, "{c:?}");
+    // Unknown: the same dark clouds over everything, and never quite black.
+    let u = [later, plain, once].map(|y| px(&i, x(75), y));
+    for p in u { assert!(p[0].max(p[1]).max(p[2]) < 130 && p[2] > 12 && (p[0] - p[2]).abs() < 30, "{u:?}"); }
 }
