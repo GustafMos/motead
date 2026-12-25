@@ -1,0 +1,183 @@
+# Does what the README says on computers as bare as GitHub's can be made: no Rust, no .NET, no caches.
+# Started by hand, before a release or after a change of the first steps.
+name: First install
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-kpqtif]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        # Windows PowerShell 5.1, which every Windows opens when nothing else was installed.
+        shell: powershell
+    env:
+      REF: ${{ github.sha }}
+      # The runner sets these; a visitor's computer has none of them.
+      DOTNET_ROOT: ""
+      CARGO_HOME: ""
+      RUSTUP_HOME: ""
+    steps:
+      - name: Take Rust, .NET and MinGW away
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Continue'
+          winget --version
+          git config --system --get core.autocrlf
+          Get-Volume C | Select-Object SizeRemaining
+          foreach ($d in "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "C:\Program Files\dotnet", "$env:USERPROFILE\.dotnet", "C:\mingw64", "C:\Strawberry") {
+            if (Test-Path $d) { cmd /c rmdir /s /q "$d"; "gone: $d" }
+          }
+          foreach ($p in 'cargo', 'dotnet', 'gcc', 'claude', 'wasm-opt') { "$p : $((Get-Command $p -ErrorAction SilentlyContinue).Source)" }
+      - name: Rust and .NET as the README says
+        run: |
+          $ErrorActionPreference = 'Continue'
+          winget install --id Rustlang.Rustup --accept-source-agreements --accept-package-agreements --disable-interactivity
+          winget install --id Microsoft.DotNet.SDK.10 --accept-source-agreements --accept-package-agreements --disable-interactivity
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          "$env:USERPROFILE\.cargo\bin", "C:\Program Files\dotnet" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          rustc -V; dotnet --version
+          exit 0
+      - name: Clone and install
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Remove-Item Env:CARGO_HOME, Env:RUSTUP_HOME, Env:DOTNET_ROOT -ErrorAction SilentlyContinue
+          mkdir "$env:USERPROFILE\first try" | Out-Null; cd "$env:USERPROFILE\first try"
+          git clone -q "https://github.com/$env:GITHUB_REPOSITORY.git" engine
+          cd engine
+          git checkout -q $env:REF
+          $t = Get-Date
+          cargo install --locked --path crates/mote-cli 2>&1 | ForEach-Object { "$_" } | Select-Object -Last 25
+          "exit $LASTEXITCODE after $((Get-Date) - $t)"
+          "MB in target: " + [int]((Get-ChildItem target -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+          "MB in .cargo: " + [int]((Get-ChildItem "$env:USERPROFILE\.cargo" -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+          "MB in .rustup: " + [int]((Get-ChildItem "$env:USERPROFILE\.rustup" -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+      - name: Doctor
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Continue'
+          mote doctor
+          "exit $LASTEXITCODE"; exit 0
+      - name: Every template, its tests, a picture
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Continue'
+          mkdir "$env:USERPROFILE\first try\out" | Out-Null
+          foreach ($k in '2d', '3d', 'ui', 'empty') {
+            cd "$env:USERPROFILE\first try"
+            "=== $k"
+            mote new "my-$k" --template $k
+            cd "my-$k"
+            $t = Get-Date; mote check; mote test; "exit $LASTEXITCODE after $((Get-Date) - $t)"
+            mote shot -o "..\out\$k.png"
+            mote stop
+          }
+          exit 0
+      - name: Play in a window
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          foreach ($g in 'my-2d', 'my-3d', 'engine\games\lantern', 'engine\games\relic', 'engine\games\harbour', 'engine\samples\herbarium') {
+            cd "$env:USERPROFILE\first try\$g"
+            $n = Split-Path $g -Leaf
+            "=== $n"
+            $p = Start-Process mote -ArgumentList play -PassThru -NoNewWindow -RedirectStandardError "..\$n.err" -RedirectStandardOutput "..\$n.out"
+            Start-Sleep 60
+            mote do status
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+            $i.Save("$env:USERPROFILE\first try\out\play-$n.png")
+            "still open: $(-not $p.HasExited) $($p.ExitCode)"
+            Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
+            Get-Content "..\$n.out", "..\$n.err"
+          }
+          exit 0
+      - name: Exports
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Continue'
+          cd "$env:USERPROFILE\first try\my-2d"
+          foreach ($k in 'web', 'windows', 'host', 'linux', 'macos') {
+            "=== $k"; $t = Get-Date
+            mote export $k
+            "exit $LASTEXITCODE after $((Get-Date) - $t)"
+          }
+          rustup target add wasm32-unknown-unknown
+          "=== web again"; $t = Get-Date
+          mote export web --verify
+          "exit $LASTEXITCODE after $((Get-Date) - $t)"
+          "=== windows, compared"
+          mote export windows --verify
+          "exit $LASTEXITCODE"
+          Get-ChildItem dist -Recurse -File | Select-Object Length, FullName | Format-Table -AutoSize | Out-String -Width 200
+          Get-Volume C | Select-Object SizeRemaining
+          exit 0
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: first-install-windows
+          path: ~/first try/out
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      REF: ${{ github.sha }}
+    steps:
+      - name: Take Rust and .NET away
+        run: |
+          rm -rf ~/.cargo ~/.rustup ~/.dotnet; sudo rm -rf /usr/local/share/dotnet /etc/dotnet
+          brew uninstall --ignore-dependencies --force rustup rust dotnet 2> /dev/null || true
+          which cargo dotnet wasm-opt claude || true; df -h / | tail -1
+      - name: Rust and .NET as the README says
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y 2>&1 | tail -3
+          brew install --cask dotnet-sdk 2>&1 | tail -5
+          echo ~/.cargo/bin >> "$GITHUB_PATH"; echo /usr/local/share/dotnet >> "$GITHUB_PATH"
+          /usr/local/share/dotnet/dotnet --version
+      - name: Clone and install
+        run: |
+          unset DOTNET_ROOT
+          mkdir -p ~/"first try" && cd ~/"first try"
+          git clone -q "https://github.com/$GITHUB_REPOSITORY.git" engine && cd engine && git checkout -q "$REF"
+          time cargo install --locked --path crates/mote-cli 2>&1 | tail -25
+          du -sh target ~/.cargo ~/.rustup
+      - name: Doctor and templates
+        if: always()
+        run: |
+          unset DOTNET_ROOT; mkdir -p ~/"first try/out"; cd ~/"first try"
+          mote doctor || true
+          for k in 2d 3d ui empty; do
+            echo "=== $k"; mote new my-$k --template $k
+            (cd my-$k; time mote test; mote shot -o ../out/$k.png; mote stop) || true
+          done
+      - name: Play in a window
+        if: always()
+        run: |
+          unset DOTNET_ROOT; cd ~/"first try/my-2d"
+          mote play > ../play.log 2>&1 & p=$!
+          sleep 45; mote do status || true; screencapture -x ../out/play.png || true
+          kill $p || true; cat ../play.log
+      - name: Exports
+        if: always()
+        run: |
+          unset DOTNET_ROOT; cd ~/"first try/my-2d"
+          for k in web host; do echo "=== $k"; time mote export $k || true; done
+          rustup target add wasm32-unknown-unknown
+          time mote export web || true
+          mote export macos --verify || true
+          du -sh dist/*
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: first-install-macos
+          path: ~/first try/out
