@@ -49,7 +49,8 @@ every place can be reached on foot.
 - `bridges_down` breaks this share of the bridges, but none without which some place could not be reached. Small rivers
   get fords far from the bridges.
   Near the camera the water mesh carries flat cards for foam at fallen pieces and piers: `uv.x` is metres across
-  minus 100, `uv.y` metres down the current. A water shader tells them by `uv.x < -50`.
+  minus 100, `uv.y` metres down the current. A water shader tells them by `uv.x < -50`. Boulders in the sea have
+  cards as well: `uv` is metres from the middle, `uv.x` minus 200, blue a quarter of the half width, alpha as below.
 - `forests` are dense and have names. A place with `"yards": true` stands on trodden ground instead of on a meadow.
   Houses `along` a road can show it their `gables`, have barns `behind` them and leave a `green` open in the middle.
 
@@ -183,7 +184,7 @@ In a browser there are no threads and the picture makes them itself. `detail` se
 |---|---|---|---|
 | ground | metres to the edge of the road; kind of road 0 track, 1 road, 2 rails, or below 0 how wet | stony up to 0.5, paved up to 1; woods; crop (sixths); edge of the field at 0.5, a sixteenth per metre, but on paved ground 0.35 at the wall of a house down to 0 seven metres from it | metres between points |
 | ground with more than 4 m between points | share of road; minus the share of water | the same | |
-| water | depth; metres from the bank | | metres between points |
+| water | depth; metres from the bank, in the sea to the shore or the nearest wall, 60 at most | direction and speed of a river; alpha in the sea: how freely waves come in, 0 behind a mole to 1 on an open shore | metres between points |
 | houses | metres along the wall from its middle, metres above the floor; `uv.y` below -50 is a single squared stone without joints, and `uv.x` its number | color; kind: 0 wall, 0.2 wall with the door, 0.4 roof, 0.6 flat, 0.8 stone, 0.85 rough stone and 0.87 masonry that stand in water (`uv.y` is metres above that water), 0.9 stones laid without mortar, 0.95 slabs of a quay (on top `uv.y` is metres to the edge at the water, and red 1 at the wall of a house down to 0 seven metres from it), 1 metal and wood | |
 | trees | across and along a bunch of leaves; for needles see below | color; kind: 0 stem, 0.25 needles, 0.5 leaves; bushes also have 0.35 as below | |
 | trees far away | side of the picture + 0 to 1, its row + 0 to 1 | how light, 0.8 for as it is; blue: 1 keeps its leaves; kind: 0.75 pointed, 1 round. The normal is that of the card | |

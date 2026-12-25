@@ -214,6 +214,15 @@ impl Isle {
             (to_line(p, self.at + DVec2::from(s.a), self.at + DVec2::from(s.b)).0 - s.half, s.y)
         }).min_by(|a, b| a.0.total_cmp(&b.0))
     }
+    /// Whether a quay or a mole lies between two places in the water.
+    pub fn masonry_between(&self, p: DVec2, q: DVec2) -> bool {
+        self.touches(p.min(q), p.max(q)) && self.near_levels.within(p.min(q), p.max(q)).into_iter().any(|k| {
+            let s = &self.plan.levels[k as usize];
+            let (a, b) = (self.at + DVec2::from(s.a), self.at + DVec2::from(s.b));
+            let side = |a: DVec2, b: DVec2, p: DVec2| (b - a).perp_dot(p - a);
+            side(a, b, p) * side(a, b, q) < 0.0 && side(p, q, a) * side(p, q, b) < 0.0
+        })
+    }
     /// Metres to the edge of the vineyard at a place, positive inside.
     pub fn vines(&self, p: DVec2) -> f64 {
         self.near_vines.at(p).iter().map(|k| self.plan.vines[*k as usize].inside(p - self.at)).fold(-99.0, f64::max)

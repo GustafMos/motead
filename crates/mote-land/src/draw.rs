@@ -7,7 +7,7 @@
 //! | Part | `uv` | `color` | `custom.x` |
 //! |---|---|---|---|
 //! | ground | metres to the edge of the road, kind of road (0 track, 1 road, 2 rails) or below 0 wet; far away how much of the point is road and water | stony up to 0.5 and paved up to 1, woods, crop, edge of the field at 0.5 | metres between points |
-//! | water | depth, metres from the bank; for foam on it see `breakers` | direction it runs along x and z, 0.5 for none; how fast | metres between points |
+//! | water | depth, metres from the bank or from what stands in the sea; for foam on it see `breakers`, `collars` | direction it runs along x and z, 0.5 for none; how fast; in the sea how freely waves come in | metres between points |
 //! | houses | metres along and above the floor | color, kind of surface | |
 //! | trees, with bushes | across and along the leaf or stem; for needles see `bough` | color, kind of surface | `custom.y`: metres up to which a fir has lost its branches |
 //! | plants, rocks | see `plants.rs` | | `custom.y`: metres from which they are left out |
@@ -705,16 +705,17 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[Mown]) -> Tile {
     let size = k.0 as f64;
     let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown).done()).flatten();
     let rocks = (k.0 <= ROCKS).then(|| stones(land, &s, corner, size, k.0 == LEAF).done()).flatten();
-    Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(&s, step, |b| if k.0 <= HIDING { breakers(land, corner, size, b) }), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, hidden, false)).flatten(), works: (k.0 <= MODELED).then(|| houses(land, k, corner, hidden, true)).flatten(), low, high }
+    Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(land, &s, step, |b| if k.0 <= HIDING { breakers(land, corner, size, b); collars(land, &s, corner, size, b) }), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, hidden, false)).flatten(), works: (k.0 <= MODELED).then(|| houses(land, k, corner, hidden, true)).flatten(), low, high }
 }
 
-fn water(s: &Surface, step: f64, on_it: impl FnOnce(&mut Build)) -> Option<Arc<Mesh>> {
+fn water(land: &Land, s: &Surface, step: f64, on_it: impl FnOnce(&mut Build)) -> Option<Arc<Mesh>> {
     let n = CELLS + 1;
     let at = |x: usize, z: usize| x + 1 + (z + 1) * s.n;
     // Level of the surface at each point, also a little inland, where the ground hides it.
     let level = |i: usize| if s.river[i] < 3.0 + step as f32 * 1.5 && s.water[i] > 0.4 { Some(s.water[i]) } else if s.height[i] < 0.5 + step as f32 { Some(0.0) } else { None };
     let mut number = vec![u32::MAX; n * n];
     let (mut v, mut idx) = (vec![], vec![]);
+    let mut open = None;
     for z in 0..CELLS {
         for x in 0..CELLS {
             let c = [(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)];
@@ -729,10 +730,13 @@ fn water(s: &Surface, step: f64, on_it: impl FnOnce(&mut Build)) -> Option<Arc<M
                     *k = v.len() as u32;
                     let i = at(x, z);
                     let y = level(i).unwrap_or(any);
-                    let bank = if y > 0.4 { -s.river[i] } else { (y - s.height[i]) * 3.0 };
+                    let sea = y <= 0.4;
+                    let bank = if sea { to_shore(land, s, i) } else { -s.river[i] };
+                    // How freely the waves come in from outside.
+                    let free = if sea && step <= 8.0 { open.get_or_insert_with(|| Open::new(land, s)).at(land, s, i) } else { 0.4 };
                     // Which way it runs, from 0 over 0.5 to 1, and how fast.
                     let (f, fast) = (s.flow[i].normalize_or_zero() * 0.5 + 0.5, if y > 0.4 { s.flow[i].length() } else { 0.0 });
-                    v.push(vertex(Vec3::new(x as f32 * step as f32, y, z as f32 * step as f32), Vec3::Y, Vec2::new((y - s.height[i]).clamp(-20.0, 60.0), bank), [byte(f.x), byte(f.y), byte(fast), 255]));
+                    v.push(vertex(Vec3::new(x as f32 * step as f32, y, z as f32 * step as f32), Vec3::Y, Vec2::new((y - s.height[i]).clamp(-20.0, 60.0), bank), [byte(f.x), byte(f.y), byte(fast), if sea { byte(free) } else { 255 }]));
                 }
                 *k
             });
@@ -744,6 +748,59 @@ fn water(s: &Surface, step: f64, on_it: impl FnOnce(&mut Build)) -> Option<Arc<M
         on_it(&mut b);
     }
     b.done()
+}
+
+/// Metres from a point of the sea to the shore or to a wall, whichever is nearer, 60 at most. On land it is below 0.
+fn to_shore(land: &Land, s: &Surface, i: usize) -> f32 {
+    let p = |i: usize| s.at + DVec2::new((i % s.n) as f64, (i / s.n) as f64) * s.step;
+    let wall = |p: DVec2| land.relief.isles.iter().filter_map(|l| l.level(p)).map(|l| l.0).fold(60.0, f32::min);
+    let here = s.height[i];
+    // The bed goes on beside a wall as if the wall were not there.
+    let slope = |ways: [isize; 2]| ways.iter().filter_map(|w| i.checked_add_signed(*w).filter(|j| *j < s.height.len() && wall(p(*j)) > 0.3).map(|j| (s.height[j] - here).abs())).fold((0.0, 0.0f32), |(sum, n), d| (sum + d, n + 1.0));
+    let along = [slope([-1, 1]), slope([-(s.n as isize), s.n as isize])].map(|(sum, n)| sum / n.max(1.0) / s.step as f32);
+    // Where it is deep no wave feels the ground.
+    let beach = -here / along[0].hypot(along[1]).clamp(0.04, 0.45) + (-here - 1.6).max(0.0) * 8.0;
+    // A wall stands on a footing.
+    beach.min(wall(p(i)) - 0.35).clamp(-20.0, 60.0)
+}
+/// From how many sides waves reach a point: not over land, and not over a mole.
+struct Open {
+    /// Metres without land in each direction for some points of the tile, as shares of what a wave needs.
+    free: Vec<[f32; Open::WAYS]>,
+}
+impl Open {
+    const WAYS: usize = 12;
+    const EACH: usize = 8;
+    const REACH: f64 = 280.0;
+    fn way(k: usize) -> DVec2 {
+        let (sin, cos) = libm::sincos(k as f64 / Self::WAYS as f64 * std::f64::consts::TAU + 0.2);
+        DVec2::new(cos, sin)
+    }
+    fn new(land: &Land, s: &Surface) -> Open {
+        let many = s.n.div_ceil(Self::EACH) + 1;
+        let free = (0..many * many).map(|j| {
+            let p = s.at + DVec2::new((j % many) as f64, (j / many) as f64) * Self::EACH as f64 * s.step;
+            std::array::from_fn(|k| [25.0, 55.0, 95.0, 145.0, 205.0, Self::REACH].into_iter().find(|far| land.relief.base(p + Self::way(k) * *far) > 0.2).map_or(1.0, |far| smoothstep(60.0, Self::REACH as f32, far as f32)))
+        }).collect();
+        Open { free }
+    }
+    fn at(&self, land: &Land, s: &Surface, i: usize) -> f32 {
+        let many = s.n.div_ceil(Self::EACH) + 1;
+        let (x, z) = (i % s.n, i / s.n);
+        let (j, u, w) = (x / Self::EACH + z / Self::EACH * many, (x % Self::EACH) as f32 / Self::EACH as f32, (z % Self::EACH) as f32 / Self::EACH as f32);
+        let p = s.at + DVec2::new(x as f64, z as f64) * s.step;
+        let mut sum = 0.0;
+        for k in 0..Self::WAYS {
+            let f = |j: usize| self.free[j][k];
+            let q = p + Self::way(k) * Self::REACH;
+            let behind = land.relief.isles.iter().any(|l| l.masonry_between(p, q));
+            if !behind {
+                sum += lerp(lerp(f(j), f(j + 1), u), lerp(f(j + many), f(j + many + 1), u), w);
+            }
+        }
+        // Half of all sides is a straight open shore.
+        smoothstep(0.14, 0.42, sum / Self::WAYS as f32)
+    }
 }
 
 #[derive(Default)]
@@ -929,6 +986,68 @@ fn breakers(land: &Land, corner: DVec2, size: f64, b: &mut Build) {
         }
     }
 }
+/// The blocks that a mole stands on against the waves, along one piece of it with the middle `m`: places from there, how
+/// large, and a number of its own. Small jetties and quays have none, and they leave room for stairs.
+fn heap(land: &Land, m: DVec2, half: f32, along: DVec2, stairs: bool) -> impl Iterator<Item = (Vec3, f32, u64)> {
+    let (seed, d, side) = (land.seed ^ 0x7e3, Vec3::new(along.x as f32, 0.0, along.y as f32), Vec3::new(-along.y as f32, 0.0, along.x as f32));
+    (0..if half > 2.0 && half <= 3.5 { 14u64 } else { 0 }).filter_map(move |c| {
+        let own = crate::noise::hash(seed, m.x as i64 * 31 + c as i64, m.y as i64);
+        let g = |s: u32| (own >> s & 255) as f32 / 255.0;
+        let out = if c % 2 == 0 { 1.0 } else { -1.0 } * (half + 0.3 + 2.2 * g(0) * g(8));
+        let q = Vec3::Y * (0.7 - 1.1 * (out.abs() - half - 0.3) - 0.4 * g(24)) + side * out + d * (g(32) - 0.5) * 8.6;
+        (!(stairs && out < 0.0 && (g(32) - 0.5).abs() * 8.6 < 3.4)).then_some((q, 0.45 + 0.75 * g(16), own))
+    })
+}
+/// Pieces of a quay or mole, and on which one stairs lead down.
+fn pieces(far: f64, half: f32) -> (usize, impl Fn(usize) -> bool) {
+    let parts = (far / 8.0).ceil().max(1.0) as usize;
+    (parts, move |j| half > 2.0 && half <= 3.5 && j % 6 == 5 && j + 1 < parts)
+}
+/// Foam round boulders that stand in the sea: cards on the water. uv is metres from the middle less 200, blue is half its
+/// width in quarters of a metre by 255, and alpha how freely the waves come.
+fn collars(land: &Land, s: &Surface, corner: DVec2, size: f64, b: &mut Build) {
+    if size > LEAF as f64 || !s.height.iter().any(|h| *h < 0.0) {
+        return;
+    }
+    let first = (corner / crate::ground::CHUNK as f64).floor();
+    let many = (size / crate::ground::CHUNK as f64).ceil() as i32;
+    let mut open = None;
+    let mut around = |p: DVec2, wide: f32, b: &mut Build| {
+        let q = p - corner;
+        if q.min_element() < 0.0 || q.max_element() >= size {
+            return;
+        }
+        let i = ((p - s.at) / s.step).round();
+        let free = open.get_or_insert_with(|| Open::new(land, s)).at(land, s, i.x as usize + i.y as usize * s.n);
+        let (m, far) = (Vec3::new(q.x as f32, 0.02, q.y as f32), wide + 1.6);
+        let c = [(-far, far), (far, far), (far, -far), (-far, -far)];
+        b.quad_with([Vec3::Y; 4], c.map(|(x, z)| m + Vec3::new(x, 0.0, z)), c.map(|(x, z)| Vec2::new(x - 200.0, z)), [128, 128, byte(wide / 4.0), byte(free)], [1.0; 4]);
+    };
+    for r in (0..many * many).flat_map(|i| land.rocks((first.x as i32 + i % many, first.y as i32 + i / many), s)) {
+        if s.value(&s.height, r.at) > -0.05 || s.value(&s.water, r.at) > 0.4 || r.y + r.half.y * 1.3 < 0.05 {
+            continue;
+        }
+        // How wide it is where the water stands.
+        let up = ((-r.y - r.half.y * 0.45) / r.half.y).clamp(-0.95, 0.95);
+        around(r.at, r.half.x.max(r.half.z) * (1.0 - up * up).sqrt(), b);
+    }
+    for isle in land.relief.isles.iter().filter(|i| i.touches(corner, corner + size)) {
+        for i in isle.near_levels.within(corner, corner + size) {
+            let l = isle.plan.levels[i as usize];
+            let (p, q) = (isle.at + DVec2::from(l.a), isle.at + DVec2::from(l.b));
+            let (parts, stairs) = pieces(p.distance(q), l.half);
+            for j in 0..parts {
+                let m = p.lerp(q, (j as f64 + 0.5) / parts as f64);
+                for (o, r, _) in heap(land, m, l.half, (q - p).normalize_or(DVec2::X), stairs(j)).filter(|h| h.0.y + h.1 * 0.7 > 0.05) {
+                    let at = m + DVec2::new(o.x as f64, o.z as f64);
+                    if (at - corner).min_element() >= 0.0 && (at - corner).max_element() < size && s.value(&s.height, at) < -0.05 {
+                        around(at, r * 0.95, b);
+                    }
+                }
+            }
+        }
+    }
+}
 /// Steps in an alley as masons lay them: level, straight from wall to wall, with an upright front. Each goes on until the
 /// ground has climbed by the height of the next, so where it is nearly level there is a landing.
 fn stairs(land: &Land, b: &mut Build, at: &dyn Fn(DVec2, f32) -> Vec3, p: DVec2, q: DVec2, half: f64) {
@@ -1055,7 +1174,7 @@ fn on_islands(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
                 }).map(|way| { let m = (way + along).normalize_or(along); m.perp() / m.dot(along).max(0.4) })
             };
             let ends = [slant(s.a), slant(s.b)];
-            let parts = (far / 8.0).ceil().max(1.0) as usize;
+            let (parts, has_stairs) = pieces(far, s.half);
             for j in (0..parts).filter(|j| inside(p.lerp(q, (*j as f64 + 0.5) / parts as f64))) {
                 let m = p.lerp(q, (j as f64 + 0.5) / parts as f64);
                 let grow = s.half.min(1.5) as f64 * 0.5;
@@ -1112,7 +1231,7 @@ fn on_islands(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
                     }
                 }
                 // On every sixth piece of a mole stairs lead down to the boats, along the wall.
-                let stairs = s.half > 2.0 && s.half <= 3.5 && j % 6 == 5 && j + 1 < parts;
+                let stairs = has_stairs(j);
                 if stairs && k.0 <= ROCKS {
                     for i in 0..8 {
                         let (high, first) = (s.y - 0.17 - 0.24 * i as f32, b.v.len());
@@ -1138,16 +1257,9 @@ fn on_islands(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
                 if k.0 > ROCKS || s.half > 3.5 {
                     continue;
                 }
-                // Moles stand on heaps of blocks against the waves; small jetties do not.
-                for c in 0..if s.half > 2.0 { 14u64 } else { 0 } {
-                    let own = crate::noise::hash(land.seed ^ 0x7e3, m.x as i64 * 31 + c as i64, m.y as i64);
+                for (q, r, own) in heap(land, m, s.half, along, stairs) {
                     let g = |s: u32| (own >> s & 255) as f32 / 255.0;
-                    let out = if c % 2 == 0 { 1.0 } else { -1.0 } * (s.half + 0.3 + 2.2 * g(0) * g(8));
-                    let r = 0.45 + 0.75 * g(16);
-                    let q = at(m, 0.7 - 1.1 * (out.abs() - s.half - 0.3) - 0.4 * g(24)) + side * out + d * (g(32) - 0.5) * 8.6;
-                    if stairs && out < 0.0 && (g(32) - 0.5).abs() * 8.6 < 3.4 {
-                        continue;
-                    }
+                    let q = q + at(m, 0.0);
                     let turn = Vec3::new(g(40) - 0.5, 0.0, g(48) - 0.5).normalize_or(Vec3::X);
                     let first = b.v.len();
                     b.chunk(q, turn, Vec3::new(r * 1.25, r * 0.8, r), own, paint("#a9a497", 0.75 + 0.2 * g(4), kind::WET), paint("#bdb8ab", 0.9, kind::WET));
