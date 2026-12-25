@@ -11,6 +11,7 @@ pub const SCREEN: F = F::Rgba8Unorm;
 pub const DEPTH: F = F::Depth32Float;
 const DATA_WIDTH: u32 = 1024;
 
+#[derive(Clone)]
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,

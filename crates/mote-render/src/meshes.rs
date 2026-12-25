@@ -8,10 +8,10 @@ use crate::shader::{param_data, ShaderId, Shaders, MESH};
 use crate::textures::{FLAT_NORMAL, WHITE};
 use crate::Shared;
 use mote_core::glam::{Vec3, Vec4};
-use mote_core::nodes::{GeometryInstance3D, MeshInstance3D};
+use mote_core::nodes::{CrowdInstance3D, GeometryInstance3D, MeshInstance3D};
 use mote_core::{NodeId, Value, World};
 use mote_model::{bytemuck, Material, Mesh, Model, Transparency};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -88,6 +88,8 @@ pub struct Meshes {
     models: HashMap<(NodeId, usize), Cached<Option<(Arc<Model>, ModelParts)>>>,
     pub batches: HashMap<NodeId, Rc<crate::scene3d::Batch>>,
     pub settled: HashMap<NodeId, Rc<crate::scene3d::Heap>>,
+    /// Models that `next_body` loaded.
+    bodies: HashSet<String>,
     frame: u64,
     /// Bumped to look at every node again.
     epoch: u64,
@@ -124,7 +126,7 @@ impl Meshes {
         let mut entries = vec![entry::uniform(0, false), entry::uniform(1, false)];
         entries.extend((2..7).map(entry::texture));
         entries.push(entry::sampler(7, false));
-        Meshes { shaders, material_layout: gpu.layout(&entries), gpu: HashMap::new(), materials: vec![], by_key: HashMap::new(), nodes: HashMap::new(), models: HashMap::new(), batches: HashMap::new(), settled: HashMap::new(), frame: 0, epoch: 0, wire: false }
+        Meshes { shaders, material_layout: gpu.layout(&entries), gpu: HashMap::new(), materials: vec![], by_key: HashMap::new(), nodes: HashMap::new(), models: HashMap::new(), batches: HashMap::new(), settled: HashMap::new(), bodies: HashSet::new(), frame: 0, epoch: 0, wire: false }
     }
 
     pub fn mesh(&self, id: MeshId) -> &GpuMesh {
@@ -317,6 +319,22 @@ impl Meshes {
         };
         self.models.insert((id, model), Cached { key: key.into(), epoch: self.epoch + sh.textures.epoch, value: value.clone() });
         value
+    }
+
+    /// Load one more model that a crowd wears. False when all were loaded.
+    pub fn next_body(&mut self, w: &World, sh: &mut Shared) -> bool {
+        use CrowdInstance3D as C;
+        for id in w.of_type(C::ID) {
+            for model in [C::model, C::far_model] {
+                let file = w.node(id).str(model);
+                if !file.is_empty() && !self.bodies.contains(file) {
+                    self.bodies.insert(file.into());
+                    self.of_model(w, sh, id, model);
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// A copy of a mesh with morph targets applied, kept per node and part.

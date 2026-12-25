@@ -22,6 +22,7 @@ mod textures;
 
 pub use debug::Debug;
 pub use mote_model::Image;
+pub use pass3d::Recipe;
 pub use scene2d::Viewport;
 pub use scene3d::FreeCamera3D;
 pub use shader::{check_shader, with_includes};
@@ -38,7 +39,7 @@ use mote_model::Param;
 use mote_text::TextEngine;
 use shader::{Problems, ShaderId, Shaders, DEFAULT};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use textures::{TexId, Textures};
 
 /// How to look at the world this frame.
@@ -201,9 +202,43 @@ impl Engine {
     }
 }
 
-struct Window {
+/// The place on screen, which a [`Guest`] shares.
+struct Face {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
+    /// A guest shows its pictures now, and those of the owner are not seen.
+    covered: bool,
+}
+
+struct Window {
+    face: Arc<Mutex<Face>>,
+    guest: bool,
+}
+
+impl Window {
+    fn new(surface: wgpu::Surface<'static>, config: wgpu::SurfaceConfiguration) -> Window {
+        Window { face: Arc::new(Mutex::new(Face { surface, config, covered: false })), guest: false }
+    }
+    fn face(&self) -> MutexGuard<'_, Face> {
+        self.face.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Makes a second renderer for the same window, on another thread: for a picture that keeps moving while the first one,
+/// or the thread it is on, is busy. Only one of the two is seen, see [`Renderer::cover`].
+#[cfg(not(target_arch = "wasm32"))]
+pub struct Guest {
+    gpu: Gpu,
+    face: Arc<Mutex<Face>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Guest {
+    pub fn renderer(self) -> Renderer {
+        let window = Window { face: self.face, guest: true };
+        let (w, h) = (window.face().config.width, window.face().config.height);
+        Renderer::with(self.gpu, w, h, Some(window))
+    }
 }
 
 pub struct Renderer {
@@ -246,7 +281,7 @@ impl Renderer {
         let surface = instance.create_surface(target).map_err(|e| format!("cannot draw to this window: {e}"))?;
         let gpu = Gpu::new(instance, Some(&surface)).await?;
         let config = configure(&gpu, &surface, width, height, vsync)?;
-        Ok(Self::with(gpu, width, height, Some(Window { surface, config })))
+        Ok(Self::with(gpu, width, height, Some(Window::new(surface, config))))
     }
 
     fn with(gpu: Gpu, width: u32, height: u32, window: Option<Window>) -> Renderer {
@@ -293,16 +328,58 @@ impl Renderer {
         self.e.spare = None;
         self.ids = None;
         self.drawn_3d = false;
-        if let Some(w) = &mut self.window {
-            (w.config.width, w.config.height) = size;
-            w.surface.configure(&sh.gpu.device, &w.config);
+        if let Some(w) = self.window.as_ref().filter(|w| !w.guest) {
+            let mut f = w.face();
+            (f.config.width, f.config.height) = size;
+            f.surface.configure(&sh.gpu.device, &f.config);
         }
     }
 
+    /// For a second renderer on another thread that shows its pictures in this window.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn guest(&self) -> Option<Guest> {
+        self.window.as_ref().map(|w| Guest { gpu: self.e.sh.gpu.clone(), face: w.face.clone() })
+    }
+    /// As a guest: show pictures instead of the owner's, or let those be seen again. Also takes over the window's size.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn cover(&mut self, on: bool) {
+        let Some(w) = &self.window else { return };
+        let (width, height) = {
+            let mut f = w.face();
+            f.covered = on;
+            (f.config.width, f.config.height)
+        };
+        self.resize(width, height);
+    }
+
+    /// The pipelines that 3D pictures needed so far, for `prepare` the next time the game starts.
+    pub fn recipes(&self) -> Vec<Recipe> {
+        let mut all = self.e.pass3d.used(&self.e.meshes);
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+    /// How many there are, to notice new ones.
+    pub fn recipe_count(&self) -> usize {
+        self.e.pass3d.pipelines()
+    }
+    /// Compile shaders and pipelines on several threads before something needs them. `told` hears how many of all are done.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn prepare(&mut self, w: &World, recipes: &[Recipe], told: &(dyn Fn(usize, usize) + Sync)) {
+        let Engine { sh, meshes, pass3d, .. } = &mut self.e;
+        pass3d.prepare(&sh.gpu, meshes, w, recipes, told);
+    }
+    /// Load the next body of a crowd that nobody saw yet, so that its first unit does not make a picture late. False when all are there.
+    pub fn prepare_body(&mut self, w: &World) -> bool {
+        let Engine { sh, meshes, .. } = &mut self.e;
+        meshes.next_body(w, sh)
+    }
+
     pub fn set_vsync(&mut self, on: bool) {
-        if let Some(w) = &mut self.window {
-            w.config.present_mode = present_mode(on);
-            w.surface.configure(&self.e.sh.gpu.device, &w.config);
+        if let Some(w) = &self.window {
+            let mut f = w.face();
+            f.config.present_mode = present_mode(on);
+            f.surface.configure(&self.e.sh.gpu.device, &f.config);
         }
     }
 
@@ -310,10 +387,17 @@ impl Renderer {
     pub fn set_surface(&mut self, target: impl Into<wgpu::SurfaceTarget<'static>>) -> Result<(), String> {
         let gpu = &self.e.sh.gpu;
         let surface = gpu.instance.create_surface(target).map_err(|e| format!("cannot draw to this window: {e}"))?;
-        let vsync = self.window.as_ref().is_none_or(|w| w.config.present_mode == present_mode(true));
+        let vsync = self.window.as_ref().is_none_or(|w| w.face().config.present_mode == present_mode(true));
         let (w, h) = self.e.sh.size;
         let config = configure(gpu, &surface, w, h, vsync)?;
-        self.window = Some(Window { surface, config });
+        match &self.window {
+            // A guest goes on with the new one.
+            Some(w) => {
+                let mut f = w.face();
+                (f.surface, f.config) = (surface, config);
+            }
+            None => self.window = Some(Window::new(surface, config)),
+        }
         Ok(())
     }
 
@@ -342,10 +426,14 @@ impl Renderer {
     /// call this; in a browser do so when `is_lost`.
     pub async fn recover(&mut self) -> Result<(), String> {
         let old = &mut self.e.sh;
-        let gpu = Gpu::new(old.gpu.instance.clone(), self.window.as_ref().map(|w| &w.surface)).await?;
-        if let Some(w) = &mut self.window {
-            w.surface.configure(&gpu.device, &w.config);
-        }
+        let gpu = {
+            let face = self.window.as_ref().map(Window::face);
+            let gpu = Gpu::new(old.gpu.instance.clone(), face.as_ref().map(|f| &f.surface)).await?;
+            if let Some(f) = &face {
+                f.surface.configure(&gpu.device, &f.config);
+            }
+            gpu
+        };
         self.e = Engine::new(gpu, old.size, std::mem::take(&mut old.interp));
         self.ids = None;
         self.drawn_3d = false;
@@ -367,6 +455,9 @@ impl Renderer {
     /// `text.begin_frame()`. Problems in the project do not stop drawing, see `take_problems`.
     pub fn render(&mut self, w: &World, ui: &[DrawList], text: &mut TextEngine, view: &View) -> Result<Stats, String> {
         if self.is_lost() {
+            if self.window.as_ref().is_some_and(|w| w.guest) {
+                return Err("the graphics device was lost".into());
+            }
             #[cfg(not(target_arch = "wasm32"))]
             pollster::block_on(self.recover())?;
             #[cfg(target_arch = "wasm32")]
@@ -464,6 +555,11 @@ impl Renderer {
 
     fn present(&mut self) -> Result<(), String> {
         let Some(w) = &self.window else { return Ok(()) };
+        let guest = w.guest;
+        let w = w.face();
+        if w.covered != guest {
+            return Ok(());
+        }
         let gpu = &self.e.sh.gpu;
         use wgpu::CurrentSurfaceTexture as T;
         let frame = match w.surface.get_current_texture() {
