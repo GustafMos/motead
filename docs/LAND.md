@@ -71,6 +71,8 @@ with the church lies beside the main crossing. Keys of the place:
 - `avenue`, `avenue_corners`: what faces the boulevards and the ring, best of one height. `outer`: closed rows outside of the
   ring too. `grand`: stand once each in the middle of a side of the boulevards. `pavement`: metres of it beside boulevards; from 5 on there is room for trees.
 - `bends`: how many metres the lanes of the centre bend aside at most. Houses follow in steps of a metre.
+- `fronts`: true builds the row at the wider street first where a block is too narrow for two, so that boulevards are closed on
+  both sides. It moves houses, so lands of saved games keep it off. The example `fronts` lists what stays open.
 
 `Land.Lines()` gives the lines with their points and stops, `Land.Squares(point, radius)` the squares and parks,
 `Land.Streets(point, radius)` the streets with their widths, for lamps and trees along them. What

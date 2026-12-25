@@ -37,8 +37,12 @@ impl Pacer {
 pub struct Painter {
     pub level: usize,
     times: Vec<f64>,
-    /// Frame time before the last step down.
-    before: Option<f64>,
+    /// Frame time before the last step down, and the level then.
+    before: Option<(f64, usize)>,
+    /// Frames in a row that took so long that nobody can play, and the shortest of them.
+    stuck: (u32, f64),
+    /// After such frames everything went at once; it comes back quickly up to this level.
+    fell: Option<usize>,
     /// Rounds until stepping down is tried again.
     rest: u32,
     easy: u32,
@@ -48,14 +52,23 @@ pub struct Painter {
 
 impl Default for Painter {
     fn default() -> Self {
-        Painter { level: 0, times: vec![], before: None, rest: 0, easy: 0, patience: 4, raised: false }
+        Painter { level: 0, times: vec![], before: None, stuck: (0, 0.0), fell: None, rest: 0, easy: 0, patience: 4, raised: false }
     }
 }
 
 impl Painter {
     const ROUGHEST: usize = 3;
+    const STUCK: f64 = 0.1;
     /// A frame was shown `seconds` after the last one.
     pub fn frame(&mut self, seconds: f64) {
+        self.stuck = if seconds > Self::STUCK { (self.stuck.0 + 1, if self.stuck.0 == 0 { seconds } else { self.stuck.1.min(seconds) }) } else { (0, 0.0) };
+        // Another view may take ten times as long. Waiting for a dozen such frames would look like a crash.
+        if self.stuck.0 >= 3 && self.level < Self::ROUGHEST && self.rest == 0 {
+            (self.before, self.fell) = (Some((self.stuck.1, self.level)), Some(self.level));
+            (self.level, self.easy) = (Self::ROUGHEST, 0);
+            self.stuck = (0, 0.0);
+            return self.times.clear();
+        }
         if seconds > 3.0 {
             return self.times.clear();
         }
@@ -68,18 +81,22 @@ impl Painter {
         let middle = self.times[self.times.len() / 2];
         self.times.clear();
         self.rest = self.rest.saturating_sub(1);
-        if self.before.take().is_some_and(|b| middle > 0.034 && middle > b * 0.93) {
-            self.level -= 1;
+        if let Some(from) = self.before.take().filter(|b| middle > 0.034 && middle > b.0 * 0.93).map(|b| b.1) {
+            (self.level, self.fell) = (from, None);
             self.rest = 60;
         } else if middle > 0.034 {
-            self.easy = 0;
+            (self.easy, self.fell) = (0, None);
             if self.level < Self::ROUGHEST && self.rest == 0 {
-                self.before = Some(middle);
+                self.before = Some((middle, self.level));
                 self.level += 1;
                 if std::mem::take(&mut self.raised) {
                     self.patience = (self.patience * 3).min(200);
                 }
             }
+        } else if let Some(to) = self.fell {
+            // More again, a step at a time, until it is as before or just fast enough.
+            self.level = self.level.saturating_sub(1).max(to);
+            self.fell = (self.level > to).then_some(to);
         } else if middle < 0.022 && self.level > 0 {
             self.easy += 1;
             if self.easy >= self.patience {
@@ -117,6 +134,29 @@ mod tests {
         let mut p = Painter::default();
         plays(&mut p, 20.0, 0.002, 0.06);
         assert_eq!(p.level, 0, "coarser pixels would not help");
+    }
+
+    #[test]
+    fn a_view_that_is_far_too_much_gets_less_at_once() {
+        let mut p = Painter::default();
+        plays(&mut p, 20.0, 0.012, 0.002);
+        // Three pictures, and not a dozen.
+        plays(&mut p, 1.5, 0.5, 0.002);
+        assert_eq!(p.level, 3);
+        // It stays so while one looks at it, and nothing jumps to and fro.
+        plays(&mut p, 60.0, 0.5, 0.002);
+        assert_eq!(p.level, 3);
+        plays(&mut p, 60.0, 0.012, 0.002);
+        assert_eq!(p.level, 0, "and comes back");
+        // A few slow pictures, as while something loads, cost it only for seconds.
+        (0..4).for_each(|_| p.frame(0.4));
+        assert_eq!(p.level, 3);
+        plays(&mut p, 6.0, 0.02, 0.002);
+        assert_eq!(p.level, 0);
+        // Where the game itself is slow the picture stays whole.
+        let mut p = Painter::default();
+        plays(&mut p, 30.0, 0.002, 0.3);
+        assert_eq!(p.level, 0);
     }
 
     #[test]
