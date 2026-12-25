@@ -94,7 +94,7 @@ impl Camera {
         Some(camera)
     }
 
-    fn new(x: Mat4, origin: Vec3, half: Vec2, orthogonal: bool, near: f32, far: f32, (at, size): (Vec2, Vec2)) -> Camera {
+    pub(crate) fn new(x: Mat4, origin: Vec3, half: Vec2, orthogonal: bool, near: f32, far: f32, (at, size): (Vec2, Vec2)) -> Camera {
         let (_, r, pos) = x.to_scale_rotation_translation();
         let view = Mat4::from_rotation_translation(r, pos).inverse();
         let proj = if orthogonal { directx::orthographic(-half.x, half.x, -half.y, half.y, far, near) } else { directx::perspective(half.y.atan() * 2.0, half.x / half.y, far, near) };
@@ -131,15 +131,11 @@ impl Camera {
         self.origin + self.view_proj.inverse().project_point3(ndc.extend(depth))
     }
 
-    /// Indices of the simplest version of a chunk that is off by no more than this many target pixels. The direction does not
+    /// Metres by which something may be off when it may be off by so many target pixels. The direction does not
     /// matter, so looking around changes nothing.
-    pub fn level(&self, p: &crate::meshes::Piece, center: Vec3, radius: f32, scale: f32, pixels: f32) -> Range<u32> {
-        if p.levels.is_empty() {
-            return p.full.clone();
-        }
+    pub fn allows(&self, center: Vec3, radius: f32, pixels: f32) -> f32 {
         let d = if self.orthogonal { 1.0 } else { (center.distance(self.pos) - radius).max(self.near) };
-        let metres = pixels * 2.0 * self.half.y * d / self.area.w;
-        p.levels.iter().rev().find(|l| l.0 * scale <= metres).map_or(&p.full, |l| &l.1).clone()
+        pixels * 2.0 * self.half.y * d / self.area.w
     }
 
     /// Target pixels per metre at a point.
@@ -202,6 +198,8 @@ pub struct Env {
     pub ssao: f32,
     /// `Detail::land` of the renderer.
     pub land: f32,
+    /// `Detail::coarse` of the renderer.
+    pub coarse: f32,
     pub contrast: f32,
     pub saturation: f32,
     pub shadow_tint: Vec3,
@@ -261,6 +259,7 @@ impl Env {
             vignette: num("vignette").clamp(0.0, 1.0),
             ssao: num("ssao_intensity").clamp(0.0, 1.0),
             land: 1.0,
+            coarse: 1.0,
             contrast: num("contrast").max(0.0),
             saturation: num("saturation").max(0.0),
             shadow_tint: tint("shadow_tint"),
@@ -349,9 +348,6 @@ pub struct MeshInst {
     pub ids: [u32; 4],
 }
 
-/// How much coarser than for the picture a mesh may be in shadow maps.
-pub const SHADE_ERROR: f32 = 2.5;
-
 pub struct Draw {
     pub inst: MeshInst,
     /// Neighbours drawn together instead of `inst`.
@@ -366,8 +362,11 @@ pub struct Draw {
     pub depth: f32,
     /// Which indices of the mesh.
     pub part: Range<u32>,
-    /// The same for shadow maps, whose edges are soft: simpler, so that single tiles of a roof are not drawn into each.
-    pub shade: Range<u32>,
+    /// The chunk that `part` belongs to and the size of the largest copy, to choose a shape for each shadow map.
+    pub chunk: u32,
+    pub scale: f32,
+    /// Metres by which the shape may be off.
+    pub off: f32,
 }
 
 /// Some of the ready instances of a `MultiMeshInstance3D`.
@@ -655,6 +654,8 @@ impl Walk<'_> {
         let casts = n.bool(GeometryInstance3D::cast_shadow);
         let off = self.allowed_error(id);
         let pick = self.sh.pick_id(id);
+        let cam = self.s.cam;
+        let allowed = |center, radius| cam.allows(center, radius, off);
         for f in &batch.flocks {
             let p = &batch.parts[f.part];
             let mut inst = f.flock.insts[f.flock.range.start];
@@ -670,7 +671,7 @@ impl Walk<'_> {
                 mirrored: f.mirrored,
                 casts,
                 depth: (f.center - self.s.cam.pos).dot(self.s.cam.forward),
-                part: self.s.cam.level(&p.chunks[f.chunk], f.center, f.radius, f.scale, off), shade: self.s.cam.level(&p.chunks[f.chunk], f.center, f.radius, f.scale, off * SHADE_ERROR),
+                part: p.chunks[f.chunk].simplest(allowed(f.center, f.radius) / f.scale), chunk: f.chunk as u32, scale: f.scale, off: allowed(f.center, f.radius),
             });
         }
     }
@@ -717,13 +718,14 @@ impl Walk<'_> {
             return;
         }
         let (casts, off, pick) = (n.bool(GeometryInstance3D::cast_shadow), self.allowed_error(id), self.sh.pick_id(id));
+        let metres = self.s.cam.allows(heap.center, heap.radius, off);
         for (p, insts) in parts.iter().zip(&heap.insts) {
             let mut inst = insts[0];
             inst.ids[0] = pick;
-            for c in p.chunks.iter() {
+            for (i, c) in p.chunks.iter().enumerate() {
                 self.s.draws.push(Draw {
                     inst, many: (heap.count > 1).then(|| Flock { insts: insts.clone(), range: 0..heap.count }), mesh: p.mesh, material: p.material, center: heap.center, radius: heap.radius, skinned: false, mirrored: false, casts,
-                    depth: (heap.center - self.s.cam.pos).dot(self.s.cam.forward), part: self.s.cam.level(c, heap.center, heap.radius, heap.scale, off), shade: self.s.cam.level(c, heap.center, heap.radius, heap.scale, off * SHADE_ERROR),
+                    depth: (heap.center - self.s.cam.pos).dot(self.s.cam.forward), part: c.simplest(metres / heap.scale), chunk: i as u32, scale: heap.scale, off: metres,
                 });
             }
         }
@@ -732,7 +734,7 @@ impl Walk<'_> {
     /// Pixels by which a simpler version of a node's mesh may be off.
     fn allowed_error(&self, id: NodeId) -> f32 {
         let bias = self.w.node(id).f32(GeometryInstance3D::lod_bias);
-        if bias > 0.0 { self.w.settings.render.model_error / bias } else { 0.0 }
+        if bias > 0.0 { self.w.settings.render.model_error * self.s.env.coarse / bias } else { 0.0 }
     }
 
     fn push(&mut self, id: NodeId, parts: &[crate::meshes::NodePart], x: Mat4, tint: Vec4) {
@@ -741,8 +743,9 @@ impl Walk<'_> {
         let pick = self.sh.pick_id(id);
         let mirrored = x.determinant() < 0.0;
         let scale = largest_axis(&x);
-        for (p, c) in parts.iter().flat_map(|p| p.chunks.iter().map(move |c| (p, c))) {
+        for (p, i, c) in parts.iter().flat_map(|p| p.chunks.iter().enumerate().map(move |(i, c)| (p, i, c))) {
             let center = x.transform_point3(c.center);
+            let metres = self.s.cam.allows(center, c.radius * scale, off);
             self.s.draws.push(Draw {
                 inst: MeshInst { m: rows(x), albedo: (p.albedo * tint).into(), emission: p.emission.extend(p.metallic).into(), more: [p.roughness, 0.0, 0.0, 0.0], ids: [pick, 0, 0, 0] },
                 many: None,
@@ -754,7 +757,7 @@ impl Walk<'_> {
                 mirrored,
                 casts,
                 depth: (center - self.s.cam.pos).dot(self.s.cam.forward),
-                part: self.s.cam.level(c, center, c.radius * scale, scale, off), shade: self.s.cam.level(c, center, c.radius * scale, scale, off * SHADE_ERROR),
+                part: c.simplest(metres / scale), chunk: i as u32, scale, off: metres,
             });
         }
     }

@@ -127,7 +127,7 @@ enum Piece {
 struct Now {
     stamp: u64,
     hidden: BTreeSet<u32>,
-    mown: Vec<(DVec2, f64)>,
+    mown: Vec<Mown>,
     felled: BTreeSet<i64>,
 }
 impl Now {
@@ -192,7 +192,7 @@ pub struct View {
     /// Houses left out of the meshes, as they are now.
     hidden: BTreeSet<u32>,
     /// Places without plants: middle and radius.
-    mown: Vec<(DVec2, f64)>,
+    mown: Vec<Mown>,
     /// Tiles that are drawn as they were until new ones are made.
     stale: BTreeSet<Key>,
     tiles: HashMap<Key, (u64, Tile)>,
@@ -245,13 +245,13 @@ impl View {
         }
     }
 
-    /// Leave out what grows this near to a point. With 0 it grows there again.
-    pub fn mow(&mut self, at: DVec2, radius: f64) {
+    /// Leave out what grows this near to a point, with `stubble` where grain stood. With 0 it grows there again.
+    pub fn mow(&mut self, at: DVec2, radius: f64, stubble: bool) {
         let radius = if radius > 0.0 {
-            if self.mown.contains(&(at, radius)) {
+            if self.mown.contains(&(at, radius, stubble)) {
                 return;
             }
-            self.mown.push((at, radius));
+            self.mown.push((at, radius, stubble));
             radius
         } else {
             let was = self.mown.iter().filter(|m| m.0 == at).map(|m| m.1).fold(0.0, f64::max);
@@ -554,6 +554,9 @@ pub(crate) fn vertex(position: Vec3, normal: Vec3, uv: Vec2, color: [u8; 4]) -> 
     Vertex { position: position.into(), normal: normal.into(), tangent: [1.0, 0.0, 0.0, 1.0], uv: uv.into(), color, shade: [255; 4] }
 }
 
+/// Where nothing grows any more: a place, how far around it, and whether stubble is left of the grain.
+pub(crate) type Mown = (DVec2, f64, bool);
+
 /// The points of a square with a road in it, as finely as the road needs. Its corners are `v`, and at its sides it lies as
 /// they do, because wheels wear the ground down only where the squares are small.
 fn worn(v: [Vertex; 4], ways: &Ways, corner: DVec2, size: f64) -> Vec<Vertex> {
@@ -597,7 +600,7 @@ fn near_wall(land: &Land, p: DVec2) -> f32 {
     let d = land.near_houses.at(p).iter().map(|h| land.houses[*h as usize].distance(p)).fold(7.0, f32::min);
     1.0 - d.max(0.0) / 7.0
 }
-fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> Tile {
+fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[Mown]) -> Tile {
     let step = k.0 as f64 / CELLS as f64;
     let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
     // One more point on each side for the normals.
@@ -1885,7 +1888,7 @@ fn groves(land: &Land, k: Key, corner: DVec2) -> Woods {
     Woods { all: b.done(), single: vec![] }
 }
 
-fn woods(land: &Land, felled: &BTreeSet<i64>, mown: &[(DVec2, f64)], k: Key) -> Woods {
+fn woods(land: &Land, felled: &BTreeSet<i64>, mown: &[crate::draw::Mown], k: Key) -> Woods {
     let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
     if k.0 > TREES {
         return groves(land, k, corner);

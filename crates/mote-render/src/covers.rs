@@ -133,3 +133,39 @@ fn outline(mut p: Vec<Vec2>) -> Vec<Vec2> {
     out.extend(half(&mut p.iter().rev()));
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn covers(at: Vec3, solids: &[Solid]) -> Covers {
+        let cam = Camera::new(Mat4::from_translation(at), Vec3::ZERO, Vec2::new(0.8, 0.45), false, 0.05, 1000.0, (Vec2::ZERO, Vec2::new(1920.0, 1080.0)));
+        Covers::new(&cam, solids.iter())
+    }
+
+    fn house(x: f32, z: f32) -> Solid {
+        Solid { m: Mat4::from_translation(Vec3::new(x, 0.0, z)), low: Vec3::new(-4.0, 0.0, -5.0), high: Vec3::new(4.0, 8.0, 5.0) }
+    }
+
+    #[test]
+    fn only_what_is_wholly_behind_houses_is_hidden() {
+        let c = covers(Vec3::new(0.0, 1.7, 0.0), &[house(0.0, -20.0), house(8.0, -20.0)]);
+        assert!(c.hides(Vec3::new(0.0, 1.0, -40.0), 1.0));
+        // The joint between two houses that touch lets nothing through.
+        assert!(c.hides(Vec3::new(8.0, 1.0, -40.0), 1.0));
+        for (seen, why) in [(Vec3::new(0.0, 1.0, -10.0), "before it"), (Vec3::new(0.0, 25.0, -40.0), "looks over the roof"), (Vec3::new(-10.0, 1.0, -40.0), "looks out at the side"), (Vec3::new(0.0, 1.0, -20.0), "inside")] {
+            assert!(!c.hides(seen, 1.0), "{why}");
+        }
+        assert!(!c.hides(Vec3::new(0.0, 1.0, -40.0), 30.0), "too large");
+    }
+
+    #[test]
+    fn a_wall_right_beside_the_camera_hides_what_is_behind_it() {
+        // The house reaches behind the camera.
+        let c = covers(Vec3::new(-4.5, 1.7, 0.0), &[house(0.0, -3.0)]);
+        assert!(c.hides(Vec3::new(6.0, 1.7, -14.0), 0.5));
+        assert!(!c.hides(Vec3::new(-6.0, 1.7, -14.0), 0.5));
+        // From inside a house nothing is hidden.
+        assert!(!covers(Vec3::new(0.0, 1.7, -3.0), &[house(0.0, -3.0)]).hides(Vec3::new(0.0, 1.7, -30.0), 0.5));
+    }
+}

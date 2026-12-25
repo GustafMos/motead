@@ -171,8 +171,8 @@ public static partial class Land
     public static void LoadNow(Vector3 point, double radius = 200) { using var c = new Call("land.load_now"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
     /// <summary>How thick mines lie there, 0 to 1. Never on roads.</summary>
     public static float Mines(Vector3 point) { using var c = new Call("land.mines"u8, 1); c.Add(point); return c.Float(); }
-    /// <summary>No grass, flowers, bushes or crops are drawn this near to a point any more, because something stands there. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point.</summary>
-    public static void Mow(Vector3 point, double radius) { using var c = new Call("land.mow"u8, 2); c.Add(point); c.Add(radius); c.Run(); }
+    /// <summary>No grass, flowers, bushes or crops are drawn this near to a point any more, because something stands there, or with <c>stubble</c> because grain was cut. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point.</summary>
+    public static void Mow(Vector3 point, double radius, bool stubble = false) { using var c = new Call("land.mow"u8, 3); c.Add(point); c.Add(radius); c.Add(stubble); c.Run(); }
     /// <summary>Make the landscape of a recipe file, see LAND.md. Takes about a second; people and changes of an earlier one are dropped.</summary>
     public static void Open(string recipe, int seed = 1) { using var c = new Call("land.open"u8, 2); c.Add(recipe); c.Add(seed); c.Run(); }
     /// <summary>Towns, villages and farms as maps: name, kind, position, radius, people. <c>kind</c> is a name of the recipe's <c>places</c>.</summary>

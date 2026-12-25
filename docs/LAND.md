@@ -143,7 +143,7 @@ Chunks of 128 m are loaded within `reach` of the watched units and given up 128 
 tick at most. The camera decides nothing, so a replay is the same whoever looks. The crowd walks on the
 heights and kinds of ground that are drawn (`Crowd.Height`); cells changed with `Crowd.SetCell` stay
 changed when their chunk is gone. Houses are solid boxes: a game that opens one asks `Land.Houses`,
-hides it with `Land.ShowHouse(id, false)`, draws its own and replaces the cells; `Land.Mow(point, radius)` keeps grass out of what it adds. Rocks wider than 1.6 m
+hides it with `Land.ShowHouse(id, false)`, draws its own and replaces the cells; `Land.Mow(point, radius)` keeps grass out of what it adds, and with `true` as a third argument leaves the stubble of cut grain. Rocks wider than 1.6 m
 are walked around like trees; all other plants and stones are only drawn.
 
 ## People
@@ -195,7 +195,8 @@ A kind of house in the recipe can name meshes of the project for close by: `"nea
 front along -z and the middle of the floor at the origin. A `LandMesh3D` with the part `near_houses`, placed before
 the one with `houses`, draws them within 130 m times `detail`, colored through the instance; farther away stands
 the simple shape. `"pitch": 0.4` makes its ridge 0.4 m higher for each metre from the eaves (without it 0.75 to 1), `"gabled": true`
-turns the gable to the street, and `"hip": 3.5` gives it a roof with four slopes, 3.5 m high,
+turns the gable to the street, `"solid": 8.5` says that nobody can see through the house up to 8.5 m above its floor (what stands
+wholly behind such houses is not drawn, only its shadow; leave it out for halls and arcades), and `"hip": 3.5` gives it a roof with four slopes, 3.5 m high,
 and `"towers": [{"at": [x, z], "width": 5, "height": 25, "cap": 9, "color": "#..."}]` towers with a round roof (`"pointed": true` for a spire).
 
 **Trees far away** are pictures on two upright cards across each other, up to 512 m squares one for each tree, and from there to

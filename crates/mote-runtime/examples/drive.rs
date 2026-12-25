@@ -118,7 +118,7 @@ fn main() -> Result<(), String> {
                     g.draw(r, &View::default(), |_| vec![])?;
                     let cpu = t.elapsed().as_secs_f32() * 1000.0;
                     std::fs::write(w[0], encode_png(&r.capture()?)?).map_err(|e| e.to_string())?;
-                    println!("{} ({cpu:.1} ms cpu, {:.0} ms with pixels) {:?}", w[0], t.elapsed().as_secs_f32() * 1000.0, r.stats());
+                    println!("{} ({cpu:.1} ms cpu, {:.0} ms with pixels, {:.0} MB) {:?}", w[0], t.elapsed().as_secs_f32() * 1000.0, r.memory().unwrap_or(0.0), r.stats());
                 }
                 "check" => {
                     let (a, t) = (g.world.state_hash(), Instant::now());
