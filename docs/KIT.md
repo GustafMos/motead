@@ -69,6 +69,9 @@ seconds each, so build people before the game runs, or with `models.make` while 
 body.Model = Models.Make("""{"kind": "person", "figure": 0.5, "outfit": "farmer", "triangles": 2800}""");
 ```
 
+A person's measures can be given by themselves, on top of `figure`: `shoulders`, `chest`, `waist` and `hips` from -1
+to 1, and `face` from 0 (soft) to 1 (firm) for jaw, brows, lips and hairline.
+
 `Models.Ready(path)` says when it is built; until then a node that shows it would wait.
 
 A person is two meshes on one skeleton, `body` and `head`, always both and always one part each, so that a crowd can

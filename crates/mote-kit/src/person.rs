@@ -25,6 +25,13 @@ pub struct Person {
     seed: u32,
     pub outfit: Option<String>,
     pub figure: Option<Figure>,
+    /// The face by itself, 0 soft .. 1 firm: jaw, brows, lips, hairline. Where not given, as `figure` has it.
+    face: Option<f32>,
+    /// Wider or narrower, fuller or flatter than `figure` has them: -1 .. 1.
+    shoulders: f32,
+    chest: f32,
+    waist: f32,
+    hips: f32,
     pub age: Age,
     height: Option<f32>,
     /// -1 thin .. 1 heavy, and -1 weak .. 1 strong.
@@ -128,7 +135,7 @@ enum Limb { LeftArm, RightArm, LeftLeg, RightLeg }
 impl Default for Person {
     fn default() -> Person {
         Person {
-            kind: String::new(), seed: 1, outfit: None, figure: None, age: Age::Adult, family: None, height: None, weight: None, muscle: None, features: Features::European, character: 0.7,
+            kind: String::new(), seed: 1, outfit: None, figure: None, face: None, shoulders: 0.0, chest: 0.0, waist: 0.0, hips: 0.0, age: Age::Adult, family: None, height: None, weight: None, muscle: None, features: Features::European, character: 0.7,
             skin: None, hair: None, eyes: None, hair_style: None, beard: None, shirt: None, jacket: None, vest: None, legs: None, shoes: None, boots: false, barefoot: false, sleeves: Sleeves::Long,
             coat: 0.0, skirt: 0.0, stockings: None, hat: None, hat_style: HatStyle::Cap, scarf: None, gloves: None, pack: None, apron: None, belt: None, strap: None, armband: None, gas_mask: false,
             without: None, dirt: 0.3, dead: Dead::Is(false), faces: false, fingers: Fingers::Are(true), triangles: 8000, light: 1.0,
@@ -253,7 +260,7 @@ impl Drape {
 }
 
 pub fn build(k: &Person) -> Result<Scene, Bad> {
-    for (name, v, lo, hi) in [("coat", k.coat, 0.0, 1.7), ("skirt", k.skirt, 0.0, 1.8), ("dirt", k.dirt, 0.0, 1.0), ("character", k.character, 0.0, 1.0), ("triangles", k.triangles as f32, 300.0, 60000.0), ("light", k.light, 0.5, 3.0)] {
+    for (name, v, lo, hi) in [("coat", k.coat, 0.0, 1.7), ("skirt", k.skirt, 0.0, 1.8), ("dirt", k.dirt, 0.0, 1.0), ("character", k.character, 0.0, 1.0), ("triangles", k.triangles as f32, 300.0, 60000.0), ("light", k.light, 0.5, 3.0), ("shoulders", k.shoulders, -1.0, 1.0), ("chest", k.chest, -1.0, 1.0), ("waist", k.waist, -1.0, 1.0), ("hips", k.hips, -1.0, 1.0)] {
         within(name, v, lo, hi)?;
     }
     for (name, v, lo, hi) in [("height", k.height, 0.5, 2.3), ("weight", k.weight, -1.0, 1.0), ("muscle", k.muscle, -1.0, 1.0)] {
@@ -281,7 +288,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let (shirt, jacket, legs, shoes) = (pick(&k.shirt, if k.age == Age::Baby { &["#a9b4bd", "#c4bda9", "#b7a7a2"] } else { &SHIRTS }), pick(&k.jacket, &JACKETS), pick(&k.legs, &LEGS), pick(&k.shoes, &SHOES));
     let man = k.figure.map_or_else(|| if rng.chance(0.5) { 0.0 } else { 1.0 }, Figure::man);
     // What is either one or the other follows the nearer side; shapes and measures are mixed.
-    let woman = man < 0.5;
+    let looks = k.face.map_or(man, |f| f.clamp(0.0, 1.0));
+    let woman = looks < 0.5;
     let grown = matches!(k.age, Age::Adult | Age::Old);
     let baby = k.age == Age::Baby;
     let years = match k.age { Age::Baby => 1.0, Age::Child => 8.0, Age::Teen => 15.0, Age::Adult => rng.range(24.0, 50.0), Age::Old => rng.range(66.0, 82.0) };
@@ -304,10 +312,11 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         muscle: k.muscle.unwrap_or(rng.about(0.5) - rot * 0.3 - if k.age == Age::Child { 0.6 } else { 0.0 }).clamp(-1.0, 1.0),
         features: match k.features { Features::European => [1.0, 0.0, 0.0], Features::African => [0.0, 1.0, 0.0], Features::Asian => [0.0, 0.0, 1.0] },
         more: vec![],
+        measures: [k.shoulders, k.chest, k.waist, k.hips],
     };
-    make.face(&mut rng, &mut kin, k.character * if k.age == Age::Child { 0.45 } else if baby { 0.35 } else { 0.75 * (1.0 - man) + 1.05 * man });
-    if man < 1.0 && !baby {
-        make.more.extend([("chin-bones-decr", 0.75), ("chin-width-decr", 0.6), ("cheek-volume-incr", 0.15), ("eye-scale-incr", 0.6), ("mouth-upperlip-volume-incr", 0.3), ("nose-scale-horiz-decr", 0.3), ("eyebrows-trans-up", 0.5), ("eyebrows-angle-down", 0.4)].map(|(n, v)| (n.to_string(), v * (1.0 - man))));
+    make.face(&mut rng, &mut kin, k.character * if k.age == Age::Child { 0.45 } else if baby { 0.35 } else { 0.75 * (1.0 - looks) + 1.05 * looks }, woman);
+    if looks < 1.0 && !baby {
+        make.more.extend([("chin-bones-decr", 0.75), ("chin-width-decr", 0.6), ("cheek-volume-incr", 0.15), ("eye-scale-incr", 0.6), ("mouth-upperlip-volume-incr", 0.3), ("nose-scale-horiz-decr", 0.3), ("eyebrows-trans-up", 0.5), ("eyebrows-angle-down", 0.4)].map(|(n, v)| (n.to_string(), v * (1.0 - looks))));
     }
     if k.age == Age::Child {
         make.more.extend([("head-round", 0.4), ("eye-scale-incr", 0.5), ("chin-bones-decr", 0.5), ("chin-prominent-decr", 0.3), ("cheek-volume-incr", 0.4), ("nose-scale-vert-decr", 0.3), ("nose-hump-decr", 0.4), ("nose-point-up", 0.3), ("mouth-scale-horiz-decr", 0.2), ("neck-scale-horiz-decr", 0.5)].map(|(n, v)| (n.to_string(), v)));
