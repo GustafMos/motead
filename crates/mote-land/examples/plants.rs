@@ -21,6 +21,7 @@ fn main() -> Result<(), String> {
             "normals": v.iter().map(|v| v.normal.map(short)).collect::<Vec<_>>(),
             "uvs": v.iter().map(|v| v.uv.map(short)).collect::<Vec<_>>(),
             "colors": v.iter().map(|v| [short(bright(v.color[0])), short(bright(v.color[1])), short(bright(v.color[2])), short(v.color[3] as f32 / 255.0)]).collect::<Vec<_>>(),
+            "shades": v.iter().map(|v| [1.0, short(v.shade[1] as f32 / 255.0), short(v.shade[2] as f32 / 255.0), short(v.shade[3] as f32 / 255.0)]).collect::<Vec<_>>(),
             "indices": m.indices,
         });
         std::fs::write(format!("{out}/{name}.mesh"), file.to_string()).map_err(|e| e.to_string())?;

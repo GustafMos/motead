@@ -98,6 +98,8 @@ public static class Engine
         get => _detail;
         set { using var c = new Call("tree.set_detail"u8, 1); c.Add(value); c.Run(); _detail = value; }
     }
+    /// <summary>From a window to the full screen or back, as F11 does. The next start remembers it.</summary>
+    public static void SwitchFullscreen() { using var c = new Call("tree.switch_fullscreen"u8, 0); c.Run(); }
     public static int PhysicsTicksPerSecond => (int)SceneTree.Read().TickRate;
     /// <summary>Ticks since the game started.</summary>
     public static ulong GetPhysicsFrames() => SceneTree.Read().Tick;

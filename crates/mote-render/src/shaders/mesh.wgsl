@@ -101,6 +101,9 @@ struct Varying {
 var<private> custom: vec4<f32>;
 /// Rows of the matrix that places the mesh, for `place_in_world` and `push`.
 var<private> placed: array<vec4<f32>, 3>;
+/// A low plant: its height in metres of the mesh, and how much the ground under it rises for each metre along x and z.
+/// See plants.rs of mote-land, or `shades` of a `.mesh`.
+var<private> plant: vec3<f32>;
 
 /// Where a point of the mesh is in the world, for `displace`.
 fn place_in_world(position: vec3<f32>) -> vec3<f32> {
@@ -112,6 +115,17 @@ fn push(metres: vec3<f32>) -> vec3<f32> {
     let size = max(vec3<f32>(placed[0].x * placed[0].x + placed[1].x * placed[1].x + placed[2].x * placed[2].x, placed[0].y * placed[0].y + placed[1].y * placed[1].y + placed[2].y * placed[2].y, placed[0].z * placed[0].z + placed[1].z * placed[1].z + placed[2].z * placed[2].z), vec3<f32>(1e-6));
     return (placed[0].xyz * metres.x + placed[1].xyz * metres.y + placed[2].xyz * metres.z) / size;
 }
+/// Metres to add in the world to a point of a low plant that bends over its root towards `way` (length 1), for `push`.
+/// `up` is how far the point is up the plant, 0 to 1, and `angle` how far its tip turns. The plant keeps its length, and
+/// at least 0.6 of its height above the ground, also where that rises before it.
+fn bent(way: vec2<f32>, angle: f32, up: f32) -> vec3<f32> {
+    let high = plant.x * length(vec3<f32>(placed[0].y, placed[1].y, placed[2].y));
+    let a = clamp(angle, 0.001, 1.35 / (1.0 + 1.3 * max(dot(plant.yz, way), 0.0)));
+    let u = clamp(up, 0.0, 1.0);
+    // A piece of a circle that begins upright.
+    let aside = (1.0 - cos(a * u)) / a;
+    return vec3<f32>(way.x * aside, sin(a * u) / a - u, way.y * aside) * high;
+}
 
 //USER
 
@@ -119,6 +133,7 @@ fn place(v: VertexIn, i: InstanceIn, skin: mat3x4<f32>) -> Varying {
     let time = g.camera.w;
     custom = vec4<f32>(i.more.yzw, bitcast<f32>(i.ids.z));
     placed = array<vec4<f32>, 3>(i.m0, i.m1, i.m2);
+    plant = (v.shade.yzw - vec3<f32>(0.0, 128.0 / 255.0, 128.0 / 255.0)) * 4.0;
     // Rows of the matrices.
     let p0 = vec4<f32>(displace(v.position, v.normal, v.uv, time), 1.0);
     let p = vec4<f32>(dot(skin[0], p0), dot(skin[1], p0), dot(skin[2], p0), 1.0);

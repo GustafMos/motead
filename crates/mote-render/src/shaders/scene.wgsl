@@ -20,7 +20,7 @@ struct Globals {
     ground: vec4<f32>,       // color, disc of the sun
     counts: vec4<u32>,       // suns, then light grid x, y, z
     grid: vec4<f32>,         // depth slice = log2(depth) * x + y; z 1: alpha says how many samples of a pixel are covered; w: Camera3D.reveal_light
-    haze: vec4<f32>,         // x: fog takes the color of the sky, 2 shows colors, 3 normals
+    haze: vec4<f32>,         // x: fog takes the color of the sky, 2 shows colors, 3 normals; yz: metres the wind has blown
     origin: vec4<f32>,       // all other positions count from here
     wind: vec4<f32>,         // metres per second along x and z, cloud shadows, wetness
     suns: array<Sun, 4>,
@@ -243,7 +243,7 @@ fn ambient_light(s: Shading, roughness: f32, occlusion: f32) -> vec3<f32> {
 fn wind(at: vec3<f32>, time: f32) -> f32 {
     let speed = max(length(g.wind.xy), 1e-3);
     let dir = g.wind.xy / speed;
-    let p = at.xz - g.wind.xy * time;
+    let p = at.xz - g.haze.yz - g.wind.xy * (time - g.camera.w);
     let along = dot(p, dir);
     let across = dot(p, vec2<f32>(-dir.y, dir.x));
     // Waves are longer across the wind than along it, and bend.
@@ -323,7 +323,7 @@ fn lifted(p: vec3<f32>) -> f32 {
 fn cloud(at: vec3<f32>) -> f32 {
     // Along the light, so that a roof and the ground in its shadow lie under the same cloud.
     let l = g.suns[0].dir.xyz;
-    let q = (at.xz - l.xz / max(l.y, 0.2) * at.y - g.wind.xy * g.camera.w) * 0.011;
+    let q = (at.xz - l.xz / max(l.y, 0.2) * at.y - g.haze.yz) * 0.011;
     let n = noise3(vec3<f32>(q.x, g.camera.w * 0.006, q.y)) * 0.68 + noise3(vec3<f32>(q.x * 2.7 + 9.0, 2.0, q.y * 2.7)) * 0.22 + noise3(vec3<f32>(q.x * 6.1, 7.0, q.y * 6.1 + 4.0)) * 0.1;
     return smoothstep(0.5, 0.68, n);
 }

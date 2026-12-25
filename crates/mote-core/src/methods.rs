@@ -20,6 +20,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "tree.is_paused", sig: "() -> Bool", doc: "Is the game paused?" },
     GlobalDef { name: "tree.set_time_scale", sig: "(scale: Float)", doc: "Slow motion below 1, fast forward above." },
     GlobalDef { name: "tree.set_detail", sig: "(level: Int)", doc: "How much of the 3D picture is drawn: 0 everything, 4 the least; -1 (the default) as the computer allows." },
+    GlobalDef { name: "tree.switch_fullscreen", sig: "()", doc: "From a window to the full screen or back, as F11 does. The next start remembers it. Without a window nothing happens." },
     GlobalDef { name: "tree.quit", sig: "()", doc: "Close the game." },
     GlobalDef { name: "tree.group", sig: "(name: Str) -> List", doc: "Nodes of a group in tree order." },
     GlobalDef { name: "tree.call_group", sig: "(group: Str, method: Str, args: List = [])", doc: "Call a method on every node of a group." },
@@ -462,6 +463,10 @@ pub(crate) fn call_global(w: &mut World, func: &str, args: Args) -> CallResult {
                 n @ 0..=4 => Some(n as u8),
                 _ => return Err("tree.set_detail: use 0 (everything) to 4 (the least), or -1".into()),
             };
+            Value::Nil
+        }
+        "tree.switch_fullscreen" => {
+            w.fullscreen_requested ^= true;
             Value::Nil
         }
         "tree.quit" => {
