@@ -4,6 +4,7 @@ description = "Thousands of walking units: shared paths, avoidance, sight and ne
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [dependencies]

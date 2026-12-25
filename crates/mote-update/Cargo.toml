@@ -1,0 +1,13 @@
+[package]
+name = "mote-update"
+description = "Small updates: what differs between two releases, and installed games that fetch only that"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Few packages, because launchers contain this crate.
+[dependencies]
+flate2 = "1"
+serde_json = { workspace = true }
+sha2 = "0.11"
