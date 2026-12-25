@@ -265,7 +265,8 @@ iridescence, are left out unless the file calls them required, which is an error
 - `Renderer::detail` takes 3D work away on slow devices (`Detail::LEVELS`: resolution, MSAA, shadows, ambient
   occlusion). Players choose the level by themselves; a game can fix it with `tree.set_detail`, in C#
   `Engine.Detail` (0 everything, 4 the least, -1 as the computer allows). On a desktop a step down that does not make
-  frames shorter is taken back. The web page starts at level 3 on phones. It takes more away while half of the frames take
+  frames shorter is taken back, and after three pictures in a row of over 100 ms everything down to level 3 goes at once and
+  comes back step by step. The web page starts at level 3 on phones. It takes more away while half of the frames take
   over 40 ms and drawing, not the game, is what takes them, and gives it back when there is time again.
 - A WebGL context that was taken away and given back needs `recover_on(canvas)`, because nothing of the old one works.
 - `shadow_resolution` is limited to half of the largest texture.
