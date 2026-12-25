@@ -104,7 +104,7 @@ fn sun_shadow(p: vec3<f32>, n: vec3<f32>, depth: f32) -> f32 {
     if depth > start {
         let k = (depth - start) / (info.x - start);
         var next = 1.0;
-        if i < 2 {
+        if i < 2 && info.x < end {
             let q2 = g.cascades[i + 1] * vec4<f32>(p + n * g.cascade_info[i + 1].y * (0.8 + 2.2 * slope), 1.0);
             next = shadow_soft(q2.xy, q2.z);
         }

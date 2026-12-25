@@ -63,6 +63,13 @@ pub struct Piece {
     pub levels: Vec<(f32, Range<u32>)>,
 }
 
+impl Piece {
+    /// Indices of the simplest version that is off by no more than this, in metres of the mesh.
+    pub fn simplest(&self, off: f32) -> Range<u32> {
+        self.levels.iter().rev().find(|l| l.0 <= off).map_or(&self.full, |l| &l.1).clone()
+    }
+}
+
 pub type ModelParts = Rc<Vec<Vec<NodePart>>>;
 
 struct Cached<T> {
