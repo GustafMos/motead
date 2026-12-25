@@ -17,7 +17,7 @@ mod globals;
 mod grid;
 
 pub use agents::{state, Agent, Agents, Goal, Id};
-pub use grid::{Cell, Given, Grid, Kind, HEIGHTS, SOLID, STEP, TILE, WATER};
+pub use grid::{Cell, Floor, Given, Grid, Kind, HEIGHTS, SOLID, STEP, TILE, WATER};
 
 use mote_core::draw::Placed;
 use mote_core::glam::Vec3;
@@ -60,7 +60,7 @@ impl Module for Crowd {
         out.extend(self.agents.iter().map(|a| {
             // A longer step than any walk is a teleport.
             let from = if a.before.distance_squared(a.at) < 1.0 { a.before } else { a.at };
-            let p = from.lerp(a.at, alpha as f64);
+            let p = grid::on_level(from.lerp(a.at, alpha as f64), 0);
             let height = if from == a.at { a.height } else { a.height_before + (a.height - a.height_before) * alpha };
             let air = if a.state & agents::state::THROWN == 0 { 0.0 } else { self.agents.flights.iter().find(|f| f.id == a.id).map_or(0.0, |f| f.up_before + (f.up - f.up_before) * alpha) };
             let turn = (a.yaw - a.yaw_before + PI).rem_euclid(TAU) - PI;
@@ -69,7 +69,7 @@ impl Module for Crowd {
                 yaw: a.yaw_before + turn * alpha,
                 scale: a.scale,
                 color: a.color,
-                custom: [a.phase - (p.distance(a.at) as f32).min(a.phase), a.velocity.length(), a.pose, a.seed],
+                custom: [a.phase - (p.distance(a.spot()) as f32).min(a.phase), a.velocity.length(), a.pose, a.seed],
                 id: a.id,
                 look: a.look,
                 pose_age: if a.pose_at == 0 { f32::INFINITY } else { ((now.saturating_sub(a.pose_at)) as f32 - 1.0 + alpha).max(0.0) * dt },
@@ -86,7 +86,12 @@ impl Module for Crowd {
         true
     }
     fn save(&self) -> Vec<u8> {
-        bincode::serialize(&(&self.agents, self.grid.save(), &self.agents.flights)).expect("plain data")
+        let mut data = bincode::serialize(&(&self.agents, self.grid.save(), &self.agents.flights)).expect("plain data");
+        // Older engines do not know this and read only what is before it.
+        if self.grid.flat || self.grid.has_floors() {
+            data.extend(bincode::serialize(&self.grid.save_floors()).expect("plain data"));
+        }
+        data
     }
     fn load(&mut self, _w: &World, data: &[u8]) -> Result<(), String> {
         let bad = || "damaged crowd snapshot".to_string();
@@ -96,7 +101,9 @@ impl Module for Crowd {
         // Older saves end here.
         self.agents.flights = if data.is_empty() { vec![] } else { bincode::deserialize_from(&mut data).map_err(|_| bad())? };
         self.far_fresh = false;
-        self.grid.load(grid).ok_or_else(bad)
+        self.grid.load(grid).ok_or_else(bad)?;
+        self.grid.load_floors(if data.is_empty() { Default::default() } else { bincode::deserialize_from(&mut data).map_err(|_| bad())? });
+        Ok(())
     }
     fn format(&self) -> u32 {
         3

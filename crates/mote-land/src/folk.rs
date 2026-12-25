@@ -220,7 +220,7 @@ impl Folk {
     }
     pub fn place(&self, crowd: &Crowd, p: Person) -> DVec2 {
         if let Some(a) = crowd.agents.get(self.unit_of(p)) {
-            return a.at;
+            return a.spot();
         }
         match self.groups.get(&self.group_of(p)) {
             Some(g) => g.member(g.members.iter().position(|m| *m == p).unwrap_or(0)),
@@ -325,14 +325,14 @@ impl Folk {
         let id = self.unit_of(p);
         self.unit[p as usize] = 0;
         self.by_unit.remove(&id);
-        let at = crowd.agents.get(id)?.at;
+        let at = crowd.agents.get(id)?.spot();
         crowd.agents.remove(id);
         Some(at)
     }
 
     /// After a list of watched units or a saved moment came in, so that pictures before the next tick show everyone.
     pub fn look_around(&mut self, crowd: &Crowd) {
-        self.spots = self.around.iter().filter_map(|u| crowd.agents.get(*u)).map(|a| a.at).collect();
+        self.spots = self.around.iter().filter_map(|u| crowd.agents.get(*u)).map(|a| a.spot()).collect();
     }
 
     pub fn tick(&mut self, land: &Land, crowd: &mut Crowd, dt: f64) {
@@ -369,7 +369,7 @@ impl Folk {
             for p in (0..self.len() as Person).filter(|p| self.unit[*p as usize] != 0 && self.group[*p as usize] == 0).collect::<Vec<_>>() {
                 let id = self.unit_of(p);
                 match crowd.agents.get(id) {
-                    Some(a) if self.around.contains(&id) || nearest(a.at, &around) < far => {}
+                    Some(a) if self.around.contains(&id) || nearest(a.spot(), &around) < far => {}
                     Some(_) => {
                         let at = self.leave(crowd, p).expect("just seen");
                         self.lie(p, at);
@@ -398,7 +398,7 @@ impl Folk {
             let Some(mut g) = self.groups.remove(&id) else { continue };
             let mut done = false;
             if let Some(next) = g.near {
-                let units: Vec<(usize, DVec2, i64)> = g.members.iter().enumerate().filter_map(|(i, p)| crowd.agents.get(self.unit_of(*p)).map(|a| (i, a.at, a.id))).collect();
+                let units: Vec<(usize, DVec2, i64)> = g.members.iter().enumerate().filter_map(|(i, p)| crowd.agents.get(self.unit_of(*p)).map(|a| (i, a.spot(), a.id))).collect();
                 if units.len() < g.members.len() {
                     // Somebody else removed units; those people stay about here.
                     let lost: Vec<Person> = g.members.iter().copied().filter(|p| crowd.agents.get(self.unit_of(*p)).is_none()).collect();
@@ -644,7 +644,7 @@ impl Folk {
         }
         for (u, p) in &self.by_unit {
             if let Some(a) = crowd.agents.get(*u) {
-                look(*p, a.at);
+                look(*p, a.spot());
             }
         }
         found.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));

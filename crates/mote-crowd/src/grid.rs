@@ -3,6 +3,7 @@
 
 use mote_core::glam::{DVec2, Vec2};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub const TILE: i32 = 32;
 const AREA: usize = (TILE * TILE) as usize;
@@ -60,7 +61,28 @@ pub struct Cell {
     pub x: i32,
     pub z: i32,
 }
+/// Storeys of a house lie side by side in the grid, this many cells apart along x, so that paths, bodies and walls of one
+/// know nothing of the others. Only [`Grid::link`] joins them. More than any world is wide.
+const LIFT: i32 = 1 << 22;
+/// The highest level: storeys and the flights of stairs between them.
+pub const LEVELS: i32 = 40;
+
+/// Which level a place of the grid is on. 0 is the ground.
+pub fn level(p: DVec2) -> i32 {
+    ((p.x + (LIFT / 2) as f64) / LIFT as f64).floor() as i32
+}
+/// The same spot on another level.
+pub fn on_level(p: DVec2, to: i32) -> DVec2 {
+    DVec2::new(p.x + (to - level(p)) as f64 * LIFT as f64, p.y)
+}
+
 impl Cell {
+    pub fn level(self) -> i32 {
+        (self.x + LIFT / 2).div_euclid(LIFT)
+    }
+    pub fn on_level(self, to: i32) -> Cell {
+        Cell { x: self.x + (to - self.level()) * LIFT, z: self.z }
+    }
     pub fn new(x: i32, z: i32) -> Cell {
         Cell { x, z }
     }
@@ -149,8 +171,25 @@ impl Table {
     }
 }
 
+/// What the floor of a cell above the ground is like.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Floor {
+    /// Height of the ground that the house stands on.
+    pub base: f32,
+    /// Metres above that in the middle of the cell.
+    pub rise: f32,
+    /// Metres it gains with each metre along x and z, on stairs.
+    pub slope: Vec2,
+}
+
 #[derive(Default)]
 pub struct Grid {
+    /// Of cells above the ground, walls included.
+    floors: BTreeMap<Cell, Floor>,
+    /// From the last cell of a level to the first of another, which lies beside it. Both ways.
+    links: BTreeMap<Cell, Cell>,
+    /// Places given and returned count their height from the ground, see `crowd.set_flat`.
+    pub flat: bool,
     tiles: Vec<Tile>,
     pub table: Table,
     /// Tiles where something changed, so that paths there are looked for again. `None` stands for all.
@@ -199,6 +238,9 @@ impl Grid {
         self.tiles[i].given = false;
         *self.tiles[i].packed.borrow_mut() = None;
         self.note(Some(c.tile()));
+        // A path that ended at stairs may go on now.
+        let feet: Vec<_> = self.links.range(..).filter(|(_, b)| **b == c).map(|(a, _)| a.tile()).collect();
+        feet.into_iter().for_each(|t| self.note(Some(t)));
     }
     fn add(&mut self, t: Tile) -> usize {
         self.table.set(t.at, self.tiles.len());
@@ -258,9 +300,108 @@ impl Grid {
         gone.into_iter().for_each(|t| self.note(Some(t)));
     }
 
-    /// Height of the ground, as drawn by triangles that split each square from its -x -z corner.
+    /// Put floor above the ground. Each cell belongs to one level.
+    pub fn lay(&mut self, c: Cell, k: Kind, floor: Floor) {
+        self.floors.insert(c, floor);
+        self.set(c, k);
+    }
+    /// Let units step from a cell to one beside it on another level, and back.
+    pub fn link(&mut self, a: Cell, b: Cell) {
+        self.links.insert(a, b);
+        self.links.insert(b, a);
+        self.note(Some(a.tile()));
+        self.note(Some(b.tile()));
+    }
+    /// Take away all that is above the ground there.
+    pub fn clear_floors(&mut self, from: Cell, to: Cell) {
+        let inside = |c: &Cell| {
+            let g = c.on_level(0);
+            g.x >= from.x && g.z >= from.z && g.x < to.x && g.z < to.z
+        };
+        let gone: Vec<Cell> = self.floors.keys().filter(|c| inside(c)).copied().collect();
+        for c in &gone {
+            self.floors.remove(c);
+            self.set(*c, VOID);
+        }
+        let loose: Vec<Cell> = self.links.iter().filter(|(a, b)| inside(a) || inside(b)).map(|(a, _)| *a).collect();
+        for c in &loose {
+            self.links.remove(c);
+            self.note(Some(c.tile()));
+        }
+        // Tiles in which nothing is left.
+        let mut tiles: Vec<_> = gone.iter().map(|c| c.tile()).collect();
+        tiles.sort_unstable();
+        tiles.dedup();
+        tiles.retain(|t| self.kinds(*t).is_some_and(|k| k.iter().all(|k| *k == VOID)));
+        if !tiles.is_empty() {
+            self.tiles.retain(|t| !tiles.contains(&t.at));
+            self.table = Table::build(&self.tiles);
+        }
+    }
+    pub fn has_floors(&self) -> bool {
+        !self.floors.is_empty()
+    }
+    /// Where one comes to from this cell by stepping onto another level.
+    pub fn linked(&self, c: Cell) -> Option<Cell> {
+        if self.links.is_empty() { None } else { self.links.get(&c).copied() }
+    }
+    /// One can step from `c` to its neighbour `n` of the same level because there it goes on on another.
+    pub fn leads(&self, c: Cell, n: Cell) -> bool {
+        self.linked(c).is_some_and(|b| b.on_level(c.level()) == n)
+    }
+    /// Closed on this level, but one steps onto another one here from beside it.
+    pub fn is_mouth(&self, n: Cell) -> bool {
+        !self.links.is_empty() && [(1, 0), (0, 1), (-1, 0), (0, -1)].iter().any(|(x, z)| self.leads(Cell::new(n.x + x, n.z + z), n))
+    }
+    /// Metres above the ground that the house stands on; 0 on the ground itself.
+    pub fn rise(&self, p: DVec2) -> f32 {
+        if level(p) == 0 { 0.0 } else { self.floor(p).map_or(0.0, |(_, r)| r) }
+    }
+    /// Height of the ground there and how far the floor is above it.
+    fn floor(&self, p: DVec2) -> Option<(f32, f32)> {
+        let c = Cell::at(p);
+        self.floors.get(&c).map(|f| (f.base, f.rise + f.slope.dot((p - c.center()).as_vec2())))
+    }
+    /// The place on the level that a height belongs to: that of the floor right below it. `above`: the height counts from the ground.
+    pub fn place(&self, p: DVec2, height: f32, above: bool) -> DVec2 {
+        if self.floors.is_empty() {
+            return p;
+        }
+        for l in 1..=LEVELS {
+            let q = on_level(p, l);
+            if let Some((base, rise)) = self.floor(q) {
+                let up = height - if above { rise } else { base + rise };
+                if (-0.6..2.2).contains(&up) {
+                    return q;
+                }
+            }
+        }
+        p
+    }
+    /// Nothing blocks the view from one place to another, whatever levels they are on. Where a house has no floor so high,
+    /// the view goes over what is below: from an upper window into the street, or through the hole above the stairs.
+    pub fn sight(&self, a: DVec2, b: DVec2) -> bool {
+        let (la, lb) = (level(a), level(b));
+        let top = la.max(lb);
+        if top == 0 {
+            return self.line(a, b, blocks_sight);
+        }
+        let covered = |p: DVec2, l: i32| (l + 1..=top).any(|l| self.get(Cell::at(p).on_level(l)) != VOID);
+        if covered(a, la) || covered(b, lb) {
+            return false;
+        }
+        self.cells(on_level(a, 0), on_level(b, 0), |c| {
+            let k = (0..=top).rev().map(|l| self.get(c.on_level(l))).find(|k| *k != VOID).unwrap_or(VOID);
+            blocks_sight(k)
+        })
+    }
+
+    /// Height of the ground, as drawn by triangles that split each square from its -x -z corner, or of the floor of a storey.
     pub fn height(&self, p: DVec2) -> Option<f32> {
         let c = Cell::at(p);
+        if c.level() != 0 {
+            return self.floor(p).map(|(base, rise)| base + rise);
+        }
         let h = self.tiles[self.table.get(c.tile())?].heights.as_ref()?;
         let q = Vec2::new((p.x - (c.tile().0 * TILE) as f64) as f32, (p.y - (c.tile().1 * TILE) as f64) as f32) / STEP as f32;
         let (x, z) = ((q.x as usize).min(HEIGHTS - 2), (q.y as usize).min(HEIGHTS - 2));
@@ -298,6 +439,9 @@ impl Grid {
 
     /// Follow a line cell by cell; true when `stop` never says so. The first cell is not asked.
     pub fn line(&self, a: DVec2, b: DVec2, mut stop: impl FnMut(Kind) -> bool) -> bool {
+        self.cells(a, b, |c| stop(self.get(c)))
+    }
+    fn cells(&self, a: DVec2, b: DVec2, mut stop: impl FnMut(Cell) -> bool) -> bool {
         let (mut c, end) = (Cell::at(a), Cell::at(b));
         let d = b - a;
         let step = (if d.x > 0.0 { 1 } else { -1 }, if d.y > 0.0 { 1 } else { -1 });
@@ -313,7 +457,7 @@ impl Grid {
                 c.z += step.1;
                 t.y += inv.y;
             }
-            if stop(self.get(c)) {
+            if stop(c) {
                 return false;
             }
         }
@@ -327,6 +471,13 @@ impl Grid {
         self.line(a + side, b + side, closed) && self.line(a - side, b - side, closed)
     }
 
+    pub fn save_floors(&self) -> (Vec<(Cell, Floor)>, Vec<(Cell, Cell)>, bool) {
+        (self.floors.iter().map(|(c, f)| (*c, *f)).collect(), self.links.iter().map(|(a, b)| (*a, *b)).collect(), self.flat)
+    }
+    pub fn load_floors(&mut self, (floors, links, flat): (Vec<(Cell, Floor)>, Vec<(Cell, Cell)>, bool)) {
+        (self.floors, self.links, self.flat) = (floors.into_iter().collect(), links.into_iter().collect(), flat);
+        self.note(None);
+    }
     pub fn save(&self) -> Vec<((i32, i32), Vec<u8>)> {
         let mut all: Vec<_> = self.tiles.iter().filter_map(|t| Some((t.at, self.changes(t.at)?))).collect();
         // The same ground gives the same bytes, however it came to be here.
