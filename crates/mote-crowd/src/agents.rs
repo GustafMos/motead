@@ -2,6 +2,7 @@
 //!
 //! Every unit reads only the state at the start of the tick, so the order of units has no effect.
 
+use std::collections::BTreeMap;
 use crate::field::Fields;
 use crate::grid::{breakable, passes, way, Cell, Grid};
 use mote_core::glam::{DVec2, Vec2, Vec4};
@@ -94,6 +95,10 @@ pub struct Agents {
     /// Saved apart, so that what was saved without them still loads.
     #[serde(skip)]
     pub flights: Vec<Flight>,
+    /// Metres that a unit keeps free around its body while it stands, see `crowd.set_room`. Not saved: a game says it
+    /// again as long as it holds.
+    #[serde(skip)]
+    pub room: BTreeMap<Id, f32>,
 }
 
 /// Ids fit into 31 bits, because scripts hold them as `int`.
@@ -149,6 +154,7 @@ impl Agents {
             return false;
         }
         self.slots[slot(id)] = None;
+        self.room.remove(&id);
         self.free.push(slot(id) as u32);
         true
     }
@@ -388,7 +394,10 @@ pub fn tick(agents: &mut Agents, grid: &Grid, fields: &mut Fields, near: &mut Ha
         let resting = want == Vec2::ZERO;
         let mut push = Vec2::ZERO;
         let mut aside = Vec2::ZERO;
-        near.around(a.at, a.radius + MAX_RADIUS + 0.4, |o, d, d2, r, _| {
+        // Standing with room around them, for arms and legs that reach beyond the body.
+        let room = if resting && !agents.room.is_empty() { agents.room.get(&a.id).copied().unwrap_or(0.0) } else { 0.0 };
+        let mut give = Vec2::ZERO;
+        near.around(a.at, a.radius + MAX_RADIUS + 0.4, |o, d, d2, r, team| {
             if o as usize == s || r < 0.0 {
                 return;
             }
@@ -396,6 +405,9 @@ pub fn tick(agents: &mut Agents, grid: &Grid, fields: &mut Fields, near: &mut Ha
             let gap = dist - a.radius - r;
             // Units on the same spot part by their number.
             let n = if dist > 1e-3 { d / dist } else { let (sin, cos) = libm::sincosf(s as f32 * 2.4); Vec2::new(cos, sin) * if (o as usize) < s { 1.0 } else { -1.0 } };
+            if gap < room && team == a.team && wants[o as usize] == Vec2::ZERO {
+                give += n * (gap - room);
+            }
             if gap < 0.0 {
                 // Those who stand give way less than those who walk.
                 push += n * gap * if resting && wants[o as usize] != Vec2::ZERO { 0.35 } else { 0.5 };
@@ -410,6 +422,10 @@ pub fn tick(agents: &mut Agents, grid: &Grid, fields: &mut Fields, near: &mut Ha
                 }
             }
         });
+        if room > 0.0 {
+            give += off_walls(grid, a.at, a.radius + room, a.way());
+            push += (give * 0.1).clamp_length_max(0.01);
+        }
         let mut v = want + aside.clamp_length_max(want.length() * 0.8);
         v = a.velocity + (v - a.velocity) * (10.0 * dt).min(1.0);
         v = v.clamp_length_max(a.speed.max(0.1));
@@ -457,6 +473,32 @@ pub fn turn(a: &mut Agent, to: Vec2, dt: f32) {
     let want = libm::atan2f(-to.x, -to.y);
     let d = (want - a.yaw + PI).rem_euclid(TAU) - PI;
     a.yaw = (a.yaw + d * (TURN * dt).min(1.0) + PI).rem_euclid(TAU) - PI;
+}
+
+/// Which way, and how far, a point would have to go to be `clear` metres from every cell that cannot be walked on.
+fn off_walls(grid: &Grid, at: DVec2, clear: f32, way: u8) -> Vec2 {
+    let c = Cell::at(at);
+    let clear = clear.min(0.99) as f64;
+    let (mut low, mut high) = (DVec2::ZERO, DVec2::ZERO);
+    let closed = |n: Cell| !passes(grid.get(n), way);
+    for z in -1..=1 {
+        for x in -1..=1 {
+            let n = Cell::new(c.x + x, c.z + z);
+            // A cell across the corner counts only where it is a corner: along a straight wall the ones beside it do.
+            if x == 0 && z == 0 || !closed(n) || x != 0 && z != 0 && (closed(Cell::new(c.x + x, c.z)) || closed(Cell::new(c.x, c.z + z))) {
+                continue;
+            }
+            let corner = DVec2::new(n.x as f64, n.z as f64);
+            let d = at - at.clamp(corner, corner + 1.0);
+            let l = d.length();
+            if l < clear && l > 1e-4 {
+                // Walls on both sides even each other out.
+                let v = d / l * (clear - l);
+                (low, high) = (low.min(v), high.max(v));
+            }
+        }
+    }
+    (low + high).as_vec2()
 }
 
 /// Push a circle out of cells that cannot be walked on. Also gives the breakable one it touched.

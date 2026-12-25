@@ -17,6 +17,8 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
 - **Paths**: one search per goal, shared by all units with the same `anchor`. Give a group one anchor.
 - **Walls**: units ordered with `breaks` path through walls and stop at them (`States` has bit 8,
   `WallOf` says where). Gates let through units with `SetOpens`.
+- **Room**: `SetRoom(id, 0.3)` lets a unit that stands drift off walls and off its own side, so that swung arms and
+  clubs do not go through them.
 - **Drawing**: a `CrowdInstance3D` draws every unit whose `look` shares a bit with its own. Give a
   person several nodes (body, hair, weapon) and choose with bits. There are 64: in C# write `1L << n`, because
   `1 << 31` is a negative `int` and would set all bits from 31 on. `SetScale` changes the size. The shader gets `pose` and `seed`.

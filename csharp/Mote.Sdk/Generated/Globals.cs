@@ -85,6 +85,8 @@ public static partial class Crowd
     public static void SetOpens(int id, bool opens) { using var c = new Call("crowd.set_opens"u8, 2); c.Add(id); c.Add(opens); c.Run(); }
     /// <summary>Change only the pose. <c>again</c> starts its move anew when the unit already has it.</summary>
     public static void SetPose(int id, double pose, bool again = false) { using var c = new Call("crowd.set_pose"u8, 3); c.Add(id); c.Add(pose); c.Add(again); c.Run(); }
+    /// <summary>While it stands, the unit keeps this much free around its body, up to 0.5 metres: it drifts off walls and off others of its team who stand. For arms and weapons that reach out, as in a fight. 0 ends it. Not part of saved games, so say it again after a load.</summary>
+    public static void SetRoom(int id, double metres) { using var c = new Call("crowd.set_room"u8, 2); c.Add(id); c.Add(metres); c.Run(); }
     /// <summary>Size a unit is drawn in, 1 as made. The room it takes on the ground stays.</summary>
     public static void SetScale(int id, double scale) { using var c = new Call("crowd.set_scale"u8, 2); c.Add(id); c.Add(scale); c.Run(); }
     /// <summary>Walking speed in metres per second.</summary>
