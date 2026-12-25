@@ -99,6 +99,7 @@ interpolates between ticks, so motion is smooth on any display.
 - `mote-kit` makes houses, ruins, animals and clothed people with a skeleton from a small text: [KIT.md](KIT.md).
 - Files of RSMPS, Blender and Aseprite in a project become pictures, sprite sheets, sound and models by
   themselves; see [OTHER_PROGRAMS.md](OTHER_PROGRAMS.md).
+- Random loot is a `.loot` file and `Loot.Roll(path)`: rarity first, from the top down, then the item. See [LOOT.md](LOOT.md).
 - `Timer`, `Tween` and animation run on game time and stop when paused.
 - 2D shader and 3D shader code is WGSL.
 

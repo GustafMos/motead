@@ -78,7 +78,8 @@ nullables, in any nesting. Shared and circular references stay so. Other types g
 [MULTIPLAYER.md](MULTIPLAYER.md).
 
 Two runs with the same input must give the same game, so take random numbers from `GD` and time from
-`delta`, `Seconds` or a `Timer`. The compiler warns about the .NET calls that break this.
+`delta`, `Seconds` or a `Timer`. The compiler warns about the .NET calls that break this. For random loot there is
+`Loot.Roll`, see [LOOT.md](LOOT.md).
 
 ### Saved games
 

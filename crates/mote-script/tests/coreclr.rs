@@ -24,6 +24,7 @@ fn scripts_run_on_coreclr() {
     speed(host(), "CoreCLR");
     rewind(&mut start(host(), Some(BAG)));
     other_process(host(), host());
+    loot(host());
 }
 
 fn lifecycle(host: Rc<CSharpHost>) {
@@ -174,4 +175,43 @@ fn room_for_signals(host: Rc<CSharpHost>) {
     // On a Mac .NET takes faults as Mach exceptions on a thread of its own and leaves this stack alone.
     let least = if cfg!(target_os = "macos") { 0 } else { 1000 };
     assert!(used >= least && used * 4 < stack.ss_size, "{used} of {}", stack.ss_size);
+}
+
+/// Rarity first, from the top down, then the item. `Looter` has the dice and the rules.
+fn loot(host: Rc<CSharpHost>) {
+    let files = [
+        ("main.scene", "[Node] Main\n  script = \"Looter\"\n"),
+        ("chest.loot", r#"{ "legendary": ["crown", "blade"], "rare": { "ring": 1, "map": 3 }, "common": ["bread"] } // the usual tiers"#),
+        ("own.loot", r#"{ "tiers": { "top": 0.5, "low": 0.5 }, "top": { "chest.loot": { "count": 2 } }, "low": { "coin": { "weight": 3, "count": [2, 5] }, "nothing": 1 } }"#),
+        ("round.loot", r#"{ "common": ["round.loot"] }"#),
+        ("typo.loot", r#"{ "legendry": ["crown"] }"#),
+        ("weight.loot", r#"{ "common": { "bread": 0 } }"#),
+    ];
+    let mut w = mote_core::World::new(mote_core::Settings::default(), Rc::new(mote_core::MemoryAssets::new(&files)));
+    w.set_host(Some(host));
+    w.start().unwrap();
+    let main = w.scene_root();
+    let mut roll = |method: &str, file: &str, dice: &[f64]| call(&mut w, main, method, &[file.into(), Value::from_json(&json!(dice))]).as_str().to_string();
+    // Dice, then what came of it and how many dice were used.
+    for (file, dice, want) in [
+        ("chest.loot", &[0.0, 0.6][..], "legendary blade 1, 2 rolls"),
+        ("chest.loot", &[0.01, 0.09, 0.2], "rare ring 1, 3 rolls"),
+        ("chest.loot", &[0.01, 0.09, 0.3], "rare map 1, 3 rolls"),
+        ("chest.loot", &[0.5, 0.5], "common bread 1, 2 rolls"),
+        ("own.loot", &[0.5, 0.4, 0.0, 0.99], "low coin 5, 4 rolls"),
+        ("own.loot", &[0.5, 0.4, 0.8], "nothing, 3 rolls"),
+        ("own.loot", &[0.5, 0.5], "nothing, 2 rolls"),
+        ("own.loot", &[0.4, 0.0, 0.0], "top crown 2, 3 rolls"),
+    ] {
+        assert_eq!(roll("Rolls", file, dice), want, "{file} {dice:?}");
+    }
+    assert_eq!(roll("Lucky", "chest.loot", &[0.015, 0.0]), "legendary crown 1, 2 rolls");
+    assert_eq!(roll("Changed", "chest.loot", &[0.9, 0.0]), "legendary crown 1, 2 rolls");
+    assert_eq!(roll("Replaced", "chest.loot", &[0.99]), "common bread 1, 1 rolls");
+    for (file, want) in [("round.loot", "in a circle"), ("typo.loot", "no tier \"legendry\"; there are legendary, epic"), ("weight.loot", "\"bread\" takes a weight above 0")] {
+        let e = roll("Fails", file, &[]);
+        assert!(e.contains(file) && e.contains(want), "{e}");
+    }
+    // Many rolls with the engine's own numbers come out as calculated.
+    assert_eq!(roll("Compares", "own.loot", &[]), "");
 }
