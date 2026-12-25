@@ -200,6 +200,8 @@ impl Game {
                 self.live.job = Some(project::start_build(&root));
             }
         }
+        #[cfg(feature = "net")]
+        self.became_another(&out.iter().map(|c| c.file.as_str()).collect::<Vec<_>>());
         out
     }
 

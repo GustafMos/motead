@@ -154,7 +154,7 @@ impl Editor {
             "scene": w.current_scene, "running": !s.held, "tree": self.tree, "undo": undo, "redo": redo, "away": self.eye.is_some(),
             "groups": groups.into_iter().map(|(name, things)| json!({"name": name, "things": things})).collect::<Vec<_>>(),
             "leaves": self.outline.iter().enumerate().map(|(i, l)| json!({"i": i, "name": l.name, "kind": l.kind, "pad": l.depth * 14 + 10, "on": self.picked.as_ref().is_some_and(|p| p.path == l.path)})).collect::<Vec<_>>(),
-            "picked": picked, "every": self.every,
+            "picked": picked, "every": self.every, "together": s.game.before_a_change(),
             "placing": self.placing.as_ref().map(|p| json!({"name": p.thing.name, "turn": p.turn.round(), "size": (p.size * 100.0).round()})), "strew": self.strew,
             "town": self.town_page(s),
             "told": self.told, "bad": self.bad,

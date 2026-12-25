@@ -89,7 +89,11 @@ If the host loads a saved game, everybody goes along. A guest who loads one leav
 - A cache whose content depends on *when* it was filled is not a `[Cache]`. It has to be saved like everything else.
 - No `await` in shared code: a method that waits is not part of a state that is sent.
 - No numbers from the order of a hash of a text or an object; .NET gives others in every run.
-- Both computers need the same version of the game, scripts and files included. `Net.Join` says so if they differ.
+- Both computers need the same version of the game, scripts and files included. `Net.Join` says so if they differ, with
+  the `version` of both from mote.toml. A release for developers and one for players, made from the same files, play
+  together. `cargo run -p mote-runtime --example same_game -- <one> <other>` compares two packs or folders file by file.
+- A computer that is too slow for the game slows it for all, evenly, to the speed that it can hold. How much is drawn, the
+  size of the window and the sound are up to each computer.
 
 ## The connection
 

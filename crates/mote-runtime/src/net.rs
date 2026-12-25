@@ -25,6 +25,8 @@ pub(crate) struct Together {
     carry: Vec<InputEvent>,
     search: Option<mote_net::lan::Search>,
     id: Option<Identity>,
+    /// Whether a script opens the game for others at all.
+    shares: std::cell::OnceCell<bool>,
 }
 
 /// Fingerprint of all scripts, the same for line ends of any system.
@@ -36,6 +38,24 @@ pub fn scripts_id(files: &dyn AssetSource) -> String {
         all.extend(files.read(f).unwrap_or_default().iter().copied().filter(|b| *b != b'\r'));
     }
     format!("{:016x}", mote_core::snapshot::fingerprint(&all))
+}
+
+fn decides(f: &str) -> bool {
+    const NOT: &[&str] = &["cs", "csproj", "md", "test", "replay", "log", "sln", "slnx", "py", "sh", "id"];
+    !NOT.contains(&f.rsplit('.').next().unwrap_or("")) && !f.starts_with('.') && f != "shelf.json"
+}
+
+/// What decides over the course of a game besides the engine: its files, each with a fingerprint. Not what only
+/// developers have beside it, because a build for them and the one for players play together.
+pub fn deciding_files(files: &dyn AssetSource) -> BTreeMap<String, u64> {
+    files.list().into_iter().filter(|f| decides(f)).map(|f| (f.clone(), mote_core::snapshot::fingerprint(&files.read(&f).unwrap_or_default()))).collect()
+}
+
+/// The engine, the scripts and the files of a game in one short text. Computers with the same one can play together.
+pub fn version_of(files: &dyn AssetSource) -> String {
+    let text: String = deciding_files(files).iter().map(|(k, v)| format!("{k} {v:016x}\n")).collect();
+    let scripts = files.read(SCRIPTS_ID).map_or_else(|| scripts_id(files), |b| String::from_utf8_lossy(&b).into_owned());
+    format!("{}-{scripts}-{:016x}", env!("CARGO_PKG_VERSION"), mote_core::snapshot::fingerprint(text.as_bytes()))
 }
 
 impl Game {
@@ -70,20 +90,34 @@ impl Game {
         if let Some(i) = &self.net.id {
             return i.clone();
         }
-        let a = self.world.assets.clone();
-        let mut sums: BTreeMap<String, u64> = BTreeMap::new();
-        for f in a.list() {
-            const NOT: &[&str] = &["cs", "csproj", "md", "test", "replay", "log", "sln", "slnx", "py", "sh", "id"];
-            if !NOT.contains(&f.rsplit('.').next().unwrap_or("")) && !f.starts_with(".") {
-                sums.insert(f.clone(), mote_core::snapshot::fingerprint(&a.read(&f).unwrap_or_default()));
-            }
-        }
-        let text: String = sums.iter().map(|(k, v)| format!("{k} {v:016x}\n")).collect();
-        let scripts = a.read(SCRIPTS_ID).map_or_else(|| scripts_id(&*a), |b| String::from_utf8_lossy(&b).into_owned());
-        let version = format!("{}-{scripts}-{:016x}", env!("CARGO_PKG_VERSION"), mote_core::snapshot::fingerprint(text.as_bytes()));
+        let version = format!("{} {}", self.world.settings.version, version_of(&*self.world.assets));
         let id = Identity { game: self.world.settings.name.clone(), version };
         self.net.id = Some(id.clone());
         id
+    }
+
+    /// A file of the game changed while it runs. From now on this is another version, and those who play along have the
+    /// old one: they are told, and the shared game ends.
+    pub(crate) fn became_another(&mut self, files: &[&str]) {
+        if !files.iter().any(|f| f.ends_with(".cs") || decides(f)) || self.net.id.take().is_none() {
+            return;
+        }
+        let id = self.identity();
+        if let Some(s) = self.net.session.as_mut() {
+            s.became(id);
+        }
+    }
+    /// What somebody should know before they change the running game, if it is one that is played with others.
+    pub fn before_a_change(&self) -> Option<&'static str> {
+        let link = &self.world.input.link;
+        if self.net.session.is_some() && link.players.iter().filter(|p| p.here).count() > 1 {
+            return Some("Others are playing along. A change makes this another version of the game, and the game you share ends.");
+        }
+        let shares = *self.net.shares.get_or_init(|| {
+            let a = &self.world.assets;
+            a.list().iter().any(|f| f.ends_with(".cs") && a.read(f).is_some_and(|t| String::from_utf8_lossy(&t).contains("Net.Host(")))
+        });
+        shares.then_some("A change makes this another version of the game. To play together, the others need the same one.")
     }
 
     /// One tick with the others. More than one when this computer has to catch up.
