@@ -315,6 +315,8 @@ pub struct World {
     pub(crate) foreign: bool,
     pub net_requests: Vec<crate::net::NetRequest>,
     pub quit_requested: bool,
+    /// The window is to switch between full screen and a window. Whoever owns the window takes it.
+    pub fullscreen_requested: bool,
     pub root: NodeId,
     pub input: Input,
     pub user: crate::saves::User,
@@ -416,6 +418,7 @@ impl World {
             foreign: false,
             net_requests: Vec::new(),
             quit_requested: false,
+            fullscreen_requested: false,
             root: NodeId::NONE,
             current_scene: String::new(),
             pending_scene: None,

@@ -143,7 +143,8 @@ impl App {
                 window_size((s.window.width, s.window.height), m.map(|m| (m.width, m.height)))
             }
         };
-        let fullscreen = self.options.fullscreen.unwrap_or(s.window.fullscreen);
+        // What the player chose last time, then what the project says.
+        let fullscreen = self.options.fullscreen.or_else(|| remembered(&s.id)).unwrap_or(s.window.fullscreen);
         let icon = (!s.window.icon.is_empty()).then(|| game.world.assets.read(&s.window.icon)).flatten().and_then(|png| load_icon(&png));
         let attributes = Window::default_attributes()
             .with_title(&s.name)
@@ -197,6 +198,14 @@ impl App {
             painter: Default::default(),
         })
     }
+}
+
+/// Holds "fullscreen" or "window" once the player has switched.
+fn window_file(id: &str) -> PathBuf {
+    data_dir(id).join("window.txt")
+}
+fn remembered(id: &str) -> Option<bool> {
+    std::fs::read_to_string(window_file(id)).ok().map(|t| t.trim() == "fullscreen")
 }
 
 /// The design size, enlarged by whole steps for small pixel art and reduced for small screens.
@@ -344,6 +353,15 @@ impl View {
         }
     }
 
+    fn switch_fullscreen(&mut self) {
+        let on = self.window.fullscreen().is_none();
+        self.window.set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+        let file = window_file(&self.play.session.game.world.settings.id);
+        // A disk that takes nothing only means that it is not remembered.
+        let _ = file.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(file, if on { "fullscreen" } else { "window" });
+    }
+
     fn key(&mut self, e: KeyEvent) {
         let pressed = e.state == ElementState::Pressed;
         let PhysicalKey::Code(code) = e.physical_key else { return };
@@ -351,8 +369,7 @@ impl View {
         let full = code == KeyCode::F11 || (code == KeyCode::Enter && self.modifiers.alt_key()) || (cfg!(target_os = "macos") && code == KeyCode::KeyF && self.modifiers.control_key() && self.modifiers.super_key());
         if full {
             if pressed && !e.repeat {
-                let on = self.window.fullscreen().is_none();
-                self.window.set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+                self.switch_fullscreen();
             }
             return;
         }
@@ -411,6 +428,9 @@ impl View {
             }
         }
         self.dress();
+        if std::mem::take(&mut self.play.session.game.world.fullscreen_requested) && !self.play.is_scripted() {
+            self.switch_fullscreen();
+        }
         if self.play.quit() {
             self.save_report();
             el.exit();
