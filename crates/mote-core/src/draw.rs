@@ -103,6 +103,9 @@ pub struct Made {
     /// the same, so a renderer copies it once.
     pub mesh: Arc<dyn std::any::Any + Send + Sync>,
     pub at: Placed,
+    /// The lowest and the highest corner of a box in the mesh through which nobody can see. What stands wholly behind it is
+    /// not drawn.
+    pub solid: Option<[glam::Vec3; 2]>,
 }
 
 /// How a group mixes with what is behind it.

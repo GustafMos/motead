@@ -5,6 +5,7 @@
 
 use crate::bins::{to_line, Bins};
 use crate::heights::HeightMap;
+use crate::island::Isle;
 use crate::noise::{fbm, lerp, noise, smoothstep};
 use crate::recipe::{Band, BarrierKind, Edge, Recipe};
 use mote_core::glam::DVec2;
@@ -84,6 +85,8 @@ pub struct Relief {
     pub fords: Vec<DVec2>,
     /// A height map and its values on the grid: what it has between them comes on top.
     fine: Option<(Arc<HeightMap>, Vec<f32>)>,
+    /// Islands from plans.
+    pub isles: Vec<Isle>,
     /// Pieces of rivers by place, as (river, point).
     pieces: Vec<(u32, u32)>,
     near: Bins,
@@ -93,15 +96,48 @@ pub struct Relief {
 pub fn mix(r: &Recipe, seed: u64, p: DVec2) -> (usize, usize, f32) {
     let wander = fbm(seed ^ 11, p.x, p.y, 9000.0, 3) * r.wander;
     let v = (p.y / r.size as f64) as f32 + 0.5 + wander;
-    let next = r.bands.iter().position(|b| b.at > v);
-    match next {
+    let bands = r.mainland();
+    if let Some(k) = r.islands.iter().position(|i| i.has(p)) {
+        return (bands.len() + k, bands.len() + k, 0.0);
+    }
+    at_share(r, v)
+}
+fn at_share(r: &Recipe, v: f32) -> (usize, usize, f32) {
+    let bands = r.mainland();
+    match bands.iter().position(|b| b.at > v) {
         Some(0) => (0, 0, 0.0),
-        None => (r.bands.len() - 1, r.bands.len() - 1, 0.0),
+        None => (bands.len() - 1, bands.len() - 1, 0.0),
         Some(i) => (i - 1, i, smoothstep(r.bands[i - 1].at, r.bands[i].at, v)),
     }
 }
 pub fn blend(r: &Recipe, m: (usize, usize, f32), f: impl Fn(&Band) -> f32) -> f32 {
     lerp(f(&r.bands[m.0]), f(&r.bands[m.1]), m.2)
+}
+
+/// Where the sea is before anything has cut into the land.
+pub struct Sea<'a> {
+    r: &'a Recipe,
+    seed: u64,
+    bed: Vec<f32>,
+}
+impl<'a> Sea<'a> {
+    pub fn new(r: &'a Recipe, seed: u64) -> Sea<'a> {
+        // Rivers can only run where no band behind them is lower, so what stands higher than the
+        // land before it becomes hills with gorges.
+        let mut lowest = f32::MAX;
+        Sea { r, seed, bed: r.bands.iter().map(|b| { lowest = lowest.min(b.height); lowest }).collect() }
+    }
+    /// Height of the lowest ground, with the bands there and how far hills rise above it.
+    fn floor(&self, p: DVec2, m: (usize, usize, f32)) -> (f32, f32) {
+        let r = self.r;
+        let relief = blend(r, m, |b| b.relief) + (blend(r, m, |b| b.height) - lerp(self.bed[m.0], self.bed[m.1], m.2)).max(0.0);
+        let shape = fbm(self.seed ^ 21, p.x, p.y, 3200.0, 4);
+        (lerp(self.bed[m.0], self.bed[m.1], m.2) + shape * if r.bands[m.1].height < 0.0 { blend(r, m, |b| b.relief) * 0.9 } else { relief * 0.06 }, relief)
+    }
+    pub fn is_at(&self, p: DVec2) -> bool {
+        let wander = fbm(self.seed ^ 11, p.x, p.y, 9000.0, 3) * self.r.wander;
+        self.floor(p, at_share(self.r, (p.y / self.r.size as f64) as f32 + 0.5 + wander)).0 < 0.0
+    }
 }
 
 pub const AROUND: [(i32, i32); 8] = [(1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)];
@@ -125,18 +161,20 @@ impl Relief {
     pub fn new(r: &Recipe, seed: u64) -> Relief {
         let n = (r.size as f64 / CELL).round() as usize + 1;
         let half = (n - 1) as f64 * CELL / 2.0;
-        let mut me = Relief { seed, n, half, height: vec![0.0; n * n], area: vec![1.0; n * n], water: vec![f32::NAN; n * n], rivers: vec![], border: vec![], rims: vec![], edge: r.edge.clone(), lines: vec![], sides: vec![], main: vec![], fords: vec![], fine: None, pieces: vec![], near: Bins::default() };
-        // Rivers can only run where no band behind them is lower, so what stands higher than the
-        // land before it becomes hills with gorges.
-        let mut lowest = f32::MAX;
-        let bed: Vec<f32> = r.bands.iter().map(|b| { lowest = lowest.min(b.height); lowest }).collect();
+        let mut me = Relief { seed, n, half, height: vec![0.0; n * n], area: vec![1.0; n * n], water: vec![f32::NAN; n * n], rivers: vec![], border: vec![], rims: vec![], edge: r.edge.clone(), lines: vec![], sides: vec![], main: vec![], fords: vec![], fine: None, isles: vec![], pieces: vec![], near: Bins::default() };
+        me.isles = r.islands.iter().filter(|i| i.laid.is_some()).enumerate().map(|(k, i)| Isle::new(i, r.mainland().len() + k)).collect();
+        let from = Sea::new(r, seed);
+        let bed = &from.bed;
         let (mut floor, mut push) = (vec![0.0; n * n], vec![0.0; n * n]);
         for i in 0..n * n {
             let p = me.at(i);
             let m = mix(r, seed, p);
-            let relief = blend(r, m, |b| b.relief) + (blend(r, m, |b| b.height) - lerp(bed[m.0], bed[m.1], m.2)).max(0.0);
-            let shape = fbm(seed ^ 21, p.x, p.y, 3200.0, 4);
-            floor[i] = lerp(bed[m.0], bed[m.1], m.2) + shape * if r.bands[m.1].height < 0.0 { blend(r, m, |b| b.relief) * 0.9 } else { relief * 0.06 };
+            let (low, relief) = from.floor(p, m);
+            floor[i] = low;
+            // Open water, until the island is laid into it.
+            for s in me.isles.iter().map(|s| s.share(p)).filter(|s| *s > 0.0) {
+                floor[i] = lerp(floor[i].min(-1.0), -28.0, s);
+            }
             // Hard and soft rock.
             let hard = 1.0 + 0.55 * fbm(seed ^ 31, p.x, p.y, 2600.0, 3) + 0.25 * noise(seed ^ 41, p.x / 700.0, p.y / 700.0);
             push[i] = relief / 5.0 * hard.max(0.15);
@@ -146,7 +184,7 @@ impl Relief {
             floor = (0..n * n).map(|i| m.at(DVec2::new((i % n) as f64, (i / n) as f64) / (n - 1) as f64)).collect();
         }
         let sea: Vec<bool> = floor.iter().map(|h| *h < 0.0).collect();
-        me.rim(r, &bed, &mut floor);
+        me.rim(r, bed, &mut floor);
         let any_sea = sea.iter().any(|s| *s) || !me.rims.is_empty();
         let rim: Vec<bool> = me.border.iter().map(|b| *b == 1).collect();
         let outlet = |i: usize| if any_sea { sea[i] || !rim.is_empty() && rim[i] } else { i % n == 0 || i % n == n - 1 || i / n == 0 || i / n == n - 1 };
@@ -193,6 +231,12 @@ impl Relief {
         me.drain(&outlet, &mut down, &mut order);
         me.valleys(r, &outlet);
         me.trace(r, &outlet, &down, &order);
+        for i in 0..if me.isles.is_empty() { 0 } else { n * n } {
+            let p = me.at(i);
+            if let Some((isle, s)) = me.isles.iter().map(|s| (s, s.share(p))).find(|s| s.1 > 0.0) {
+                me.height[i] = lerp(me.height[i], isle.height(p), s);
+            }
+        }
         me.lines = r.barriers.iter().enumerate().map(|(k, b)| {
             let at = |n: &str| r.bands.iter().find(|b| b.name == n).map_or(0.0, |b| b.at) as f64;
             Line { kind: b.kind, seed: seed ^ (0x790 + k as u64 * 16), middle: ((at(&b.between.0) + at(&b.between.1)) / 2.0 - 0.5) * r.size as f64, sway: r.wander as f64 * 0.5 * r.size as f64, half: b.width as f64 / 2.0 }
@@ -542,10 +586,18 @@ impl Relief {
         };
         let (wx, wz) = (w(u), w(v));
         let soft = |h: &[f32]| (0..4).map(|j| wz[j] * (0..4).map(|i| wx[i] * h[beside(i, j)]).sum::<f32>()).sum::<f32>();
+        if let Some((isle, s)) = self.isle(p).map(|i| (i, i.share(p))) {
+            let own = isle.height(p);
+            return if s >= 1.0 { own } else { lerp(soft(&self.height), own, s) };
+        }
         match &self.fine {
             None => soft(&self.height),
             Some((map, coarse)) => soft(&self.height) + map.at((p + self.half) / (self.half * 2.0)) - soft(coarse),
         }
+    }
+    /// The island whose plan covers a place, water around it included.
+    pub fn isle(&self, p: DVec2) -> Option<&Isle> {
+        self.isles.iter().find(|i| i.touches(p, p))
     }
     /// Rise over run of [`Relief::base`] at a point of the grid.
     pub fn slope(&self, i: usize) -> f32 {

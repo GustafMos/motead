@@ -94,7 +94,7 @@ impl Camera {
         Some(camera)
     }
 
-    fn new(x: Mat4, origin: Vec3, half: Vec2, orthogonal: bool, near: f32, far: f32, (at, size): (Vec2, Vec2)) -> Camera {
+    pub(crate) fn new(x: Mat4, origin: Vec3, half: Vec2, orthogonal: bool, near: f32, far: f32, (at, size): (Vec2, Vec2)) -> Camera {
         let (_, r, pos) = x.to_scale_rotation_translation();
         let view = Mat4::from_rotation_translation(r, pos).inverse();
         let proj = if orthogonal { directx::orthographic(-half.x, half.x, -half.y, half.y, far, near) } else { directx::perspective(half.y.atan() * 2.0, half.x / half.y, far, near) };
@@ -514,6 +514,8 @@ pub struct Scene3d {
     pub suns: Vec<Sun>,
     pub lamps: Vec<Lamp>,
     pub draws: Vec<Draw>,
+    /// What hides everything behind it.
+    pub solids: Vec<crate::covers::Solid>,
     pub sprites: Vec<SpriteDraw>,
     /// Three rows per joint.
     pub joints: Vec<[f32; 4]>,
@@ -534,7 +536,7 @@ pub(crate) struct Walk<'a> {
 }
 
 pub fn collect(w: &World, sh: &mut Shared, meshes: &mut Meshes, text: &mut TextEngine, cam: Camera, env: Env, time: f64) -> Scene3d {
-    let s = Scene3d { cam, env, time: time as f32, suns: vec![], lamps: vec![], draws: vec![], sprites: vec![], joints: vec![] };
+    let s = Scene3d { cam, env, time: time as f32, suns: vec![], lamps: vec![], draws: vec![], solids: vec![], sprites: vec![], joints: vec![] };
     let mut walk = Walk { w, sh, meshes, text, s, bones: Default::default() };
     walk.visit(w.root, Mat4::from_translation(-cam.origin), time);
     let mut s = walk.s;
@@ -618,6 +620,9 @@ impl Walk<'_> {
                 let Ok(mesh) = m.mesh.downcast::<mote_model::Mesh>() else { continue };
                 let at = x * Mat4::from_scale_rotation_translation(Vec3::splat(m.at.scale), mote_core::glam::Quat::from_rotation_y(m.at.yaw), m.at.position);
                 let radius = mesh.min.distance(mesh.max) / 2.0 * m.at.scale;
+                if let Some([low, high]) = m.solid {
+                    self.s.solids.push(crate::covers::Solid { m: at, low, high });
+                }
                 if !view.sees(at.transform_point3((mesh.min + mesh.max) / 2.0), radius + SHADOW) {
                     continue;
                 }
