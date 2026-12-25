@@ -166,6 +166,7 @@ pub struct Pass3d {
     lamps: DataTexture,
     grid: DataTexture,
     joints: DataTexture,
+    noise: Noise,
     shadow_atlas: Target,
     shadow_sampler: wgpu::Sampler,
     env_sampler: wgpu::Sampler,
@@ -260,7 +261,7 @@ impl Pass3d {
     pub fn new(gpu: &Gpu, meshes: &Meshes) -> Pass3d {
         let d = &gpu.device;
         let layouts = [
-            gpu.layout(&[entry::uniform(0, true), entry::data(1), entry::data(2)]),
+            gpu.layout(&[entry::uniform(0, true), entry::data(1), entry::data(2), entry::everywhere(entry::texture(3)), entry::everywhere(entry::texture(4)), entry::everywhere(entry::sampler(5, false))]),
             gpu.layout(&[entry::data(0), entry::data(1), entry::everywhere(entry::depth(2)), entry::everywhere(entry::sampler(3, true)), entry::texture(4), entry::everywhere(entry::texture(5)), entry::everywhere(entry::sampler(6, false)), entry::texture(7)]),
         ];
         let pl = |l: &[Option<&wgpu::BindGroupLayout>]| d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: l, ..Default::default() });
@@ -290,6 +291,7 @@ impl Pass3d {
             lamps: DataTexture::new(gpu),
             grid: DataTexture::new(gpu),
             joints: DataTexture::new(gpu),
+            noise: Noise::new(gpu),
             shadow_atlas: gpu.target("shadows", (1, 1), DEPTH, 1),
             shadow_sampler,
             sky: Sky::new(gpu),
@@ -535,7 +537,7 @@ impl Pass3d {
         }
         self.joints.write(gpu, &mut s.joints);
         let size1 = std::num::NonZeroU64::new(size_of::<Globals>() as u64);
-        let frame_with = |solid: &wgpu::TextureView| gpu.bind(&self.layouts[0], &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.globals.buffer, offset: 0, size: size1 }), wgpu::BindingResource::TextureView(&self.joints.view), wgpu::BindingResource::TextureView(solid)]);
+        let frame_with = |solid: &wgpu::TextureView| gpu.bind(&self.layouts[0], &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.globals.buffer, offset: 0, size: size1 }), wgpu::BindingResource::TextureView(&self.joints.view), wgpu::BindingResource::TextureView(solid), wgpu::BindingResource::TextureView(&self.noise.grid.view), wgpu::BindingResource::TextureView(&self.noise.layers.view), wgpu::BindingResource::Sampler(&self.noise.sampler)]);
         let frame = frame_with(&self.nothing.view);
         let frame_late = self.targets.as_ref().and_then(|t| t.prepass.as_ref()).map_or_else(|| frame.clone(), |p| frame_with(&p.0.view));
 

@@ -11,6 +11,7 @@ mod debug;
 mod gpu;
 mod interp;
 mod meshes;
+mod noise;
 mod particles;
 mod pass3d;
 mod post;

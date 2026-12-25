@@ -32,6 +32,10 @@ struct Globals {
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var joint_tex: texture_2d<f32>;
 @group(0) @binding(2) var solid_tex: texture_2d<f32>;   // see fs_prepass; empty in other passes than the last
+// Noise worked out beforehand, see noise.wgsl.
+@group(0) @binding(3) var noise_grid: texture_2d<f32>;
+@group(0) @binding(4) var noise_layers: texture_2d<f32>;
+@group(0) @binding(5) var noise_smp: sampler;
 
 @group(2) @binding(0) var light_tex: texture_2d<f32>;
 @group(2) @binding(1) var grid_tex: texture_2d<f32>;
@@ -402,15 +406,33 @@ fn hash3(p: vec3<f32>) -> f32 {
     let r = q + dot(q, q.zyx + 31.32);
     return fract((r.x + r.y) * r.z);
 }
-/// Smooth noise, 0..1.
+/// Smooth noise, 0..1. One look-up.
 fn noise3(p: vec3<f32>) -> f32 {
     let i = floor(p);
-    let f = fract(p);
+    let f = p - i;
     let u = f * f * (3.0 - 2.0 * f);
-    let e = vec2<f32>(0.0, 1.0);
-    let a = mix(mix(hash3(i), hash3(i + e.yxx), u.x), mix(hash3(i + e.xyx), hash3(i + e.yyx), u.x), u.y);
-    let b = mix(mix(hash3(i + e.xxy), hash3(i + e.yxy), u.x), mix(hash3(i + e.xyy), hash3(i + e.yyy), u.x), u.y);
-    return mix(a, b, u.z);
+    // Every storey of the grid is the one below it, moved. Wrapped by hand, which keeps far places exact.
+    let at = i.xy + vec2<f32>(37.0, 17.0) * i.z;
+    let v = textureSampleLevel(noise_grid, noise_smp, (at - floor(at / 256.0) * 256.0 + u.xy + 0.5) / 256.0, 0.0).rg;
+    return mix(v.x, v.y, u.z);
+}
+/// Smooth noise in the plane, 0..1. One look-up, cheaper than `noise3`.
+fn plane_noise(p: vec2<f32>) -> f32 { return plane_noise_at(p, vec2<f32>(0.0)); }
+/// The same for places far from the middle of a great land: `c` where a tile begins, `l` the metres on it. Their sum
+/// would only be known to a millimetre or two.
+fn plane_noise_at(c: vec2<f32>, l: vec2<f32>) -> f32 {
+    let b = floor(c);
+    let q = l + (c - b);
+    let i = floor(q);
+    let f = q - i;
+    let at = b + i;
+    return textureSampleLevel(noise_grid, noise_smp, (at - floor(at / 256.0) * 256.0 + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0.0).r;
+}
+/// Four layers of it, each turned, so that no direction of a grid shows, 0..1. Also only one look-up. Repeats after 125.
+fn plane_fbm(p: vec2<f32>) -> f32 { return plane_fbm_at(p, vec2<f32>(0.0)); }
+/// See `plane_noise_at`.
+fn plane_fbm_at(c: vec2<f32>, l: vec2<f32>) -> f32 {
+    return textureSampleLevel(noise_layers, noise_smp, (c - floor(c / 125.0) * 125.0 + l) / 125.0, 0.0).r;
 }
 /// Several layers of noise, 0..1.
 fn fbm3(p: vec3<f32>) -> f32 {
