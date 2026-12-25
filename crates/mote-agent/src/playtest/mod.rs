@@ -604,7 +604,7 @@ impl Playtest {
             json!({"x": r.x - 3.0, "y": r.y - 3.0, "w": r.z + 6.0, "h": r.w + 6.0})
         });
         let status = if self.link.guest(self.t) { "another Claude is connected" } else if self.link.trouble.is_some() { "not connected" } else if self.held { "game paused" } else { "" };
-        let banner = self.banner.as_ref().map(|b| b.0.clone()).or_else(|| (s.held && !self.held).then(|| "Claude has paused the game. F1 twice goes on".into())).unwrap_or_default();
+        let banner = self.banner.as_ref().map(|b| b.0.clone()).or_else(|| self.foreign_hold.then(|| "Claude has paused the game. F1 twice goes on".into())).unwrap_or_default();
         json!({
             "open": self.open, "busy": self.link.busy.clone().unwrap_or_default(), "status": status, "lines": lines, "writing": self.writing, "toasts": toasts,
             "banner": banner, "help": self.t < self.help_until && !self.open && self.noting.is_none() && !self.inspecting, "noting": self.noting, "inspect": inspect, "box": rect,

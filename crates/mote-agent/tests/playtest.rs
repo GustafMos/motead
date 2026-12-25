@@ -235,6 +235,52 @@ fn dotnet() -> bool {
     ok
 }
 
+/// F6 during a talk: the editor keeps the game still, nothing of the talk lies over it, and closing it lets the game go on.
+#[test]
+fn the_editor_opens_during_a_talk() {
+    use mote_agent::scene_edit::{is_open, toggle};
+    if !dotnet() {
+        return;
+    }
+    let mut d = Desk::new("talk-and-edit", (1280, 720), |_| {}, PlaytestOptions::default());
+    // Claude holds the game while it works.
+    d.frames(400);
+    d.s.held = true;
+    d.frames(400);
+    let seen = |d: &mut Desk| {
+        let mut r = d.s.renderer.take().unwrap();
+        let text = d.s.game.text.clone();
+        let n = d.with(|p, _| p.overlay(&mut r, &text)).len();
+        d.s.renderer = Some(r);
+        n
+    };
+    assert!(seen(&mut d) > 0, "who holds the game is told");
+    toggle(&mut d.s);
+    d.frames(2);
+    assert_eq!(seen(&mut d), 0, "the editor's own bar tells that the game stands still");
+    // The chat opens and closes over the editor, which ends what Claude held.
+    d.press("F1");
+    d.frames(2);
+    d.press("F1");
+    d.frames(60);
+    assert!(is_open(&d.s) && d.s.held);
+    toggle(&mut d.s);
+    d.frames(2);
+    assert!(!d.s.held, "nobody holds the game any more");
+
+    // The other way round: the editor opens while the chat does, and stays.
+    d.press("F1");
+    d.frames(2);
+    toggle(&mut d.s);
+    d.press("F1");
+    d.frames(60);
+    assert!(is_open(&d.s) && d.s.held);
+    toggle(&mut d.s);
+    d.frames(2);
+    assert!(!d.s.held);
+    d.finish();
+}
+
 /// The whole story: fall into the gap, mark it, ask for a higher jump, try again, make it.
 #[test]
 fn a_session_from_the_first_fall_to_the_notes() {
