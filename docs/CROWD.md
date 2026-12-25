@@ -43,12 +43,18 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
 ```
 
 - **Moves** come from the model or from animation packs (`ANIMATION_PACKS.md`). The keys are poses, as in
-  `Crowd.SetPose`. With `stand`, `walk` and `run` the speed of the unit decides; its legs follow the metres it
+  `Crowd.SetPose`. With `stand`, `walk`, `trot` (optional) and `run` the speed of the unit decides; its legs follow the metres it
   walked, so feet do not slide. A single move, as for pose 2, plays whatever the feet do. It starts when the
   pose is set and stays at its end if it does not loop. `SetPose(id, pose, again: true)` starts it anew.
 - A unit that gets its pose in the tick it is added has always had it: the dead lie there and do not fall.
 - **Speed that fits the feet** is found out for people and for animals whose feet touch the ground. If it is
   not, there is an error that says so; give `{"move": "Trot", "speed": 2.5}`.
+- **Slow motion**: legs follow the metres, so a run that was recorded at 5.6 m/s plays at half its speed for people who go
+  2.8 m/s, and looks like slow motion. A real runner takes 150 to 180 steps a minute at any speed; slower ones take
+  shorter steps. `{"move": "Jog_Fwd_Loop", "stride": 0.42, "rate": 1.3}` gives a person 42 % of the way in each step, with less
+  bob, lean and swing, and feet that still do not slide. `rate` says that these steps look natural 1.3 times as fast as
+  recorded, which moves the speeds where walk, trot and run change. Steps a minute = 120 x speed / metres of a round;
+  `Models.MoveInfo` has them in `travel`.
 - **Things in hands** are a `CrowdInstance3D` in a `BoneAttachment3D`. Its `look` says who has one. They are in
   metres, also when the skeleton is in centimetres.
 - **A fist around it**: `grips = {"RightHand": {"move": "Sword_Idle", "look": 4}}` keeps the bones below that one as they
