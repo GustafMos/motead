@@ -466,7 +466,25 @@ impl Land {
             // Paved up to the walls, and a little trodden earth where a town ends.
             if sites.iter().any(|c| r.places[c.place].paved && c.at.distance(p) < c.radius as f64 * 1.4) {
                 let d = self.near_houses.at(p).iter().map(|h| self.houses[*h as usize].distance(p)).fold(FAR, f32::min);
-                s.paved[i] = s.paved[i].max(smoothstep(8.5, 6.0, d + 1.5 * noise(seed ^ 415, p.x / 5.0, p.y / 5.0)));
+                // Squares too: open ground with houses on three sides, or between the houses and the quay.
+                let mut sides = [FAR; 4];
+                if d > 5.0 {
+                    for h in self.near_houses.within(p - 24.0, p + 24.0) {
+                        let h = &self.houses[h as usize];
+                        let (way, k) = (h.at - p, h.distance(p));
+                        let side = &mut sides[(way.x > way.y) as usize * 2 + (way.x > -way.y) as usize];
+                        *side = side.min(k);
+                    }
+                    if let Some((d, _)) = isle.level(p).filter(|(_, y)| s.height[i] > y - 0.7) {
+                        let far = sides.iter().copied().fold(FAR, f32::min).max(d);
+                        sides[0] = sides[0].min(far);
+                        sides[1] = sides[1].min(far);
+                        sides[2] = sides[2].min(far);
+                    }
+                    sides.sort_by(f32::total_cmp);
+                }
+                let near = d.min(sides[2] - 14.0) + 1.5 * noise(seed ^ 415, p.x / 5.0, p.y / 5.0);
+                s.paved[i] = s.paved[i].max(smoothstep(8.5, 6.0, near));
                 s.woods[i] *= smoothstep(4.0, 12.0, d);
                 s.hedge[i] = s.hedge[i].min(d - 12.0);
             }
