@@ -41,6 +41,7 @@ by itself, and the `tools` command uses those programs directly; `api` topic=pro
 
 - 60 ticks per second, always. Same input and seed, same game: use `GD.Randf()`, never `System.Random`
   or the clock.
+- Random loot: a `.loot` file with tiers and `Loot.Roll("loot/chest.loot")`; `api` topic=loot.
 - `_Process` and `_PhysicsProcess` both run once per tick.
 - 2D is in pixels with y down; 3D in metres with y up, forward is -z.
 - Scripts are `partial` classes derived from a node type, C# names in PascalCase. `[Export]` fields are
