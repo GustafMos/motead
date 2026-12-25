@@ -421,6 +421,11 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let arm_t: Vec<bool> = skin_t.iter().map(|t| t.iter().any(|&i| arm_share(i) > 0.5)).collect();
     let arm_t = &arm_t;
     let pit = arms[0].0.y - 0.10 * u;
+    // Under a waistcoat and on other measures than the shapes give, clothes go by how wide the body itself is between
+    // hips and armpits, not by where its arms begin.
+    let measured = [k.shoulders, k.chest, k.waist, k.hips] != [0.0; 4] || k.vest.is_some();
+    let torso = if measured { (0..part.end).filter(|&i| body.p[i].y > hips.y && body.p[i].y < pit && arm_share(i as u32) < 0.2).fold(0.0f32, |w, i| w.max(body.p[i].x.abs())) + 0.012 * u } else { 0.0 };
+    let within_arms = if measured { torso - 0.02 * u } else { f32::MIN };
     let trunk_of = |low: f32, high: f32, hang_from: f32, wide: f32| {
         let spine = [vec3(0.0, 0.0, hips.z), vec3(0.0, hips.y, hips.z), vec3(0.0, waist, (hips.z + chest.z) * 0.5), vec3(0.0, chest.y, chest.z), neck, neck + up_neck * 0.2 * u];
         let at = |y: f32| spine.windows(2).find(|w| y <= w[1].y).map_or(spine[5], |w| w[0].lerp(w[1], (y - w[0].y) / (w[1].y - w[0].y)));
@@ -428,7 +433,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let rings = wear::rings(&line, Vec3::Z, 0.012 * u);
         let from = rings.iter().position(|r| r.at.y >= hang_from).unwrap_or(0);
         let to = rings.iter().rposition(|r| r.at.y < arms[0].0.y - 0.05 * u).map_or(rings.len(), |i| i + 1).max(from + 1);
-        wear::tube(&rings, &|q| if q.y < pit && arm_t[near.tri(q)] { 0.004 * u } else { near.at(q).max(q.x.abs() - wide) }, &|_| 0.34 * u, from..to, cell)
+        wear::tube(&rings, &|q| if q.y < pit && q.x.abs() > within_arms && arm_t[near.tri(q)] { 0.004 * u } else { near.at(q).max(q.x.abs() - wide.max(torso)) }, &|_| 0.34 * u, from..to, cell)
     };
     // One that is tucked in at the waist, one that falls from the chest past the hips.
     let tucked = trunk_of(waist - 0.05 * u, nape.y + 0.03 * u, waist - 0.05 * u, edge);
@@ -531,6 +536,21 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let bone = lin("#8a8170");
     if !baby && !covered && !has_jacket { buttons.push((pieces.len(), 0.0, nape.y - 0.06 * u, waist + 0.01 * u, 0.075 * u, bone)); }
     let cuff = match k.sleeves { Sleeves::Long => 1.97, Sleeves::Rolled => 1.12, Sleeves::Short => 0.55 };
+    // Where a waistcoat covers: negative inside. Under the arms it goes round the whole body; higher up it narrows to the
+    // shoulders and opens in front.
+    let vest_low = waist - 0.05 * u;
+    let vest_from = chest.y - 0.01 * u;
+    let vest_cut = move |q: Vec3| {
+        let open = if q.z > neck.z - 0.02 * u { (q.y - vest_from) * 0.34 - q.x.abs() } else { -0.2 };
+        // Points in front, below.
+        let hem = vest_low - if q.z > hips.z { 0.03 * u * bump(q.x.abs(), 0.045 * u, 0.03 * u) } else { 0.0 };
+        let high = step_at(pit - 0.04 * u, pit + 0.03 * u, q.y);
+        let side = (edge.max(torso) + 0.012 * u) * (1.0 - high) + (edge - 0.022 * u - 0.10 * (q.y - chest.y).abs()) * high;
+        (hem - q.y).max(open).max((q - nape).dot(up_neck) + 0.004 * u).max(q.x.abs() - side)
+    };
+    // Few triangles cut corners, so a waistcoat lies further from the shirt, but stays well below a jacket.
+    let vest_loose = if has_jacket { 0.009 } else if k.triangles < 1500 { 0.022 } else if k.triangles < 4000 { 0.016 } else { 0.014 };
+    let waistcoat = k.vest.is_some() && !has_jacket;
     let shirt_end = if has_jacket { 1.99 } else { cuff };
     let shirt_low = if bare { waist - 0.02 * u } else { waist - 0.03 * u };
     let shirt_f = move |q: Vec3| {
@@ -542,7 +562,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // Under a waistcoat it lies closer, or few triangles would let it through.
         let flat = if k.vest.is_some() && !has_jacket { step_at(edge, edge - 0.03 * u, q.x.abs()) * step_at(nape.y - 0.05 * u, nape.y - 0.09 * u, q.y) } else { 0.0 };
         let trunk = (shirt_shape(q) - cut * u * (1.0 - 0.8 * flat) - if has_jacket { 0.0 } else { fold(q) * (1.0 - flat) }).max(s).max({ let high = (q - nape).dot(up_neck); high.min(q.y - nape.y + 0.03 * u).min(0.072 * u - (q - nape - up_neck * high).length()) }).max(if s > -0.5 { -1.0 } else { shirt_low - q.y });
-        trunk
+        // Also where the shirt swells into the sleeve, it stays clearly below the waistcoat.
+        if waistcoat { trunk.max((vest_shape(q) - (vest_loose - 0.008) * u).min(-vest_cut(q))) } else { trunk }
     };
     // A collar: a band round the neck that opens in front.
     let shirt_collar = move |q: Vec3| {
@@ -564,20 +585,11 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let open = move |q: Vec3, from: f32, slope: f32| if q.z > neck.z - 0.02 * u { (q.y - from) * slope - q.x.abs() } else { -0.2 };
     let mut vest_piece = usize::MAX;
     if let Some(c) = &k.vest {
-        let low = waist - 0.05 * u;
-        let from = chest.y - 0.01 * u;
-        let edge = edge - 0.022 * u;
         vest_piece = pieces.len();
-        // Few triangles cut corners, so it lies further from the shirt, but stays well below a jacket.
-        let loose = if has_jacket { 0.009 } else if k.triangles < 1500 { 0.022 } else if k.triangles < 4000 { 0.016 } else { 0.013 };
-        if !has_jacket { buttons.push((pieces.len(), 0.0, from - 0.02 * u, low + 0.03 * u, 0.055 * u, bone * 0.4)); }
+        if !has_jacket { buttons.push((pieces.len(), 0.0, vest_from - 0.02 * u, vest_low + 0.03 * u, 0.055 * u, bone * 0.4)); }
         pieces.push(Piece {
-            f: Box::new(move |q| {
-                // Points in front, below.
-                let hem = low - if q.z > hips.z { 0.03 * u * bump(q.x.abs(), 0.045 * u, 0.03 * u) } else { 0.0 };
-                (vest_shape(q) - loose * u).max(hem - q.y).max(open(q, from, 0.34)).max((q - nape).dot(up_neck) + 0.004 * u).max(q.x.abs() - edge + 0.10 * (q.y - chest.y).abs())
-            }),
-            lo: tlo.with_x(-edge) - 0.02, hi: thi.with_x(edge) + 0.02, step, color: lin(c),
+            f: Box::new(move |q| (vest_shape(q) - vest_loose * u).max(vest_cut(q))),
+            lo: tlo.with_x(-edge.max(torso)) - 0.03, hi: thi.with_x(edge.max(torso)) + 0.03, step, color: lin(c),
             paint: plain(),
             hang: Hang::Skin(6),
         });

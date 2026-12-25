@@ -245,12 +245,12 @@ fn measure(p: &mut [Vec3], [shoulders, chest, waist, hips]: [f32; 4], u: f32) {
     let joint = |name: &str| p[solid + d.bone(name)];
     let arm = joint("LeftUpperArm");
     let (mid, top, bust, middle, hip) = (joint("Hips").z, arm.y, arm.y - 0.13 * u, joint("Spine").y + 0.045 * u, joint("Hips").y - 0.04 * u);
-    let shift = shoulders * 0.14 * arm.x.abs();
+    let shift = shoulders * if shoulders < 0.0 { 0.085 } else { 0.14 } * arm.x.abs();
     let near = |v: f32, at: f32, wide: f32| (-((v - at) / wide).powi(2)).exp();
     for (i, q) in p.iter_mut().enumerate() {
         let share = if i < solid { (0..4).filter(|&j| on_arm[d.joints[i][j] as usize]).map(|j| d.weights[i][j]).sum::<f32>().min(1.0) } else if i < solid + 2 * count { f32::from(on_arm[(i - solid) % count]) } else { 0.0 };
         let (at_waist, at_hips) = (waist * 0.22 * near(q.y, middle, 0.10 * u), hips * 0.23 * near(q.y, hip, 0.13 * u));
-        let wide = 1.0 + shoulders * 0.14 * near(q.y, top, 0.11 * u) + chest * 0.04 * near(q.y, bust, 0.08 * u) + at_waist + at_hips;
+        let wide = 1.0 + shoulders * if shoulders < 0.0 { 0.085 } else { 0.14 } * near(q.y, top, 0.11 * u) + chest * 0.04 * near(q.y, bust, 0.08 * u) + at_waist + at_hips;
         let front = ((q.z - mid) / (0.06 * u)).clamp(0.0, 1.0);
         let out = chest * 0.06 * u * near(q.y, bust, 0.075 * u) * near(q.x.abs(), 0.08 * u, 0.07 * u) * front;
         let trunk = vec3(q.x * wide, q.y, mid + (q.z - mid) * (1.0 + 0.7 * (at_waist + at_hips)) + out);
