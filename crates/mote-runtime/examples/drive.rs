@@ -9,6 +9,7 @@
 //!   state Node [Field ...]       properties and script fields
 //!   shot out.png [scale]         draws at `size` times scale
 //!   check                        save, restore and compare
+//!   shaders list.json            add what was drawn so far to a list for `shaders.json`, see docs/PLATFORMS.md
 //!   perf | log | tree
 
 use mote_core::input::InputEvent;
@@ -126,6 +127,18 @@ fn main() -> Result<(), String> {
                     let saved = t.elapsed();
                     g.world.load_snapshot(&s)?;
                     println!("snapshot {} KB, saved in {:.1} ms, restored in {:.1} ms, equal: {}", s.len() / 1024, saved.as_secs_f32() * 1e3, (t.elapsed() - saved).as_secs_f32() * 1e3, g.world.state_hash() == a);
+                }
+                "shaders" => {
+                    let Some((r, _)) = &r else { return Err("shaders: nothing was drawn yet, use shot first".into()) };
+                    let old = std::fs::read(w.first().copied().unwrap_or("shaders.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
+                    let mut all: Vec<mote_render::Recipe> = old.unwrap_or_default();
+                    let had = all.len();
+                    all.extend(r.recipes());
+                    all.sort_unstable();
+                    all.dedup();
+                    let text = serde_json::to_string(&all).map_err(|e| e.to_string())?;
+                    std::fs::write(w.first().copied().unwrap_or("shaders.json"), text).map_err(|e| e.to_string())?;
+                    println!("{} shaders, {} new", all.len(), all.len() - had);
                 }
                 "perf" => println!("tick {} draw {} snapshot {}", Perf::summary(&g.perf.tick), Perf::summary(&g.perf.draw), Perf::summary(&g.perf.snapshot)),
                 "tree" => {
