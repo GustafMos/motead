@@ -147,8 +147,8 @@ In a browser there are no threads and the picture makes them itself. `detail` se
 | ground | metres to the edge of the road; kind of road 0 track, 1 road, 2 rails, or below 0 how wet | stony up to 0.5, paved up to 1; woods; crop (sixths); edge of the field at 0.5, a sixteenth per metre | metres between points |
 | ground with more than 4 m between points | share of road; minus the share of water | the same | |
 | water | depth; metres from the bank | | metres between points |
-| houses | metres along the wall from its middle, metres above the floor | color; kind: 0 wall, 0.2 wall with the door, 0.4 roof, 0.6 flat, 0.8 stone, 1 metal and wood | |
-| trees | across and along a bunch of leaves | color; kind: 0 stem, 0.25 needles, 0.5 leaves; bushes also have 0.35 as below | |
+| houses | metres along the wall from its middle, metres above the floor; `uv.y` below -50 is a single squared stone without joints, and `uv.x` its number | color; kind: 0 wall, 0.2 wall with the door, 0.4 roof, 0.6 flat, 0.8 stone, 1 metal and wood | |
+| trees | across and along a bunch of leaves; for needles see below | color; kind: 0 stem, 0.25 needles, 0.5 leaves; bushes also have 0.35 as below | |
 | trees far away | side of the picture + 0 to 1, its row + 0 to 1 | how light, 0.8 for as it is; blue: 1 keeps its leaves; kind: 0.75 pointed, 1 round. The normal is that of the card | |
 | branches | across and along the piece of wood | color; kind: 0.1 branches, 0.35 twigs (a card along its branch, whose shader draws the shoots) | |
 
@@ -161,6 +161,13 @@ front along -z and the middle of the floor at the origin. A `LandMesh3D` with th
 the one with `houses`, draws them within 130 m times `detail`, colored through the instance; farther away stands
 the simple shape. `"hip": 3.5` gives that one a roof with four slopes, 3.5 m high,
 and `"towers": [{"at": [x, z], "width": 5, "height": 25, "cap": 9, "color": "#..."}]` towers with a round roof (`"pointed": true` for a spire).
+
+Needles say more in the whole parts of `uv`. That of `uv.x` is twice the height of the branch on its tree in quarters of a metre,
+and one more for the card that hangs below the branch like a curtain (there 1 is at the branch and 0 at the lower edge). That of
+`uv.y` is the length of the branch in eighths of a metre, so that a shader can draw shoots and needles in their true size. Both 0
+is the dark inside of a tree. Where firs stand close together `custom.y` of a tree says up to how many metres it has lost its
+branches; the shader leaves those out. Each tree has its full shape close by, a simpler one farther away, and from 170 m times
+`detail` on it is its picture.
 
 **Trees far away** are pictures on two upright cards across each other, up to 512 m squares one for each tree, and from there to
 4096 m squares one for a grove, wherever the ground knows of woods. The material of `trees` holds the pictures, for example

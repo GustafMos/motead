@@ -292,6 +292,7 @@ fn young_tree(b: &mut Build, base: Vec3, high: f32, t: &crate::recipe::Tree, ful
         // Green down to the ground, every arm a year.
         let arms = if full { (6.0 + high * 4.5) as usize } else { 5 };
         let half = high * rng.range(0.3, 0.4) + 0.12;
+        limb(b, base, base + Vec3::Y * high * 0.94, 0.012 + high * 0.012, 0.005, bark);
         for a in 0..arms {
             let f = (a as f32 + 0.4) / arms as f32;
             let (s, c) = libm::sincosf(turn + a as f32 * 2.399_963 + rng.range(-0.3, 0.3));
@@ -299,16 +300,18 @@ fn young_tree(b: &mut Build, base: Vec3, high: f32, t: &crate::recipe::Tree, ful
             let r = half * (1.0 - f).powf(0.8) * rng.range(0.8, 1.2) + 0.1;
             let y = high * (0.1 + 0.86 * f);
             let (root, tip) = (base + Vec3::Y * (y + 0.1 * high * (1.0 - f)), base + out * r + Vec3::Y * (y + r * 0.12));
-            let side = Vec3::new(-s, 0.0, c) * r * if full { 0.62 } else { 0.9 };
+            // Turned about itself, so that from no side one sees only edges.
+            let (up, flat) = libm::sincosf(rng.range(0.35, 0.95) * if a % 2 == 0 { 1.0 } else { -1.0 });
+            let side = (Vec3::new(-s, 0.0, c) * flat + Vec3::Y * up) * r * if full { 0.55 } else { 0.8 };
             let normal = (out * 0.75 + Vec3::Y).normalize();
             let inner = (Vec3::Y + out * 0.3).normalize();
-            b.quad_with([normal, normal, inner, inner], [tip - side, tip + side, root + side * 0.5, root - side * 0.5], [Vec2::new(0.0, 1.0), Vec2::ONE, Vec2::new(1.0, 0.0), Vec2::ZERO], paint(&t.color, rng.range(1.0, 1.6), kind::NEEDLES), [1.0, 1.0, 0.4, 0.4]);
+            b.quad_with([normal, normal, inner, inner], [tip - side, tip + side, root + side, root - side], crate::draw::bough(y, r * 1.1, false), paint(&t.color, rng.range(1.1, 1.7), kind::NEEDLES), [1.0, 1.0, 0.6, 0.6]);
         }
         // The shoot of this year.
         let (s, c) = libm::sincosf(turn);
         let w = Vec3::new(c, 0.0, s) * high * 0.07;
         let (p, q) = (base + Vec3::Y * high * 0.72, base + Vec3::Y * high * 1.08);
-        b.quad_with([Vec3::Y; 4], [p - w, p + w, q + w, q - w], [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y], paint(&t.color, 1.5, kind::NEEDLES), [0.6, 0.6, 1.0, 1.0]);
+        b.quad_with([Vec3::Y; 4], [q - w, q + w, p + w, p - w], crate::draw::bough(high, high * 0.36, false), paint(&t.color, 1.5, kind::NEEDLES), [0.6, 0.6, 1.0, 1.0]);
         return;
     }
     // Thin rods that reach for the light, with leaves in layers.
