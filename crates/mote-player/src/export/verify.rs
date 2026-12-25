@@ -142,8 +142,12 @@ fn desktop(dir: &Path, replay: &Replay, work: &Path) -> Result<ScriptedReport, S
     let (script, report) = (work.join("scripted.json"), work.join("report.json"));
     let s = Scripted { replay: replay.clone(), per_frame: PER_FRAME, report: report.to_string_lossy().into_owned() };
     std::fs::write(&script, serde_json::to_string(&s).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let screen = screen()?;
     let wine = program.extension().is_some_and(|e| e == "exe") && !cfg!(windows);
+    // Two programs on two screens in one Wine setup hide each other's windows, and the second one ends with "BadWindow".
+    // A setup for each would cost 700 MB.
+    static WINE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = wine.then(|| WINE.lock().unwrap_or_else(|e| e.into_inner()));
+    let screen = screen()?;
     let mut c = if wine { Command::new("wine") } else { Command::new(&program) };
     if wine {
         // Wine 9 crashes at its start when this is set.
