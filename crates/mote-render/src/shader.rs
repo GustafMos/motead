@@ -90,6 +90,36 @@ impl Shaders {
         self.versions[id as usize]
     }
 
+    /// File and parameters of a variant.
+    pub fn named(&self, id: ShaderId) -> (&str, &str) {
+        let l = &self.list[id as usize];
+        (&l.path, &l.types)
+    }
+    pub fn find(&self, path: &str, types: &str) -> Option<ShaderId> {
+        if path.is_empty() {
+            return Some(DEFAULT);
+        }
+        self.by_key.iter().find(|((p, t), _)| **p == *path && t == types).map(|x| *x.1).filter(|id| *id != DEFAULT)
+    }
+
+    /// Compile variants, given by file and parameters, on several threads. Those with mistakes are left for `load`, which reports them.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn prepare(&mut self, device: &wgpu::Device, w: &World, kinds: &[(&str, &str)], step: &(dyn Fn() + Sync)) {
+        let sources: Vec<_> = kinds.iter().filter(|(p, t)| self.find(p, t).is_none()).filter_map(|(p, t)| Some((*p, *t, source(w, p).ok()?))).collect();
+        let made = crate::pass3d::together(&sources, |(path, types, user)| {
+            let made = make(&self.template, device, path, types, user).ok();
+            step();
+            made
+        });
+        for ((path, types, _), made) in sources.iter().zip(made) {
+            let Some((module, depth, veil)) = made else { continue };
+            let path: Arc<str> = (*path).into();
+            self.list.push(Loaded { module, path: path.clone(), types: types.to_string(), depth, veil });
+            self.versions.push(0);
+            self.by_key.insert((path, types.to_string()), self.list.len() as ShaderId - 1);
+        }
+    }
+
     /// Variant for a project file. When it does not compile, the error is reported once and
     /// the last working version, or the default shading, stays in use.
     pub fn load(&mut self, device: &wgpu::Device, w: &World, path: &Arc<str>, params: &[(String, Param)], errors: &mut Vec<String>) -> ShaderId {
@@ -103,7 +133,7 @@ impl Shaders {
         }
         let (path, types) = &key;
         let old = self.list.iter().position(|l| l.path == *path && l.types == *types);
-        let id = match self.build(device, w, path, types) {
+        let id = match source(w, path).and_then(|user| make(&self.template, device, path, types, &user)) {
             Ok((module, depth, veil)) => {
                 let new = Loaded { module, path: path.clone(), types: types.clone(), depth, veil };
                 match old {
@@ -128,24 +158,29 @@ impl Shaders {
         id as ShaderId
     }
 
-    fn build(&self, device: &wgpu::Device, w: &World, path: &str, types: &str) -> Result<(wgpu::ShaderModule, bool, bool), String> {
-        let bytes = w.assets.read(path).ok_or_else(|| {
-            let files = w.assets.list();
-            let hint = mote_core::registry::suggest(path, files.iter().map(String::as_str).filter(|f| f.ends_with(".wgsl"))).map(|s| format!(" Did you mean `{s}`?")).unwrap_or_default();
-            format!("shader `{path}` not found.{hint}")
-        })?;
-        let user = std::str::from_utf8(&bytes).map_err(|_| format!("{path}: not UTF-8 text"))?;
-        let user = &with_includes(path, user, &|p| w.assets.read(p).and_then(|b| String::from_utf8(b.to_vec()).ok()))?;
-        let src = checked(&self.template, types, path, user)?;
-        Ok((compile(device, &src), user.contains("scene_depth(") || user.contains("distance_behind("), user.contains(".veil")))
-    }
-
     /// Compile a changed file again when it is next used.
     pub fn invalidate(&mut self, path: &str) {
         // A file that is no material's shader may be included by any of them.
         let shared = path.ends_with(".wgsl") && !self.by_key.keys().any(|(p, _)| &**p == path);
         self.by_key.retain(|(p, _), _| !path.is_empty() && !shared && &**p != path);
     }
+}
+
+/// The text of a project shader with what it includes.
+fn source(w: &World, path: &str) -> Result<String, String> {
+    let bytes = w.assets.read(path).ok_or_else(|| {
+        let files = w.assets.list();
+        let hint = mote_core::registry::suggest(path, files.iter().map(String::as_str).filter(|f| f.ends_with(".wgsl"))).map(|s| format!(" Did you mean `{s}`?")).unwrap_or_default();
+        format!("shader `{path}` not found.{hint}")
+    })?;
+    let user = std::str::from_utf8(&bytes).map_err(|_| format!("{path}: not UTF-8 text"))?;
+    with_includes(path, user, &|p| w.assets.read(p).and_then(|b| String::from_utf8(b.to_vec()).ok()))
+}
+
+/// Compiled; whether it asks for the depth behind it, and whether it thins out.
+fn make(t: &Template, device: &wgpu::Device, path: &str, types: &str, user: &str) -> Result<(wgpu::ShaderModule, bool, bool), String> {
+    let src = checked(t, types, path, user)?;
+    Ok((compile(device, &src), user.contains("scene_depth(") || user.contains("distance_behind("), user.contains(".veil")))
 }
 
 /// Puts files named by lines such as `#include "shaders/shared.wgsl"` behind the text, so that its own lines

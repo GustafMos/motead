@@ -539,6 +539,7 @@ pub(crate) struct Walk<'a> {
 
 pub fn collect(w: &World, sh: &mut Shared, meshes: &mut Meshes, text: &mut TextEngine, cam: Camera, env: Env, time: f64) -> Scene3d {
     let s = Scene3d { cam, env, time: time as f32, suns: vec![], lamps: vec![], draws: vec![], solids: vec![], sprites: vec![], joints: vec![] };
+    sh.crowds.begin(w, sh.interp.alpha);
     let mut walk = Walk { w, sh, meshes, text, s, bones: Default::default() };
     walk.visit(w.root, Mat4::from_translation(-cam.origin), time);
     let mut s = walk.s;

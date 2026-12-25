@@ -7,7 +7,7 @@ use crate::scene3d::{REVEALS, Camera, Draw, Env, Frustum, MeshInst, Scene3d, Spr
 use crate::shader::{engine_module, ShaderId};
 use crate::textures::Textures;
 use mote_core::glam::camera::rh::{proj::directx, view::look_to_mat4};
-use mote_core::glam::{Mat4, Vec3, Vec4};
+use mote_core::glam::{Mat4, Vec2, Vec3, Vec4};
 use mote_model::Transparency;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -49,7 +49,7 @@ struct Globals {
     open: [[f32; 4]; REVEALS / 4],
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 enum Pass {
     Main,
     Shadow,
@@ -66,6 +66,12 @@ enum Pass {
 struct Key {
     shader: ShaderId,
     version: u32,
+    how: How,
+}
+
+/// Everything about a pipeline for meshes but its shader.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub struct How {
     pass: Pass,
     skinned: bool,
     mirrored: bool,
@@ -170,6 +176,8 @@ pub struct Pass3d {
     id_sprites: Vec<SpriteCall>,
     id_depth: Option<Target>,
     frame_bind: Option<wgpu::BindGroup>,
+    /// How far the wind has blown, and the time up to which.
+    blown: Option<(Vec2, f32)>,
 }
 /// The baked sky.
 struct Sky {
@@ -184,6 +192,68 @@ struct Sky {
 
 fn stride() -> u64 {
     (size_of::<Globals>() as u64).next_multiple_of(256)
+}
+
+/// A pipeline that is used again after it was drawn with once, as a file can say it.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub struct Recipe {
+    /// Project file, or empty for the engine's own shading.
+    shader: String,
+    /// Its parameters, as WGSL.
+    params: String,
+    how: How,
+}
+
+/// Work through a list on several threads, one of them left for the rest of the computer. The results are in the order of the list.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn together<T: Sync, R: Send>(list: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1)).clamp(1, 12).min(list.len());
+    let work = || std::iter::from_fn(|| {
+        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some((i, list.get(i)?))
+    }).map(|(i, x)| (i, f(x))).collect::<Vec<_>>();
+    let mut out: Vec<(usize, R)> = std::thread::scope(|s| (0..threads).map(|_| s.spawn(work)).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect());
+    out.sort_unstable_by_key(|x| x.0);
+    out.into_iter().map(|x| x.1).collect()
+}
+
+fn mesh_pipeline(gpu: &Gpu, layouts: &[wgpu::PipelineLayout; 2], module: &wgpu::ShaderModule, how: How) -> wgpu::RenderPipeline {
+    let (key, pass, samples) = (how, how.pass, how.samples);
+    let vertex = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Unorm8x4, 14 => Unorm8x4];
+    let skin = wgpu::vertex_attr_array![5 => Uint16x4, 6 => Float32x4];
+    let inst = wgpu::vertex_attr_array![7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4, 12 => Float32x4, 13 => Uint32x4];
+    let layout = |stride: usize, attributes, instance: bool| Some(wgpu::VertexBufferLayout { array_stride: stride as u64, step_mode: if instance { wgpu::VertexStepMode::Instance } else { wgpu::VertexStepMode::Vertex }, attributes });
+    let mut buffers = vec![layout(size_of::<mote_model::Vertex>(), &vertex[..], false), layout(size_of::<MeshInst>(), &inst[..], true)];
+    if key.skinned {
+        buffers.push(layout(size_of::<mote_model::SkinVertex>(), &skin[..], false));
+    }
+    let (entry_point, format) = match pass {
+        Pass::Main => ("fs_main", Some(gpu.hdr)),
+        Pass::Shadow => ("fs_shadow", None),
+        Pass::Prepass => ("fs_prepass", Some(gpu.hdr)),
+        Pass::Id => ("fs_id", Some(SCREEN)),
+        Pass::Wire => ("fs_wire", Some(gpu.hdr)),
+        Pass::VeilDepth => ("fs_veil_depth", Some(gpu.hdr)),
+        Pass::Veil => ("fs_veil", Some(gpu.hdr)),
+    };
+    let targets = [format.map(|format| wgpu::ColorTargetState { format, blend: key.blend.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: if pass == Pass::VeilDepth { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL } })];
+    gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("mesh"),
+        layout: Some(&layouts[!matches!(pass, Pass::Main | Pass::Veil) as usize]),
+        vertex: wgpu::VertexState { module, entry_point: Some(if key.skinned { "vs_skinned" } else { "vs_main" }), compilation_options: Default::default(), buffers: &buffers },
+        primitive: wgpu::PrimitiveState {
+            topology: if pass == Pass::Wire { wgpu::PrimitiveTopology::LineList } else { wgpu::PrimitiveTopology::TriangleList },
+            front_face: if key.mirrored { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
+            cull_mode: (!key.double_sided && pass != Pass::Wire).then_some(wgpu::Face::Back),
+            ..Default::default()
+        },
+        depth_stencil: Some(depth_state(pass, !key.blend, true)),
+        multisample: wgpu::MultisampleState { count: samples, alpha_to_coverage_enabled: key.soft, ..Default::default() },
+        fragment: (pass != Pass::Shadow || key.holes).then(|| wgpu::FragmentState { module, entry_point: Some(entry_point), compilation_options: Default::default(), targets: if format.is_some() { &targets } else { &[] } }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 impl Pass3d {
@@ -229,6 +299,7 @@ impl Pass3d {
             id_sprites: vec![],
             id_depth: None,
             frame_bind: None,
+            blown: None,
         }
     }
 
@@ -240,50 +311,53 @@ impl Pass3d {
     fn pipeline(&mut self, gpu: &Gpu, meshes: &Meshes, (material, skinned, mirrored): (MaterialId, bool, bool), pass: Pass, samples: u32) -> wgpu::RenderPipeline {
         let m = meshes.material(material);
         let holes = m.transparency == Transparency::Mask;
-        let key = Key {
-            shader: m.shader, version: meshes.shaders.version(m.shader), pass, skinned, mirrored, double_sided: m.double_sided,
+        let how = How {
+            pass, skinned, mirrored, double_sided: m.double_sided,
             blend: pass == Pass::Veil || pass == Pass::Main && matches!(m.transparency, Transparency::Blend | Transparency::Add), holes: holes && pass == Pass::Shadow, soft: holes && pass == Pass::Main && soft_edges(gpu, samples), samples,
         };
+        let key = Key { shader: m.shader, version: meshes.shaders.version(m.shader), how };
         if let Some(p) = self.pipelines.get(&key) {
             return p.clone();
         }
-        let module = meshes.shaders.module(m.shader);
-        let vertex = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Unorm8x4, 14 => Unorm8x4];
-        let skin = wgpu::vertex_attr_array![5 => Uint16x4, 6 => Float32x4];
-        let inst = wgpu::vertex_attr_array![7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4, 12 => Float32x4, 13 => Uint32x4];
-        let layout = |stride: usize, attributes, instance: bool| Some(wgpu::VertexBufferLayout { array_stride: stride as u64, step_mode: if instance { wgpu::VertexStepMode::Instance } else { wgpu::VertexStepMode::Vertex }, attributes });
-        let mut buffers = vec![layout(size_of::<mote_model::Vertex>(), &vertex[..], false), layout(size_of::<MeshInst>(), &inst[..], true)];
-        if key.skinned {
-            buffers.push(layout(size_of::<mote_model::SkinVertex>(), &skin[..], false));
-        }
-        let (entry_point, format) = match pass {
-            Pass::Main => ("fs_main", Some(gpu.hdr)),
-            Pass::Shadow => ("fs_shadow", None),
-            Pass::Prepass => ("fs_prepass", Some(gpu.hdr)),
-            Pass::Id => ("fs_id", Some(SCREEN)),
-            Pass::Wire => ("fs_wire", Some(gpu.hdr)),
-            Pass::VeilDepth => ("fs_veil_depth", Some(gpu.hdr)),
-            Pass::Veil => ("fs_veil", Some(gpu.hdr)),
-        };
-        let targets = [format.map(|format| wgpu::ColorTargetState { format, blend: key.blend.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: if pass == Pass::VeilDepth { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL } })];
-        let p = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("mesh"),
-            layout: Some(&self.pipeline_layouts[!matches!(pass, Pass::Main | Pass::Veil) as usize]),
-            vertex: wgpu::VertexState { module, entry_point: Some(if key.skinned { "vs_skinned" } else { "vs_main" }), compilation_options: Default::default(), buffers: &buffers },
-            primitive: wgpu::PrimitiveState {
-                topology: if pass == Pass::Wire { wgpu::PrimitiveTopology::LineList } else { wgpu::PrimitiveTopology::TriangleList },
-                front_face: if key.mirrored { wgpu::FrontFace::Cw } else { wgpu::FrontFace::Ccw },
-                cull_mode: (!key.double_sided && pass != Pass::Wire).then_some(wgpu::Face::Back),
-                ..Default::default()
-            },
-            depth_stencil: Some(depth_state(pass, !key.blend, true)),
-            multisample: wgpu::MultisampleState { count: samples, alpha_to_coverage_enabled: key.soft, ..Default::default() },
-            fragment: (pass != Pass::Shadow || key.holes).then(|| wgpu::FragmentState { module, entry_point: Some(entry_point), compilation_options: Default::default(), targets: if format.is_some() { &targets } else { &[] } }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let p = mesh_pipeline(gpu, &self.pipeline_layouts, meshes.shaders.module(m.shader), how);
         self.pipelines.insert(key, p.clone());
         p
+    }
+
+    /// What was drawn so far, for [`Pass3d::prepare`] the next time.
+    pub fn used(&self, meshes: &Meshes) -> Vec<Recipe> {
+        self.pipelines.keys().map(|k| {
+            let (path, types) = meshes.shaders.named(k.shader);
+            Recipe { shader: path.to_string(), params: types.to_string(), how: k.how }
+        }).collect()
+    }
+    pub fn pipelines(&self) -> usize {
+        self.pipelines.len()
+    }
+
+    /// Make pipelines on several threads. Shaders that no longer compile are left out; they are reported when something uses them.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn prepare(&mut self, gpu: &Gpu, meshes: &mut Meshes, w: &mote_core::World, recipes: &[Recipe], told: &(dyn Fn(usize, usize) + Sync)) {
+        let mut kinds: Vec<(&str, &str)> = recipes.iter().map(|r| (&*r.shader, &*r.params)).filter(|k| !k.0.is_empty()).collect();
+        kinds.sort_unstable();
+        kinds.dedup();
+        let all = kinds.len() + recipes.len();
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        let step = || told(done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1, all);
+        meshes.shaders.prepare(&gpu.device, w, &kinds, &step);
+        let shaders = &meshes.shaders;
+        let soft = |h: &How| !h.soft || soft_edges(gpu, h.samples);
+        let mut keys: Vec<Key> = recipes.iter().filter(|r| soft(&r.how) && gpu.msaa(r.how.samples) == r.how.samples)
+            .filter_map(|r| shaders.find(&r.shader, &r.params).map(|shader| Key { shader, version: shaders.version(shader), how: r.how }))
+            .filter(|k| !self.pipelines.contains_key(k)).collect();
+        keys.sort_unstable_by_key(|k| (k.how, k.shader));
+        keys.dedup();
+        let made = together(&keys, |k| {
+            let p = mesh_pipeline(gpu, &self.pipeline_layouts, shaders.module(k.shader), k.how);
+            step();
+            p
+        });
+        self.pipelines.extend(keys.into_iter().zip(made));
     }
 
     fn sprite_pipeline(&mut self, gpu: &Gpu, pass: Pass, depth_test: bool, samples: u32) -> wgpu::RenderPipeline {
@@ -428,7 +502,10 @@ impl Pass3d {
         self.id_sprites.sort_by(|a, b| b.depth.total_cmp(&a.depth));
 
         // Upload.
-        let mut globals = self.globals(s, size, &shadow, soft_edges(gpu, samples));
+        // Gusts and clouds go on from where they are when the wind changes. Speed times time would throw them far away.
+        let blown = self.blown.map_or(s.env.wind * s.time, |(way, until)| way + s.env.wind * (s.time - until));
+        self.blown = Some((blown, s.time));
+        let mut globals = self.globals(s, size, &shadow, soft_edges(gpu, samples), blown);
         let mut bytes: Vec<u8> = vec![];
         let mut put = |g: &Globals| {
             bytes.extend_from_slice(bytemuck::bytes_of(g));
@@ -745,7 +822,7 @@ impl Pass3d {
         (views, plan)
     }
 
-    fn globals(&self, s: &Scene3d, (w, h): (u32, u32), plan: &ShadowPlan, soft: bool) -> Globals {
+    fn globals(&self, s: &Scene3d, (w, h): (u32, u32), plan: &ShadowPlan, soft: bool, blown: Vec2) -> Globals {
         let (c, e) = (&s.cam, &s.env);
         let rgb = |c: Vec3, w: f32| -> [f32; 4] { c.extend(w).into() };
         let mut suns = [[[0.0; 4]; 2]; 4];
@@ -770,7 +847,7 @@ impl Pass3d {
             ground: sky(e.ground, e.sky_shows.y),
             counts: [s.suns.len() as u32, GRID[0], GRID[1], GRID[2]],
             grid: [range.0, range.1, soft as u32 as f32, c.reveal_light],
-            haze: [e.fog_sky, 0.0, 0.0, 0.0],
+            haze: [e.fog_sky, blown.x, blown.y, 0.0],
             origin: rgb(c.origin, 1.0),
             wind: [e.wind.x, e.wind.y, e.clouds, e.wetness],
             suns,

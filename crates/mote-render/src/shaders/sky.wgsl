@@ -45,7 +45,7 @@ fn weather_sky(d: vec3<f32>, under: vec3<f32>) -> vec3<f32> {
     // Clouds lie on a shell above, so that they crowd together towards the horizon.
     let cover = g.sky_top.w;
     let at = d.xz / (up + 0.16);
-    let drift = g.wind.xy * g.camera.w * 0.0016;
+    let drift = g.haze.yz * 0.0016;
     var lies = 0.0;
     var light = 0.0;
     var veil = 0.0;

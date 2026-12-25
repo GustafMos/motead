@@ -51,18 +51,18 @@ impl Release {
         Release { pack: pack.into(), scripts: scripts.is_file().then_some(scripts).or_else(folder) }
     }
 
-    /// `scripted`: a recording must not depend on the player's saved games, nor change them.
-    /// `first` sees the settings before the game starts; when it says no, there is no game.
-    pub fn open(&self, mut options: Options, scripted: bool, first: impl FnOnce(&mote_core::Settings) -> bool) -> Result<Option<Game>, String> {
-        // What the game needs is read when it needs it.
+    /// The pack, of which the game reads what it needs when it needs it, and the settings in it.
+    pub fn read(&self) -> Result<(Rc<mote_runtime::PackAssets>, mote_core::Settings), String> {
         let assets = Rc::new(mote_runtime::PackAssets::open_file(&self.pack)?);
-        // Players do not rewind; crash reports keep the input themselves.
-        options.rewind_memory = 0;
         let toml = mote_core::AssetSource::read(&*assets, "mote.toml").unwrap_or_default();
         let settings = mote_core::Settings::parse(&String::from_utf8_lossy(&toml))?;
-        if !first(&settings) {
-            return Ok(None);
-        }
+        Ok((assets, settings))
+    }
+
+    /// `scripted`: a recording must not depend on the player's saved games, nor change them.
+    pub fn open(&self, (assets, settings): (Rc<mote_runtime::PackAssets>, mote_core::Settings), mut options: Options, scripted: bool) -> Result<Game, String> {
+        // Players do not rewind; crash reports keep the input themselves.
+        options.rewind_memory = 0;
         if scripted {
             options.date = || 0;
         } else {
@@ -73,7 +73,7 @@ impl Release {
             Some(p) => Some(Rc::new(CSharpHost::new(mote_script::NativeLibrary::load(p)?)?)),
             None => None,
         };
-        Game::from_assets(assets, host, options).map(Some)
+        Game::from_assets(assets, host, options)
     }
 }
 

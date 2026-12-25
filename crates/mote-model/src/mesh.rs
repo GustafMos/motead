@@ -17,7 +17,8 @@ pub struct Vertex {
     pub uv: [f32; 2],
     /// Linear tint, 0..255.
     pub color: [u8; 4],
-    /// First: how much light from all around arrives, 255 for all. The rest is not used.
+    /// First: how much light from all around arrives, 255 for all. The rest is for project shaders: in low plants the
+    /// height and the slope of the ground, see `plants.rs` of mote-land.
     pub shade: [u8; 4],
 }
 
@@ -137,7 +138,8 @@ impl Mesh {
         let normals = points3(v.field("normals"));
         let uvs = points3(v.field("uvs"));
         let colors = v.field("colors").as_list();
-        for (name, n) in [("normals", normals.len()), ("uvs", uvs.len()), ("colors", colors.len())] {
+        let shades = v.field("shades").as_list();
+        for (name, n) in [("normals", normals.len()), ("uvs", uvs.len()), ("colors", colors.len()), ("shades", shades.len())] {
             if n != 0 && n != pos.len() {
                 return Err(format!("custom mesh: {n} {name} for {} positions; give one each or none", pos.len()));
             }
@@ -150,6 +152,10 @@ impl Mesh {
                 if let Some(c) = colors.get(i) {
                     let c = c.clone().coerce(mote_core::Ty::Color).map_err(|e| format!("custom mesh: colors[{i}]: {e}"))?;
                     x.color = crate::to_linear(c.as_vec4()).to_array().map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+                }
+                if let Some(s) = shades.get(i) {
+                    let s = s.clone().coerce(mote_core::Ty::Vec4).map_err(|e| format!("custom mesh: shades[{i}]: {e}"))?;
+                    x.shade = s.as_vec4().to_array().map(|s| (s.clamp(0.0, 1.0) * 255.0).round() as u8);
                 }
                 Ok(x)
             })

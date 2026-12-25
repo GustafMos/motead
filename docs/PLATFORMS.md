@@ -69,12 +69,32 @@ the oldest Ubuntu for that reason. It also needs `libasound2`, `libudev` and, on
 
 Fixed ticks at `tick_rate`; frames in between are interpolated. After a pause of more than 0.25 s the
 game goes on where it was, and when ticks take longer than they last it slows down instead of falling
-behind. F11 and Alt+Enter switch full screen. The window opens at the design size, enlarged by whole
-steps for pixel art. Losing the focus releases all keys; a minimised game goes on without drawing.
+behind. F11 and Alt+Enter switch full screen, and so does a game with `Engine.SwitchFullscreen()`; the next
+start remembers it. `fullscreen = true` under `[window]` begins with it. A window opens at the design size,
+enlarged by whole steps for pixel art. Losing the focus releases all keys; a minimised game goes on without drawing.
 
 After a crash there are `crash-<time>-<n>.txt` (message, last log lines, stack) and `crash-<time>-<n>.replay.json`,
 which plays the session up to that moment, in `<project>/.mote/crashes` or for releases in
 `%LOCALAPPDATA%\<id>\crashes`, `~/Library/Application Support/<id>/crashes`, `~/.local/share/<id>/crashes`.
+
+### While a game loads
+
+A game that gives no picture for 0.6 seconds, because it starts, begins a new world or reads a saved one, is hidden behind
+its loading screen until it is quick again. That comes by itself. It is an ordinary scene, `loading.scene` in the project, or
+a plain line without one, and it runs on a thread of its own, so it keeps moving whatever the game does. It has no scripts.
+The `data` of its `UILayer`s is filled in: `done` and `all` count steps where the engine knows them (otherwise `all` is 0),
+`part` is the same in percent, `seconds` since it came, and `note` is one text after the other from the layer's own list `notes`:
+
+```text
+[Node] Loading
+  [UILayer] Page
+    document = "ui/loading.html"
+    data = {"done": 0, "all": 0, "part": 0, "seconds": 0, "note": "", "notes": ["Noise carries further at night."]}
+```
+
+Before play, shaders are compiled on all processor cores, so that they do not stop the game when something is first seen. Which
+ones a game needs is noted while it is played, in `shaders.json` beside the player's saved games. Copy that file into the
+project after playing through it, and new players have it from the first start. Recordings and tests have neither of the two.
 
 ## Web
 

@@ -230,7 +230,7 @@ impl World {
         self.tweens = tweens;
         self.deferred = deferred;
         self.to_free = to_free;
-        self.quit_requested = false;
+        (self.quit_requested, self.fullscreen_requested) = (false, false);
         self.tree_rev += 1;
         self.restores += 1;
         self.changes.forget();

@@ -1,0 +1,4 @@
+[Node] Loading
+  [UILayer] Page
+    document = "engine/loading.html"
+    data = {"doing": "", "done": 0, "all": 0, "part": 0, "seconds": 0}
