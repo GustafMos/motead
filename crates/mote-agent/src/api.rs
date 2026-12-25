@@ -10,12 +10,12 @@ use mote_core::{registry, Hint, NodeType};
 macro_rules! docs {
     ($($name:literal),*) => { &[$(($name, include_str!(concat!("../../../docs/", $name, ".md")))),*] };
 }
-const DOCS: &[(&str, &str)] = docs!["SCRIPTING", "UI_CSS", "RENDERING", "AUDIO", "ENGINE", "OTHER_PROGRAMS"];
+const DOCS: &[(&str, &str)] = docs!["SCRIPTING", "UI_CSS", "RENDERING", "AUDIO", "ENGINE", "OTHER_PROGRAMS", "LOOT"];
 
 macro_rules! sdk {
     ($($name:literal),*) => { &[$(($name, include_str!(concat!("../../../csharp/Mote.Sdk/", $name)))),*] };
 }
-const SDK: &[(&str, &str)] = sdk!["Node.cs", "Nodes.cs", "Game.cs", "Input.cs", "Variant.cs", "Attributes.cs", "Generated/Globals.cs", "Math/Mathf.cs", "Math/Vectors.cs", "Math/Color.cs", "Math/Rotation.cs"];
+const SDK: &[(&str, &str)] = sdk!["Node.cs", "Nodes.cs", "Game.cs", "Input.cs", "Loot.cs", "Variant.cs", "Attributes.cs", "Generated/Globals.cs", "Math/Mathf.cs", "Math/Vectors.cs", "Math/Color.cs", "Math/Rotation.cs"];
 
 const GENERATED: &str = include_str!("../../../csharp/Mote.Sdk/Generated/Nodes.cs");
 
@@ -261,10 +261,11 @@ fn topic(t: &str) -> Option<String> {
         "audio" => DOCS[3].1.into(),
         "engine" => DOCS[4].1.into(),
         "programs" => DOCS[5].1.into(),
+        "loot" => DOCS[6].1.into(),
         _ => return None,
     })
 }
-const TOPICS: &str = "input, settings, expressions, tests, scene, types, functions, resources, scripting, csharp, css, rendering, shaders, audio, engine, programs";
+const TOPICS: &str = "input, settings, expressions, tests, scene, types, functions, resources, scripting, csharp, css, rendering, shaders, audio, loot, engine, programs";
 
 fn types() -> String {
     fn walk(base: Option<u16>, d: usize, out: &mut Vec<String>) {
@@ -500,7 +501,7 @@ pub static COMMANDS: &[Command] = &[Command {
     params: &[
         p("name", "string", "Exact name: `CharacterBody2D`, `Sprite2D.frame`, `physics2d.raycast`, `material`, `flex-wrap`, or a C# class: `Input`, `GD`, `Mathf.Lerp`."),
         p("search", "string", "Words that must all occur in names, descriptions, C# library or docs."),
-        p("topic", "string", "input, settings (every key of mote.toml), expressions, tests, scene, types, functions, resources, scripting, csharp, css, rendering, shaders (what WGSL code can call), audio, engine, programs (RSMPS, Blender and others)."),
+        p("topic", "string", "input, settings (every key of mote.toml), expressions, tests, scene, types, functions, resources, scripting, csharp, css, rendering, shaders (what WGSL code can call), audio, loot, engine, programs (RSMPS, Blender and others)."),
         p("all", "bool", "With a type: explain inherited members too."),
         p("max", "int", "Most hits; default 30."),
     ],

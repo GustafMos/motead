@@ -311,15 +311,69 @@ impl Checker {
                 self.error(&at, m);
             }
         }
-        for f in self.files.clone().iter().filter(|f| [".json", ".anim", ".frames", ".tileset", ".mat", ".env"].iter().any(|e| f.ends_with(e))) {
+        for f in self.files.clone().iter().filter(|f| [".json", ".anim", ".frames", ".tileset", ".mat", ".env", ".loot"].iter().any(|e| f.ends_with(e))) {
             if let Err(e) = serde_json::from_str::<serde_json::Value>(&strip_comments(&self.text(f).unwrap_or_default())) {
                 self.add("error", f, e.line(), e.to_string());
             }
+        }
+        for f in self.files.clone().iter().filter(|f| f.ends_with(".loot")) {
+            self.loot(f);
         }
         self.interface(w);
         for f in self.files.clone().iter().filter(|f| f.ends_with(".test")) {
             for (line, m) in crate::test::parse(f, &self.text(f).unwrap_or_default()).err().unwrap_or_default() {
                 self.add("error", f, line, m);
+            }
+        }
+    }
+
+    /// A table of random loot, see LOOT.md. The game reads it with `LootTable.Parse` of the C# library.
+    fn loot(&mut self, file: &str) {
+        const USUAL: &[&str] = &["legendary", "epic", "rare", "uncommon", "common"];
+        let text = self.text(file).unwrap_or_default();
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&strip_comments(&text)) else { return };
+        let line = |name: &str| text.lines().position(|l| l.contains(&format!("\"{name}\""))).map_or(0, |i| i + 1);
+        let Some(table) = v.as_object() else {
+            return self.add("error", file, 1, "a table is { \"legendary\": [\"crown\"], \"common\": [\"bread\"] }");
+        };
+        let own = table.get("tiers").map(|t| t.as_object());
+        if own == Some(None) {
+            return self.add("error", file, line("tiers"), "\"tiers\" is { \"name\": chance }, the rarest first");
+        }
+        let own = own.flatten();
+        for (tier, _) in own.into_iter().flatten().filter(|(_, c)| !c.as_f64().is_some_and(|c| (0.0..=1.0).contains(&c))) {
+            self.add("error", file, line(tier), format!("the chance of tier \"{tier}\" is a number from 0 to 1"));
+        }
+        let tiers: Vec<&str> = own.map_or(USUAL.to_vec(), |t| t.keys().map(String::as_str).collect());
+        let whole = |c: &serde_json::Value| c.as_i64().is_some_and(|c| (1..=i32::MAX as i64).contains(&c));
+        for (tier, items) in table.iter().filter(|(k, _)| *k != "tiers") {
+            if !tiers.contains(&tier.as_str()) {
+                let hint = suggest(tier, tiers.iter().copied()).map_or_else(|| format!(" There are: {}", tiers.join(", ")), |s| format!(" Did you mean `{s}`?"));
+                self.add("error", file, line(tier), format!("no tier \"{tier}\".{hint}"));
+            }
+            let mut names = vec![];
+            match items {
+                serde_json::Value::Array(l) if l.iter().all(|i| i.is_string()) => names.extend(l.iter().filter_map(|i| i.as_str())),
+                serde_json::Value::Object(o) => {
+                    for (item, v) in o {
+                        names.push(item.as_str());
+                        let weight = |v: &serde_json::Value| v.as_f64().is_some_and(|w| w > 0.0);
+                        let fine = v.as_object().map_or(weight(v), |o| o.iter().all(|(k, v)| match (k.as_str(), v.as_array()) {
+                            ("weight", _) => weight(v),
+                            ("count", Some(c)) => c.len() == 2 && c.iter().all(whole) && c[0].as_i64() <= c[1].as_i64(),
+                            ("count", None) => whole(v),
+                            _ => false,
+                        }));
+                        if !fine {
+                            self.add("error", file, line(item), format!("\"{item}\" takes a weight above 0, or {{ \"weight\": 2, \"count\": [1, 6] }}"));
+                        }
+                    }
+                }
+                _ => self.add("error", file, line(tier), format!("\"{tier}\" is a list of names, or {{ \"name\": weight }}")),
+            }
+            for other in names.into_iter().filter(|n| n.ends_with(".loot") && !self.exists(n)).collect::<Vec<_>>() {
+                let m = self.missing(other);
+                self.add("error", file, line(other), m);
             }
         }
     }
@@ -415,11 +469,11 @@ impl Checker {
         // What other programs read, and the list of what they made, is no use of a file by the game.
         let tools = mote_link::tools().unwrap_or_default();
         let foreign = |f: &String| mote_link::make::is_source(&tools, f);
-        let texts: Vec<(String, String)> = self.files.iter().filter(|f| !foreign(f)).filter(|f| ["scene", "toml", "json", "anim", "frames", "tileset", "tiles", "mat", "env", "html", "css", "cs", "wgsl", "test", "gltf"].contains(&ext(f))).filter_map(|f| Some((f.clone(), self.text(f)?))).collect();
+        let texts: Vec<(String, String)> = self.files.iter().filter(|f| !foreign(f)).filter(|f| ["scene", "toml", "json", "anim", "frames", "tileset", "tiles", "mat", "env", "loot", "html", "css", "cs", "wgsl", "test", "gltf"].contains(&ext(f))).filter_map(|f| Some((f.clone(), self.text(f)?))).collect();
         let open: BTreeSet<(&str, &str)> = texts.iter().flat_map(|(g, t)| openings(t).into_iter().map(move |p| (g.as_str(), p))).collect();
         for f in self.files.clone() {
             let e = ext(&f);
-            if !["scene", "json", "anim", "frames", "tileset", "mat", "env", "html", "css", "wgsl", "png", "jpg", "jpeg", "webp", "svg", "wav", "ogg", "mp3", "flac", "glb", "gltf", "bin", "ttf", "otf", "woff2"].contains(&e) || f.starts_with("tests/") || foreign(&f) || !f.contains('/') && e == "json" {
+            if !["scene", "json", "anim", "frames", "tileset", "mat", "env", "loot", "html", "css", "wgsl", "png", "jpg", "jpeg", "webp", "svg", "wav", "ogg", "mp3", "flac", "glb", "gltf", "bin", "ttf", "otf", "woff2"].contains(&e) || f.starts_with("tests/") || foreign(&f) || !f.contains('/') && e == "json" {
                 continue;
             }
             let name = f.rsplit('/').next().unwrap();
@@ -488,7 +542,7 @@ fn ext(f: &str) -> &str {
 }
 
 fn is_path(s: &str) -> bool {
-    !s.contains([' ', '\n', ':']) && ["png", "jpg", "jpeg", "webp", "svg", "wav", "ogg", "mp3", "flac", "glb", "gltf", "wgsl", "scene", "json", "anim", "frames", "tileset", "mat", "env"].contains(&ext(s.split('#').next().unwrap_or(s)))
+    !s.contains([' ', '\n', ':']) && ["png", "jpg", "jpeg", "webp", "svg", "wav", "ogg", "mp3", "flac", "glb", "gltf", "wgsl", "scene", "json", "anim", "frames", "tileset", "mat", "env", "loot"].contains(&ext(s.split('#').next().unwrap_or(s)))
 }
 
 /// `a.scene: line 3: text` or `a.wgsl:3: text` as place and text.

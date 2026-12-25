@@ -2,6 +2,7 @@
 //! Everything stays within WebGL2: no storage buffers, no compute; bulk data that shaders index
 //! freely lives in a float texture ([`DataTexture`]).
 
+use crate::timing::{Moment, Stamps};
 use std::sync::{Arc, OnceLock};
 use wgpu::util::DeviceExt;
 use wgpu::TextureFormat as F;
@@ -21,6 +22,8 @@ pub struct Gpu {
     pub hdr: F,
     pub max_texture: u32,
     pub linear: wgpu::Sampler,
+    /// While somebody measures.
+    pub stamps: Option<Stamps>,
     /// Why the device went away.
     lost: Arc<OnceLock<String>>,
 }
@@ -29,7 +32,13 @@ type Opened = (wgpu::Adapter, wgpu::Device, wgpu::Queue);
 
 async fn open(adapter: wgpu::Adapter) -> Result<Opened, (wgpu::Backend, String)> {
     let limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
-    let r = adapter.request_device(&wgpu::DeviceDescriptor { label: Some("mote"), required_limits: limits, ..Default::default() }).await;
+    let ask = |required_features| wgpu::DeviceDescriptor { label: Some("mote"), required_limits: limits.clone(), required_features, ..Default::default() };
+    // Measuring is worth asking for, but a game must also start without it.
+    let clock = if cfg!(target_arch = "wasm32") { wgpu::Features::empty() } else { adapter.features() & crate::timing::FEATURES };
+    let r = match adapter.request_device(&ask(clock)).await {
+        Err(_) if !clock.is_empty() => adapter.request_device(&ask(wgpu::Features::empty())).await,
+        r => r,
+    };
     match r {
         Ok((device, queue)) => Ok((adapter, device, queue)),
         Err(e) => Err((adapter.get_info().backend, format!("the graphics device could not be opened: {e}"))),
@@ -66,7 +75,7 @@ impl Gpu {
             .unwrap_or(F::Rgba8Unorm);
         let max_texture = device.limits().max_texture_dimension_2d;
         let linear = sampler(&device, true, false);
-        Ok(Gpu { instance, adapter, device, queue, hdr, max_texture, linear, lost })
+        Ok(Gpu { instance, adapter, device, queue, hdr, max_texture, linear, stamps: None, lost })
     }
 
     /// A card can be offered by a driver that then does not work, while another API does.
@@ -82,6 +91,13 @@ impl Gpu {
         #[cfg(target_arch = "wasm32")]
         let _ = (instance, surface, failed);
         Err(message)
+    }
+
+    /// Write down the time on the graphics card, if somebody measures.
+    pub fn stamp(&self, e: &mut wgpu::CommandEncoder, m: Moment) {
+        if let Some(s) = &self.stamps {
+            s.stamp(e, m);
+        }
     }
 
     pub fn is_lost(&self) -> bool {

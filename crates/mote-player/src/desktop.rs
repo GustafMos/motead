@@ -1,5 +1,6 @@
 //! Windows, macOS and Linux: window, devices and the loop.
 
+use crate::gauge::{Gauge, Shown};
 use crate::play::{Play, Session};
 use crate::release::{data_dir, Release};
 use crate::steam::{self, Found};
@@ -132,6 +133,21 @@ struct View {
 }
 
 impl App {
+    /// What test versions show: small from the start in those that were delivered, and behind its key in `mote play`.
+    fn gauge(&self, play: &Play, refresh: u32) -> Option<Gauge> {
+        let w = &play.session.game.world;
+        let project = self.root.as_ref().filter(|r| delivered(r).is_none());
+        let test = self.root.is_some() || w.assets.read(crate::release::TEST).is_some();
+        (test && !play.is_scripted()).then(|| {
+            let mut g = match project {
+                Some(r) => Gauge::new(r.join(".mote"), Shown::Off),
+                None => Gauge::new(crate::release::keep(&w.settings), Shown::Small),
+            };
+            g.refresh = refresh as f64 / 1000.0;
+            g
+        })
+    }
+
     fn open(&mut self, el: &ActiveEventLoop) -> Result<View, String> {
         let game = self.game.take().ok_or("the window was closed")?;
         let s = game.world.settings.clone();
@@ -161,6 +177,7 @@ impl App {
         let mut session = Session::new(game);
         session.renderer = Some(renderer);
         let mut play = Play::new(session, self.options.scripted.take());
+        play.gauge = self.gauge(&play, refresh);
         play.mute = self.options.mute;
         play.steam = self.steam.take();
         if let Some(e) = self.no_steam.take() {
@@ -394,6 +411,9 @@ impl View {
         let hidden = self.hidden();
         if !hidden && !self.play.is_scripted() {
             self.painter.frame(seconds);
+            if let Some(g) = &mut self.play.gauge {
+                g.level = self.painter.level;
+            }
             let level = self.play.session.game.world.detail.map_or(self.painter.level, usize::from);
             if let Some(r) = &mut self.play.session.renderer {
                 r.detail = mote_render::Detail::LEVELS[level];

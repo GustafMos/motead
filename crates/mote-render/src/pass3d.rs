@@ -554,6 +554,7 @@ impl Pass3d {
                 self.run_sprites(&mut p, v.sprites.iter());
             }
         }
+        gpu.stamp(e, crate::timing::Moment::Shadows);
         let white = &tex.get(crate::textures::WHITE).view;
         let mut occlusion = white.clone();
         let t = self.targets.as_ref().unwrap();

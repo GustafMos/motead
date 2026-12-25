@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 pub const PACK: &str = "game.pack";
+/// A file in the pack of a release for testers. Its name keeps it out of what two computers compare to play together.
+pub const TEST: &str = ".test";
 pub const SCRIPTS: &str = if cfg!(windows) { "scripts.dll" } else if cfg!(target_os = "macos") { "scripts.dylib" } else { "scripts.so" };
 /// Folders of a release that brings .NET along.
 pub const ASSEMBLIES: &str = "scripts";
@@ -98,6 +100,12 @@ pub fn data_dir(id: &str) -> PathBuf {
     // The id comes from the game's files and must stay one folder name.
     let id: String = id.chars().map(|c| if c.is_alphanumeric() || ".-_".contains(c) { c } else { '_' }).collect();
     base.join(id.trim_matches('.'))
+}
+
+/// Where a release for developers or testers keeps what it writes for them: `MOTE_KEEP`, or a folder beside the saved games.
+#[cfg(feature = "window")]
+pub fn keep(settings: &mote_core::Settings) -> PathBuf {
+    std::env::var_os("MOTE_KEEP").filter(|v| !v.is_empty()).map_or_else(|| data_dir(&settings.id).join("kept"), Into::into)
 }
 
 /// `main` of a released game.

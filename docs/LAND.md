@@ -139,6 +139,24 @@ Land.Build([
 ]);
 ```
 
+## Wear and fire
+
+`Land.Wear(houses, much)` says how worn houses are, from 0 to 1. The shader of `near_houses` gets the number as
+`custom.x` and draws cracks and fallen plaster with it; at 1 the house is down, and at any distance the land draws ragged walls
+around a heap of rubble in place of it.
+
+`Land.Mark(squares, much)` marks squares of 64 m, such as those a forest fire has reached. The numbers of neighbours flow into
+each other, so the shapes are soft; break their edges up with noise. Shaders read `in.mark`, single trees also `custom.z`.
+Where the mark of a tree is above `0.03 + 0.35 * custom.w` it is drawn as in winter: stem and branches, no leaves. An evergreen
+keeps its cards of needles, and the shader decides what is left on them. So a mark that falls from 1 to 0 over the years lets
+one tree after another turn green again.
+
+```csharp
+Land.Mark([.. burnt.Select(b => (Variant)b.Middle)], [.. burnt.Select(b => (Variant)b.Black)]);
+```
+
+Both are only for the picture: what falls and burns, and what that does to people, is up to the game. Neither is part of saves.
+
 ## Ground around people
 
 Chunks of 128 m are loaded within `reach` of the watched units and given up 128 m farther out, one per

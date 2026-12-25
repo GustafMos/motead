@@ -488,3 +488,71 @@ fn exports_explain_what_they_cannot_do() {
     assert!(file.ends_with(".github/workflows/release.yml"));
     assert!(text.contains("setup-dotnet") && !text.contains("@ENGINE@") && !text.contains("@PROJECT@"));
 }
+
+#[test]
+fn only_a_release_for_testers_measures_itself() {
+    if !ready() || !has("which", &["xdotool"]) {
+        return;
+    }
+    let root = game("coins", "testers/coins");
+    let player = root.join("scripts/Player.cs");
+    let old = std::fs::read_to_string(&player).unwrap();
+    std::fs::write(&player, old.replace("Speed = 150;", "Speed = 150;\n    public override void _Ready() => throw new System.InvalidOperationException(\"the ice broke\");")).unwrap();
+    let scene = std::fs::read_to_string(root.join("main.scene")).unwrap();
+    // The first node of the scene gets a script, if it has none, that says something about the game.
+    std::fs::write(root.join("scripts/About.cs"), "using Mote;\npublic partial class About : Node2D { public string GetDebugText() => \"Coins: 7\\nPlace: here, now\"; }\n").unwrap();
+    let head = scene.lines().next().unwrap().to_string();
+    assert!(!scene.lines().nth(1).unwrap().contains("script"), "{scene}");
+    std::fs::write(root.join("main.scene"), scene.replacen(&head, &format!("{head}\n  script = \"About\""), 1)).unwrap();
+
+    let make = |name: &str, test| {
+        let out = root.join("dist").join(name);
+        export(&root, "linux", &out, &ExportOptions { test, ..Default::default() }).unwrap();
+        out
+    };
+    let (testers, players) = (make("testers", true), make("players", false));
+    let id = |out: &Path| mote_runtime::net::version_of(&mote_runtime::PackAssets::open(std::fs::read(out.join("game.pack")).unwrap().into()).unwrap());
+    assert_eq!(id(&testers), id(&players), "they can play together");
+
+    let mut screen = Command::new("Xvfb").args(["-displayfd", "1", "-screen", "0", "800x600x24", "-nolisten", "tcp"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(screen.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let (_screen, display) = (Stop(screen), format!(":{}", line.trim()));
+    let play = |out: &Path, name: &str| {
+        let (home, keep) = (root.join("home"), root.join(name));
+        std::fs::create_dir_all(&home).unwrap();
+        let mut p = Stop(Command::new(out.join("Coin-Run")).env("DISPLAY", &display).env("HOME", &home).env_remove("XDG_DATA_HOME").env_remove("WAYLAND_DISPLAY").env("MOTE_KEEP", &keep).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+        let x = |args: &[&str]| {
+            let o = Command::new("xdotool").args(args).env("DISPLAY", &display).output().unwrap();
+            assert!(o.status.success(), "xdotool {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        };
+        let window = x(&["search", "--sync", "--onlyvisible", "--pid", &p.0.id().to_string()]).lines().next().unwrap().to_string();
+        x(&["windowfocus", "--sync", &window]);
+        std::thread::sleep(Duration::from_secs(2));
+        x(&["key", "F7"]);
+        x(&["key", "F8"]);
+        // The table begins after ten seconds.
+        std::thread::sleep(Duration::from_secs(13));
+        assert!(p.0.try_wait().unwrap().is_none(), "it still plays");
+        keep
+    };
+    let (keep, nothing) = (play(&testers, "keep"), play(&players, "nothing"));
+    assert!(!nothing.exists(), "a release for players writes none of this");
+    assert_eq!(std::fs::read_to_string(keep.join("shown.txt")).unwrap(), "full");
+    let only = |dir: &str| {
+        let all: Vec<_> = std::fs::read_dir(keep.join(dir)).unwrap().map(|f| f.unwrap().path()).collect();
+        assert_eq!(all.len(), 1, "{all:?}");
+        all[0].clone()
+    };
+    let report = only("reports");
+    let text = std::fs::read_to_string(report.join("report.txt")).unwrap();
+    for part in ["Coin Run", "Pictures a second: ", "Graphics card: ", "Version: 1.2.0", "\nCoins: 7\nPlace: here, now\n", "Errors:", "the ice broke"] {
+        assert!(text.contains(part), "`{part}` is missing in {text}");
+    }
+    assert!(image::open(report.join("picture.png")).unwrap().width() > 100);
+    assert!(mote_core::saves::read_info(&std::fs::read(report.join("report.save")).unwrap()).is_ok());
+    let table = std::fs::read_to_string(only("measured")).unwrap();
+    println!("{table}\n{text}");
+    assert!(table.starts_with("# Coin Run 1.2.0") && table.contains("the ice broke") && table.contains("Coins: 7; Place: here, now"), "{table}");
+}

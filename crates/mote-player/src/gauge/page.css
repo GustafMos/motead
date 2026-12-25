@@ -1,0 +1,18 @@
+:root { font-size: 13px; line-height: 1.35; color: #eceef2; font-variant-numeric: tabular-nums; }
+.dim { color: #a3a9b6; }
+.bad { color: #ff9b7a; }
+.fair { color: #f0cf7d; }
+.corner { position: fixed; right: 12px; bottom: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+.corner.beside { right: 440px; }
+.small, .full, .notice { background: #15171cd9; border-radius: 6px; }
+.small { display: flex; align-items: baseline; gap: 6px; padding: 3px 9px; white-space: nowrap; }
+.small b { font-size: 15px; }
+.full { width: 372px; padding: 9px 11px; }
+.graph { height: 56px; background: #ffffff0d; border-radius: 3px; }
+.part { border-top: 1px solid #ffffff1c; margin-top: 6px; padding-top: 5px; }
+.row { display: flex; gap: 10px; }
+.name { width: 104px; flex-shrink: 0; color: #a3a9b6; }
+.value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notice { max-width: 420px; padding: 8px 12px; border-left: 3px solid #9ccf9f; overflow-wrap: anywhere; }
+.notice .from { font-weight: 600; }
+.notice.bad { border-left-color: #ff9b7a; color: #eceef2; }

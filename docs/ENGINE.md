@@ -38,7 +38,7 @@ Read this first. It explains how the engine is put together and which file to op
 | `mote-runtime` | A game: project folder or pack + world + modules. Hot reload, replay, rewind. |
 | `mote-agent` | Commands for agents, MCP and HTTP server, project check, `.test` runner, playtest with in-game chat, editing scenes while they run (`SCENE_EDIT.md`). |
 | `mote-server` | A game without picture, interface and sound: built without the `view` feature of `mote-runtime`. |
-| `mote-player` | Window, gamepads, sound device; and the browser entry point. |
+| `mote-player` | Window, gamepads, sound device; the browser entry point; speed and errors in test versions (`MEASURING.md`). |
 | `mote-cli` | The `mote` command. |
 | `csharp/` | `Mote.Sdk` (API for scripts), generator, hosts. |
 
@@ -99,6 +99,7 @@ interpolates between ticks, so motion is smooth on any display.
 - `mote-kit` makes houses, ruins, animals and clothed people with a skeleton from a small text: [KIT.md](KIT.md).
 - Files of RSMPS, Blender and Aseprite in a project become pictures, sprite sheets, sound and models by
   themselves; see [OTHER_PROGRAMS.md](OTHER_PROGRAMS.md).
+- Random loot is a `.loot` file and `Loot.Roll(path)`: rarity first, from the top down, then the item. See [LOOT.md](LOOT.md).
 - `Timer`, `Tween` and animation run on game time and stop when paused.
 - 2D shader and 3D shader code is WGSL.
 

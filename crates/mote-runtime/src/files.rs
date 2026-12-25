@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-pub(crate) const TEXT: &[&str] = &["scene", "html", "css", "cs", "toml", "json", "anim", "frames", "tileset", "mat", "env", "wgsl", "md", "test", "csproj"];
+pub(crate) const TEXT: &[&str] = &["scene", "html", "css", "cs", "toml", "json", "anim", "frames", "tileset", "mat", "env", "loot", "wgsl", "md", "test", "csproj"];
 
 pub(crate) fn ext(path: &str) -> &str {
     path.rsplit_once('.').map_or("", |p| p.1)
