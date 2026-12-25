@@ -48,6 +48,8 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.build", sig: "(works: List)", doc: "What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with `kind`: \"road\" or \"track\" with `points` along its middle and `width`, or `widths` at the points (towards 0 it fades into the ground); roads that meet become one surface, also with those of the land; \"floor\" with `position`, `size` and `turn` in degrees, level ground for a house at the height of the position; \"clear\" with the same, where no trees, boulders and crops are; \"paved\" too, set with stones as in a town. Part of saves." },
     GlobalDef { name: "land.road_near", sig: "(point: Vec3, radius: Float) -> Map", doc: "The nearest place on the middle of a road or street of the land itself, not of what was built: `position`, `along` (its direction), `width`, `kind` (\"road\" or \"track\"). Empty when there is none so near." },
     GlobalDef { name: "land.trees", sig: "(point: Vec3, radius: Float) -> List", doc: "Trees as maps: id, kind, position, size. Felled ones are left out." },
+    GlobalDef { name: "land.flora", sig: "(point: Vec3, radius: Float) -> List", doc: "Patches of the wild plants with names whose middle is that near, as maps: id, kind, position, radius, plants (how many stand there), season (from and to, in quarters of a year). All of them, in every season and also picked ones." },
+    GlobalDef { name: "land.thin", sig: "(patch: Int, left: Float)", doc: "Draw only this share of a patch of `land.flora`, 0 to 1, because somebody picked the rest. Only for the picture and not part of saves: call it again after loading." },
     GlobalDef { name: "land.remove", sig: "(id: Int)", doc: "Fell a tree for good." },
     GlobalDef { name: "land.route", sig: "(from: Vec3, to: Vec3) -> List", doc: "A way on foot as points about 100 m apart, along roads where that is not much longer. Empty when there is none." },
     GlobalDef { name: "folk.set_kinds", sig: "(kinds: List)", doc: "What kinds of people there are, as maps: team, speed, look, looks (list; each person has one of them besides), pose, colors (list), ghost, size (smallest and largest, as a list), wanders (how often in an hour one at rest sets out). The numbers of the list are the kinds elsewhere." },
@@ -437,6 +439,18 @@ impl Lands {
                     }));
                 }
                 return Ok(list(out));
+            }
+            "land.flora" => {
+                let (p, r) = (point(0)?, a[1].as_f64().clamp(0.0, 600.0));
+                let Some(wild) = &land.recipe.wild else { return Ok(list([0i64; 0])) };
+                return Ok(list(land.flora(p - r, p + r).into_iter().filter(|q| q.at.distance(p) <= r).map(|q| {
+                    let kind = &wild.species[q.kind];
+                    map([("id", q.id.into()), ("kind", kind.name.as_str().into()), ("position", Vec3::new(q.at.x as f32, q.y, q.at.y as f32).into()), ("radius", q.radius.into()), ("plants", (q.plants as i64).into()), ("season", list([kind.season.0, kind.season.1]))])
+                })));
+            }
+            "land.thin" => {
+                self.view.get_mut().thin(&land, a[0].as_i64(), a[1].as_f32());
+                return Ok(Value::Nil);
             }
             "land.show_house" => {
                 let id = u32::try_from(a[0].as_i64()).ok().filter(|i| (*i as usize) < land.houses.len()).ok_or_else(|| format!("{func}: there is no house {}", a[0].as_i64()))?;
