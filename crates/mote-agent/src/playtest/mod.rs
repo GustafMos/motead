@@ -608,7 +608,7 @@ impl Playtest {
         json!({
             "open": self.open, "busy": self.link.busy.clone().unwrap_or_default(), "status": status, "lines": lines, "writing": self.writing, "toasts": toasts,
             "banner": banner, "help": self.t < self.help_until && !self.open && self.noting.is_none() && !self.inspecting, "noting": self.noting, "inspect": inspect, "box": rect,
-            "trouble": self.link.trouble, "attached": self.target.as_ref().map(|t| t.path.clone()), "pausing": self.pausing,
+            "trouble": self.link.trouble, "together": s.game.before_a_change(), "attached": self.target.as_ref().map(|t| t.path.clone()), "pausing": self.pausing,
             "placeholder": if self.link.busy.is_some() { "Say more" } else { "Talk to Claude" },
             "dictate": if cfg!(windows) { "press Win+H and talk" } else if cfg!(target_os = "macos") { "press the microphone key, or Control twice" } else { "use the dictation of your system" },
         })

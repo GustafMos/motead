@@ -166,7 +166,7 @@ pub trait Module {
     fn placed(&self, _w: &World, _node: NodeId, _alpha: f32, _out: &mut Vec<crate::draw::Placed>) {}
     /// Meshes of its own that `node` shows to a camera at `eye`. What is drawn never changes the game:
     /// a module may keep what it made for this, but nothing else may depend on it.
-    fn made(&self, _w: &World, _node: NodeId, _eye: glam::Vec3, _out: &mut Vec<crate::draw::Made>) {}
+    fn made(&self, _w: &World, _node: NodeId, _eye: glam::Vec3, _fine: f32, _out: &mut Vec<crate::draw::Made>) {}
     /// What `save` gives is the same for all players of a shared game.
     fn shared(&self) -> bool {
         false
@@ -467,10 +467,10 @@ impl World {
         out
     }
     /// Meshes that modules made for a node; see [`Module::made`].
-    pub fn made(&self, node: NodeId, eye: glam::Vec3) -> Vec<crate::draw::Made> {
+    pub fn made(&self, node: NodeId, eye: glam::Vec3, fine: f32) -> Vec<crate::draw::Made> {
         let mut out = vec![];
         for m in self.modules.iter().flatten() {
-            m.made(self, node, eye, &mut out);
+            m.made(self, node, eye, fine, &mut out);
         }
         out
     }
@@ -1465,14 +1465,18 @@ impl World {
         if let Some(r) = self.resource_cache.borrow().get(&key) {
             return r.clone();
         }
-        let r = (|| {
-            let bytes = self.assets.read(path).ok_or_else(|| format!("resource file `{path}` not found"))?;
-            let text = std::str::from_utf8(&bytes).map_err(|_| format!("{path}: not UTF-8 text"))?;
-            let json = serde_json::from_str(&strip_comments(text)).map_err(|e| format!("{path}: {e}"))?;
-            resource_def(schema).ok_or("unknown resource schema")?.check(Value::from_json(&json)).map_err(|e| format!("{path}: {e}"))
-        })();
+        let r = self.read_resource(path, schema);
         self.resource_cache.borrow_mut().insert(key, r.clone());
         r
+    }
+
+    /// The same without keeping it, for whoever keeps something smaller made from it: a large mesh takes
+    /// twenty times the room as values.
+    pub fn read_resource(&self, path: &str, schema: &str) -> Result<Value, String> {
+        let bytes = self.assets.read(path).ok_or_else(|| format!("resource file `{path}` not found"))?;
+        let text = std::str::from_utf8(&bytes).map_err(|_| format!("{path}: not UTF-8 text"))?;
+        let json = serde_json::from_str(&strip_comments(text)).map_err(|e| format!("{path}: {e}"))?;
+        resource_def(schema).ok_or("unknown resource schema")?.check(Value::from_json(&json)).map_err(|e| format!("{path}: {e}"))
     }
 
     // ------------------------------------------------------------ scenes

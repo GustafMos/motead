@@ -111,6 +111,10 @@ A light with `shadow_enabled` is stopped by occluders:
   and `grain`, as of film. All of them cost next to nothing. Finer edges cost more: `msaa` and `scale_3d` above 1. The
   latter stops at the pixels of a 4K screen, and is the first thing `Renderer::detail` takes away.
 - The sky lights the scene and shows in reflections. `physical` follows the first sun.
+- A `gradient` sky can show weather: `sky_clouds` (0.3 a fine day, 1 a closed ceiling), `sky_sun` (the disc and glow of the first
+  sun, or a moon when that is weak) and `sky_stars`. For a wide view set `fog_sky` to 1: haze then has the color of the
+  sky behind it, warm near a low sun, and turns near hills bluer before far ones get pale. A clear day is a `fog_density` around 0.0001.
+- `show` in the environment draws `color` or `normals` instead of light, for making pictures of models.
 - `ssao_intensity` darkens ambient light in corners, not direct light.
 - `blend` and `add` materials are sorted by their centers and cast no shadows.
 - A `BoneAttachment3D` directly under a `Model3D` follows the bone `bone_name`, and what is under it
@@ -141,7 +145,7 @@ On a model of a file, `"keep": true` leaves its colors and images as they are an
 
 Colors are linear here. `SurfaceIn`: `world_position`, `local_position`, `normal`, `view`, `uv`,
 `color`, `screen_uv`, `depth`, `time`. `Surface`: `albedo`, `alpha`, `metallic`, `roughness`, `normal`,
-`emission`, `occlusion`. Helpers: `noise3`, `fbm3`, `hash3`. Displaced meshes are culled by their
+`emission`, `occlusion`, `specular`, `veil`. Helpers: `noise3`, `fbm3`, `hash3`. Displaced meshes are culled by their
 original bounds, and their normals stay.
 
 `displace` works in the mesh's own space. `place_in_world(position)` tells where a point stands in the world,
@@ -165,6 +169,21 @@ their shadow stays whole, unless `reveal_light` lets some of the sun through:
 fn surface(in: SurfaceIn, base: Surface) -> Surface {
     var s = base;
     s.alpha = min(s.alpha, 1.0 - revealed(in.world_position) * step(0.15, noise3(in.world_position * 9.0)));
+    return s;
+}
+```
+
+For a whole wall or roof that thins out like mist, set `s.veil`: 0 is solid, 1 is gone, and everything between is
+smooth, without dots. Only the nearest layer of what is veiled stays as a trace, so the inside of a house does not
+shine through its own roof. `hiding(at, reach)` fits it: 1 and more in the middle of an opening, falling softly to 0
+at `reach` (up to 4) times the radius, and openings near each other flow together. The veil works within four radii
+of a place in `Camera3D.reveal`; the shadow stays whole.
+
+```wgsl
+fn surface(in: SurfaceIn, base: Surface) -> Surface {
+    var s = base;
+    let cloud = noise3(in.world_position * 0.5) - 0.5;
+    s.veil = 0.92 * smoothstep(0.1, 0.6, hiding(in.world_position, 3.0) + 0.5 * cloud);
     return s;
 }
 ```
@@ -211,6 +230,7 @@ Nothing to do for these; they work with every `.glb` and `.gltf` as it is.
   A mesh made by a script or a `.mesh` file can bring its own: put what is always seen first and the fine parts
   last, such as the single tiles of a roof, and say `"far": [{"count": 3000, "off": 0.04}]`. From where 0.04
   metres are less than `model_error` pixels, only the first 3000 indices are drawn.
+  Shadow maps take the simpler version sooner, from 2.5 times that error.
 - **Pieces that repeat are cheap.** The same mesh in many nodes, or written several times into one file,
   is kept once and drawn together.
 - **Soft shade is worked out once** for models named in `mote.toml`: corners, eaves and the ground under
@@ -242,12 +262,17 @@ iridescence, are left out unless the file calls them required, which is an error
   buffers, bulk data in float textures. Four samples of MSAA at most there.
 - In a browser use the `_async` functions, and call `recover().await` when `is_lost()`. Native
   programs recover by themselves in `render`.
-- `Renderer::detail` takes 3D work away on slow devices (`Detail::LEVELS`: resolution, MSAA, shadows, ambient
-  occlusion). Players choose the level by themselves; a game can fix it with `tree.set_detail`, in C#
-  `Engine.Detail` (0 everything, 4 the least, -1 as the computer allows). On a desktop a step down that does not make
-  frames shorter is taken back. The web page starts at level 3 on phones. It takes more away while half of the frames take
+- `Renderer::detail` takes 3D work away on slow devices (`Detail::LEVELS`: resolution, MSAA, ambient occlusion,
+  size, number and reach of the sun's shadow maps, simpler shapes). Players choose the level by themselves; a game can fix
+  it with `tree.set_detail`, in C# `Engine.Detail` (0 everything, 4 the least, -1 as the computer allows), and pictures
+  without a window follow that too. On a desktop the aim is 50 pictures a second. Steps down that do not make frames
+  shorter are taken back, and after three pictures in a row of over 100 ms everything goes at once and comes back step by
+  step. The web page starts at level 3 on phones. It takes more away while half of the frames take
   over 40 ms and drawing, not the game, is what takes them, and gives it back when there is time again.
 - A WebGL context that was taken away and given back needs `recover_on(canvas)`, because nothing of the old one works.
+- Shadow maps of the sun begin where the nearest visible thing is, so a camera high above the ground wastes none on air.
+  They draw shapes as coarse as their texels allow, and nothing smaller than one. `Stats` has the triangles that go into
+  them, `Renderer::memory` the megabytes on the graphics card.
 - `shadow_resolution` is limited to half of the largest texture.
 - One sun casts shadows. No reflections of the scene itself, only of the sky.
 

@@ -38,6 +38,8 @@ struct Loaded {
     types: String,
     /// Asks how far away the solid things behind it are.
     depth: bool,
+    /// Thins out in front of what should stay in sight.
+    veil: bool,
 }
 
 /// Compiled variants of one template. A variant is a file plus the types of its parameters.
@@ -72,7 +74,7 @@ impl Shaders {
             panic!("engine shader, line {line}: {e}\n{}", src.lines().nth(line.saturating_sub(1)).unwrap_or(""));
         }
         let module = compile(device, &src);
-        Shaders { template, list: vec![Loaded { module, path: "".into(), types: String::new(), depth: false }], by_key: HashMap::new(), versions: vec![0] }
+        Shaders { template, list: vec![Loaded { module, path: "".into(), types: String::new(), depth: false, veil: false }], by_key: HashMap::new(), versions: vec![0] }
     }
 
     pub fn module(&self, id: ShaderId) -> &wgpu::ShaderModule {
@@ -80,6 +82,9 @@ impl Shaders {
     }
     pub fn reads_depth(&self, id: ShaderId) -> bool {
         self.list[id as usize].depth
+    }
+    pub fn veils(&self, id: ShaderId) -> bool {
+        self.list[id as usize].veil
     }
     pub fn version(&self, id: ShaderId) -> u32 {
         self.versions[id as usize]
@@ -99,8 +104,8 @@ impl Shaders {
         let (path, types) = &key;
         let old = self.list.iter().position(|l| l.path == *path && l.types == *types);
         let id = match self.build(device, w, path, types) {
-            Ok((module, depth)) => {
-                let new = Loaded { module, path: path.clone(), types: types.clone(), depth };
+            Ok((module, depth, veil)) => {
+                let new = Loaded { module, path: path.clone(), types: types.clone(), depth, veil };
                 match old {
                     Some(i) => {
                         self.list[i] = new;
@@ -123,7 +128,7 @@ impl Shaders {
         id as ShaderId
     }
 
-    fn build(&self, device: &wgpu::Device, w: &World, path: &str, types: &str) -> Result<(wgpu::ShaderModule, bool), String> {
+    fn build(&self, device: &wgpu::Device, w: &World, path: &str, types: &str) -> Result<(wgpu::ShaderModule, bool, bool), String> {
         let bytes = w.assets.read(path).ok_or_else(|| {
             let files = w.assets.list();
             let hint = mote_core::registry::suggest(path, files.iter().map(String::as_str).filter(|f| f.ends_with(".wgsl"))).map(|s| format!(" Did you mean `{s}`?")).unwrap_or_default();
@@ -132,7 +137,7 @@ impl Shaders {
         let user = std::str::from_utf8(&bytes).map_err(|_| format!("{path}: not UTF-8 text"))?;
         let user = &with_includes(path, user, &|p| w.assets.read(p).and_then(|b| String::from_utf8(b.to_vec()).ok()))?;
         let src = checked(&self.template, types, path, user)?;
-        Ok((compile(device, &src), user.contains("scene_depth(") || user.contains("distance_behind(")))
+        Ok((compile(device, &src), user.contains("scene_depth(") || user.contains("distance_behind("), user.contains(".veil")))
     }
 
     /// Compile a changed file again when it is next used.

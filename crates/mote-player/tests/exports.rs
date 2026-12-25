@@ -182,6 +182,14 @@ fn a_release_for_developers_can_be_changed_while_it_runs() {
         assert!(r.files.contains_key(f), "{f} is missing");
     }
     assert!(!r.files.keys().any(|f| f.ends_with("tiles.txt") || f.ends_with(".pack")));
+    // Whoever has it can play with those who have the release for players.
+    std::fs::write(root.join("shelf.json"), "{}").unwrap();
+    let players = root.join("dist/players");
+    export(&root, "linux", &players, &ExportOptions::default()).unwrap();
+    let (theirs, mine) = (mote_runtime::PackAssets::open(std::fs::read(players.join("game.pack")).unwrap().into()).unwrap(), mote_runtime::assets::DirAssets(out.join("project")));
+    assert_eq!(mote_runtime::net::deciding_files(&theirs), mote_runtime::net::deciding_files(&mine));
+    assert_eq!(mote_runtime::net::version_of(&theirs), mote_runtime::net::version_of(&mine));
+    std::fs::remove_file(root.join("shelf.json")).unwrap();
     let replay = recording(&root);
     assert_eq!(verify(&out, &replay, Some(&root), None).unwrap().hashes, replay.hashes);
 

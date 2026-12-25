@@ -1,4 +1,4 @@
-use mote_core::glam::Vec3;
+use mote_core::glam::{Mat4, Vec3};
 use mote_core::{AssetSource, MemoryAssets, Value};
 use mote_model::crowd::{Cast, Unit};
 use mote_model::load;
@@ -82,4 +82,27 @@ fn wrong_moves_are_explained() {
     for part in ["Did you mean `idle`?", "`swim`", "`aim` is not the number", "`speeed`"] {
         assert!(all.contains(part), "{part} is missing in\n{all}");
     }
+}
+
+/// Whoever holds something keeps the hand closed, whatever the arm does.
+#[test]
+fn hands_stay_closed_around_what_they_hold() {
+    let (mut cast, _) = Cast::new(robot(), &json(r#"{"0": {"stand": "idle", "walk": "walk"}, "3": "wave"}"#), 0.0, 1.0);
+    assert!(cast.hold(&json(r#"{"ArmR": {"move": "wave", "look": 4}}"#)).is_empty());
+    assert!(cast.hold(&json(r#"{"Paw": {"move": "wave", "look": 4}}"#))[0].contains("no such bone"));
+    cast.hold(&json(r#"{"ArmR": {"move": "wave", "look": 4}}"#));
+    assert_ne!(cast.holds(5), cast.holds(1));
+    let joints = cast.model.skins[0].joints.iter().map(|j| cast.model.nodes[*j].name.clone()).collect::<Vec<_>>();
+    let at = |n: &str| joints.iter().position(|j| j == n).unwrap() * 3;
+    let (upper, lower) = (at("ArmR"), at("ForearmR"));
+    let m = |j: &[[f32; 4]], i: usize| Mat4::from_cols_array_2d(&[j[i], j[i + 1], j[i + 2], [0.0, 0.0, 0.0, 1.0]]).transpose();
+    let between = |j: &[[f32; 4]]| m(j, upper).inverse() * m(j, lower);
+    let held = between(&cast.pose((2, 0)).joints);
+    let mut walks = cast.pose((1, 30)).joints.clone();
+    let open = walks.clone();
+    cast.close(1, &mut walks);
+    assert_eq!(walks, open, "empty hands move as they did");
+    cast.close(4, &mut walks);
+    assert!(between(&walks).abs_diff_eq(held, 1e-4) && m(&walks, upper) == m(&open, upper));
+    assert!(!between(&open).abs_diff_eq(held, 1e-3));
 }

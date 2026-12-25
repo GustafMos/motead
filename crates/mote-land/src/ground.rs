@@ -6,6 +6,7 @@
 use crate::bins::{to_line, Bins};
 use crate::built::{Built, Works, BANKS, BLEND};
 use crate::network::Network;
+use crate::old_town::Line;
 use crate::noise::{fbm, hash, lerp, noise, smoothstep, Rng};
 use crate::recipe::{BarrierKind, Layout, Recipe};
 use crate::relief::{blend, mix, Relief, BANK};
@@ -27,6 +28,10 @@ pub struct Land {
     pub streets: Vec<Street>,
     /// Open squares of towns: middle and half size.
     pub squares: Vec<(DVec2, DVec2)>,
+    /// Open blocks with trees in them, the same way.
+    pub parks: Vec<(DVec2, DVec2)>,
+    /// Trams and underground lines.
+    pub lines: Vec<Line>,
     pub houses: Vec<House>,
     pub near_roads: Bins,
     /// Pieces of roads as (road, point).
@@ -151,8 +156,8 @@ impl Land {
         }
         network.mark(&relief);
         let towns = Towns::new(&recipe, &relief, &mut network);
-        let (streets, houses, squares) = (towns.streets, towns.houses, towns.squares);
-        let mut l = Land { recipe, seed, relief, network, streets, squares, houses, near_roads: Bins::default(), road_pieces: vec![], near_streets: Bins::default(), paths: vec![], path_pieces: vec![], near_paths: Bins::default(), one_road: vec![], one_street: vec![], near_rails: Bins::default(), near_houses: Bins::default(), near_sites: Bins::default(), works: RwLock::default() };
+        let (streets, houses, squares, parks, lines) = (towns.streets, towns.houses, towns.squares, towns.parks, towns.lines);
+        let mut l = Land { recipe, seed, relief, network, streets, squares, parks, lines, houses, near_roads: Bins::default(), road_pieces: vec![], near_streets: Bins::default(), paths: vec![], path_pieces: vec![], near_paths: Bins::default(), one_road: vec![], one_street: vec![], near_rails: Bins::default(), near_houses: Bins::default(), near_sites: Bins::default(), works: RwLock::default() };
         for (i, w) in l.network.roads.iter().enumerate() {
             for (k, p) in w.points.windows(2).enumerate() {
                 l.near_roads.add_line(p[0].at, p[1].at, REACH, l.road_pieces.len());
@@ -234,7 +239,7 @@ impl Land {
             let mut town: f32 = 0.0;
             for c in &sites {
                 rough *= smoothstep(0.75, 1.35, c.at.distance(p) as f32 / c.radius).max(0.12);
-                if r.places[c.place].layout == Layout::Streets {
+                if matches!(r.places[c.place].layout, Layout::Streets | Layout::OldTown) {
                     town = town.max(paved(seed, c.at, c.radius, p));
                 }
             }
@@ -450,7 +455,7 @@ impl Land {
             let squares: Vec<_> = self.squares.iter().filter(|q| q.0.distance(c.at) < far).collect();
             for i in covered(c.at - far, c.at + far) {
                 let p = place(i);
-                if r.places[c.place].layout == Layout::Streets {
+                if matches!(r.places[c.place].layout, Layout::Streets | Layout::OldTown) {
                     // Flagstones along the streets and in the square, and yards behind the houses.
                     let open = squares.iter().map(|q| { let d = (p - q.0).abs() - q.1; d.x.max(d.y) as f32 }).fold(FAR, f32::min);
                     s.paved[i] *= 1.0 - smoothstep(3.0, 6.5, s.road[i].min(open + 3.0) + 2.0 * noise(seed ^ 411, p.x / 23.0, p.y / 23.0));
@@ -459,6 +464,16 @@ impl Land {
                     let d = p.distance(c.at) as f32 + 5.0 * noise(seed ^ 412, p.x / 17.0, p.y / 17.0);
                     s.hedge[i] = s.hedge[i].min(d - c.radius * 0.75);
                     s.stony[i] = s.stony[i].max(0.72 * smoothstep(21.0, 11.0, d));
+                }
+            }
+        }
+        for f in &r.floors {
+            if end.x < f.at.0 - f.size.0 || at.x > f.at.0 + f.size.0 || end.y < f.at.1 - f.size.1 || at.y > f.at.1 + f.size.1 {
+                continue;
+            }
+            for i in 0..all {
+                if f.has(place(i)) {
+                    s.height[i] = f.height;
                 }
             }
         }
@@ -670,7 +685,7 @@ impl Land {
                 let deep = if s.river[i] < 2.0 { mid(&s.water, x, z) - h } else { -1.0 }.max(-0.15 - h);
                 let rise = (s.height[i + 1] - s.height[i]).abs().max((s.height[i + n] - s.height[i]).abs()).max((s.height[i + n + 1] - s.height[i]).abs() * 0.7) / STEP as f32;
                 let road = mid(&s.road, x, z);
-                kinds[x + z * size] = if p.x.abs() > half || p.y.abs() > half {
+                kinds[x + z * size] = if p.x.abs() > half || p.y.abs() > half || self.recipe.floors.iter().any(|f| f.has(p)) {
                     SOLID
                 } else if road < 0.0 {
                     b'0'
@@ -791,12 +806,14 @@ impl Land {
                 continue;
             }
             let woods = value(&s.woods, at);
+            // Old trees in the parks of towns.
+            let park = self.parks.iter().any(|q| (at - q.0).abs().cmplt(q.1).all());
             // Single trees in the open, and rows of them where fields meet.
             let hedge = value(&s.hedge, at);
             let alone = if value(&s.wall, at) < 5.0 || value(&s.paved, at) > 0.3 || value(&s.road, at) < 2.5 || value(&s.river, at) < 1.5 || value(&s.height, at) < 0.8 { 0.0 } else if hedge.abs() < 2.0 && value(&s.crop, at) > 0.0 { 0.32 } else if hedge > 0.0 { 0.0 } else {
                 // Groves in the meadows, and company for rivers.
                 0.04 + smoothstep(0.3, 0.75, noise(self.seed ^ 303, at.x / 70.0, at.y / 70.0)) * 0.4 + if value(&s.river, at) < 12.0 { 0.3 } else { 0.0 }
-            };
+            } + if park && value(&s.road, at) > 4.0 { 0.45 } else { 0.0 };
             if rng.f() > (woods * 0.92).max(alone) && old.is_none() {
                 continue;
             }

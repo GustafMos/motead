@@ -50,6 +50,8 @@ pub struct Camera {
     pub area: Vec4,
     /// Places with a radius that should stay in sight. Those without a radius don't count.
     pub reveal: [Vec4; REVEALS],
+    /// How far each of them is open, 0 to 1.
+    pub open: [f32; REVEALS],
     /// How much sunlight comes through what opens for them.
     pub reveal_light: f32,
 }
@@ -79,7 +81,8 @@ impl Camera {
         let v = if orthogonal { fov / 2.0 } else { (fov.to_radians() / 2.0).tan() } * vp.size.y / design.y;
         let mut camera = Camera::new(x, origin, Vec2::new(v * vp.size.x / vp.size.y, v), orthogonal, near, far.max(near * 1.01), (vp.offset, vp.size * vp.scale));
         if let Some(id) = active_camera3(w) {
-            for (to, place) in camera.reveal.iter_mut().zip(w.node(id).v(Camera3D::reveal).as_list()) {
+            for ((to, open), place) in camera.reveal.iter_mut().zip(&mut camera.open).zip(w.node(id).v(Camera3D::reveal).as_list()) {
+                *open = place.as_list().get(4).map_or(1.0, |n| n.as_f32().clamp(0.0, 1.0));
                 // Four numbers are a vector or a list, however they were written.
                 *to = match place {
                     Value::Vec4(v) => *v,
@@ -95,7 +98,7 @@ impl Camera {
         let (_, r, pos) = x.to_scale_rotation_translation();
         let view = Mat4::from_rotation_translation(r, pos).inverse();
         let proj = if orthogonal { directx::orthographic(-half.x, half.x, -half.y, half.y, far, near) } else { directx::perspective(half.y.atan() * 2.0, half.x / half.y, far, near) };
-        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y), reveal: [Vec4::ZERO; REVEALS], reveal_light: 0.0 }
+        Camera { origin, view, view_proj: proj * view, pos, right: r * Vec3::X, up: r * Vec3::Y, forward: r * Vec3::NEG_Z, near, far, orthogonal, half, area: Vec4::new(at.x, at.y, size.x, size.y), reveal: [Vec4::ZERO; REVEALS], open: [1.0; REVEALS], reveal_light: 0.0 }
     }
 
     /// Place in the world.
@@ -128,15 +131,11 @@ impl Camera {
         self.origin + self.view_proj.inverse().project_point3(ndc.extend(depth))
     }
 
-    /// Indices of the simplest version of a chunk that is off by no more than this many target pixels. The direction does not
+    /// Metres by which something may be off when it may be off by so many target pixels. The direction does not
     /// matter, so looking around changes nothing.
-    pub fn level(&self, p: &crate::meshes::Piece, center: Vec3, radius: f32, scale: f32, pixels: f32) -> Range<u32> {
-        if p.levels.is_empty() {
-            return p.full.clone();
-        }
+    pub fn allows(&self, center: Vec3, radius: f32, pixels: f32) -> f32 {
         let d = if self.orthogonal { 1.0 } else { (center.distance(self.pos) - radius).max(self.near) };
-        let metres = pixels * 2.0 * self.half.y * d / self.area.w;
-        p.levels.iter().rev().find(|l| l.0 * scale <= metres).map_or(&p.full, |l| &l.1).clone()
+        pixels * 2.0 * self.half.y * d / self.area.w
     }
 
     /// Target pixels per metre at a point.
@@ -179,6 +178,10 @@ pub struct Env {
     pub top: Vec3,
     pub horizon: Vec3,
     pub ground: Vec3,
+    /// Clouds, sun and stars that are seen in the sky.
+    pub sky_shows: Vec3,
+    /// How much fog takes the color of the sky; above 1 what is shown instead of light: 2 colors, 3 normals.
+    pub fog_sky: f32,
     /// Even light from everywhere, instead of the sky's.
     pub ambient: Option<Vec3>,
     pub ambient_energy: f32,
@@ -193,6 +196,10 @@ pub struct Env {
     pub bloom_threshold: f32,
     pub vignette: f32,
     pub ssao: f32,
+    /// `Detail::land` of the renderer.
+    pub land: f32,
+    /// `Detail::coarse` of the renderer.
+    pub coarse: f32,
     pub contrast: f32,
     pub saturation: f32,
     pub shadow_tint: Vec3,
@@ -238,6 +245,8 @@ impl Env {
             top: color("sky_top"),
             horizon: color("sky_horizon"),
             ground: color("ground_color"),
+            fog_sky: match option("show", &["light", "color", "normals"]) { 0 => num("fog_sky").clamp(0.0, 1.0), k => k as f32 + 1.0 },
+            sky_shows: Vec3::new(num("sky_clouds"), num("sky_sun"), num("sky_stars")).clamp(Vec3::ZERO, Vec3::ONE),
             ambient: (ambient != Vec3::ZERO).then_some(ambient),
             ambient_energy: num("ambient_energy"),
             fog_color: color("fog_color"),
@@ -249,6 +258,8 @@ impl Env {
             bloom_threshold: num("bloom_threshold").max(0.0),
             vignette: num("vignette").clamp(0.0, 1.0),
             ssao: num("ssao_intensity").clamp(0.0, 1.0),
+            land: 1.0,
+            coarse: 1.0,
             contrast: num("contrast").max(0.0),
             saturation: num("saturation").max(0.0),
             shadow_tint: tint("shadow_tint"),
@@ -351,6 +362,11 @@ pub struct Draw {
     pub depth: f32,
     /// Which indices of the mesh.
     pub part: Range<u32>,
+    /// The chunk that `part` belongs to and the size of the largest copy, to choose a shape for each shadow map.
+    pub chunk: u32,
+    pub scale: f32,
+    /// Metres by which the shape may be off.
+    pub off: f32,
 }
 
 /// Some of the ready instances of a `MultiMeshInstance3D`.
@@ -598,7 +614,7 @@ impl Walk<'_> {
             let view = Frustum::new(self.s.cam.view_proj);
             // Shadows of what stands just outside still fall into the picture.
             const SHADOW: f32 = 60.0;
-            for m in self.w.made(id, self.s.cam.eye()) {
+            for m in self.w.made(id, self.s.cam.eye(), self.s.env.land) {
                 let Ok(mesh) = m.mesh.downcast::<mote_model::Mesh>() else { continue };
                 let at = x * Mat4::from_scale_rotation_translation(Vec3::splat(m.at.scale), mote_core::glam::Quat::from_rotation_y(m.at.yaw), m.at.position);
                 let radius = mesh.min.distance(mesh.max) / 2.0 * m.at.scale;
@@ -633,6 +649,8 @@ impl Walk<'_> {
         let casts = n.bool(GeometryInstance3D::cast_shadow);
         let off = self.allowed_error(id);
         let pick = self.sh.pick_id(id);
+        let cam = self.s.cam;
+        let allowed = |center, radius| cam.allows(center, radius, off);
         for f in &batch.flocks {
             let p = &batch.parts[f.part];
             let mut inst = f.flock.insts[f.flock.range.start];
@@ -648,7 +666,7 @@ impl Walk<'_> {
                 mirrored: f.mirrored,
                 casts,
                 depth: (f.center - self.s.cam.pos).dot(self.s.cam.forward),
-                part: self.s.cam.level(&p.chunks[f.chunk], f.center, f.radius, f.scale, off),
+                part: p.chunks[f.chunk].simplest(allowed(f.center, f.radius) / f.scale), chunk: f.chunk as u32, scale: f.scale, off: allowed(f.center, f.radius),
             });
         }
     }
@@ -695,13 +713,14 @@ impl Walk<'_> {
             return;
         }
         let (casts, off, pick) = (n.bool(GeometryInstance3D::cast_shadow), self.allowed_error(id), self.sh.pick_id(id));
+        let metres = self.s.cam.allows(heap.center, heap.radius, off);
         for (p, insts) in parts.iter().zip(&heap.insts) {
             let mut inst = insts[0];
             inst.ids[0] = pick;
-            for c in p.chunks.iter() {
+            for (i, c) in p.chunks.iter().enumerate() {
                 self.s.draws.push(Draw {
                     inst, many: (heap.count > 1).then(|| Flock { insts: insts.clone(), range: 0..heap.count }), mesh: p.mesh, material: p.material, center: heap.center, radius: heap.radius, skinned: false, mirrored: false, casts,
-                    depth: (heap.center - self.s.cam.pos).dot(self.s.cam.forward), part: self.s.cam.level(c, heap.center, heap.radius, heap.scale, off),
+                    depth: (heap.center - self.s.cam.pos).dot(self.s.cam.forward), part: c.simplest(metres / heap.scale), chunk: i as u32, scale: heap.scale, off: metres,
                 });
             }
         }
@@ -710,7 +729,7 @@ impl Walk<'_> {
     /// Pixels by which a simpler version of a node's mesh may be off.
     fn allowed_error(&self, id: NodeId) -> f32 {
         let bias = self.w.node(id).f32(GeometryInstance3D::lod_bias);
-        if bias > 0.0 { self.w.settings.render.model_error / bias } else { 0.0 }
+        if bias > 0.0 { self.w.settings.render.model_error * self.s.env.coarse / bias } else { 0.0 }
     }
 
     fn push(&mut self, id: NodeId, parts: &[crate::meshes::NodePart], x: Mat4, tint: Vec4) {
@@ -719,8 +738,9 @@ impl Walk<'_> {
         let pick = self.sh.pick_id(id);
         let mirrored = x.determinant() < 0.0;
         let scale = largest_axis(&x);
-        for (p, c) in parts.iter().flat_map(|p| p.chunks.iter().map(move |c| (p, c))) {
+        for (p, i, c) in parts.iter().flat_map(|p| p.chunks.iter().enumerate().map(move |(i, c)| (p, i, c))) {
             let center = x.transform_point3(c.center);
+            let metres = self.s.cam.allows(center, c.radius * scale, off);
             self.s.draws.push(Draw {
                 inst: MeshInst { m: rows(x), albedo: (p.albedo * tint).into(), emission: p.emission.extend(p.metallic).into(), more: [p.roughness, 0.0, 0.0, 0.0], ids: [pick, 0, 0, 0] },
                 many: None,
@@ -732,7 +752,7 @@ impl Walk<'_> {
                 mirrored,
                 casts,
                 depth: (center - self.s.cam.pos).dot(self.s.cam.forward),
-                part: self.s.cam.level(c, center, c.radius * scale, scale, off),
+                part: c.simplest(metres / scale), chunk: i as u32, scale, off: metres,
             });
         }
     }

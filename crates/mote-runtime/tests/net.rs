@@ -113,6 +113,9 @@ impl Table {
         t
     }
     fn sit(&mut self, dir: &Path, i: usize) {
+        self.sit_with(dir, i, clock);
+    }
+    fn sit_with(&mut self, dir: &Path, i: usize, clock: fn() -> f64) {
         let mut g = Game::open(dir, Options { clock, seed: Some(100 + i as u64), snapshot_every: 600, ..Default::default() }).unwrap();
         let net = self.net.clone();
         g.set_wires(Rc::new(move |_| Ok(Box::new(net.wire(&format!("key{i}"))))));
@@ -350,4 +353,116 @@ fn a_poor_connection_hardly_shows() {
         assert!(still < most && furthest < 60, "{name}: {still}, {furthest}");
         t.agree();
     }
+}
+
+/// The clock of a computer on which each look at it finds more time gone than there is for catching up.
+fn slow_clock() -> f64 {
+    if SLOW.with(|s| s.get()) {
+        LATE.with(|l| l.set(l.get() + 13.0));
+    }
+    clock() + LATE.with(|l| l.get())
+}
+thread_local!(static SLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+thread_local!(static LATE: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) });
+
+/// A guest whose computer is too slow for the game: all play at the speed that it can hold, evenly, and it stays near.
+/// A short halt, such as for loading something, is hardly felt by the others.
+#[test]
+fn a_slow_computer_sets_the_pace() {
+    let dir = project("slow");
+    for delay in [2.0, 80.0] {
+        let mut t = Table::new(&dir, 1, Weather { delay, ..Default::default() });
+        t.sit_with(&dir, 1, slow_clock);
+        t.open();
+        t.join(1);
+        t.run(600);
+        // Time goes on by one tick, and the guest makes one tick at most.
+        let pass = |t: &mut Table, guest: bool| {
+            NOW.with(|n| n.set(n.get() + 1000.0 / 60.0));
+            t.net.pass(1000.0 / 60.0);
+            for (i, g) in t.games.iter_mut().enumerate().filter(|(i, _)| *i == 0 || guest) {
+                LATE.with(|l| l.set(0.0));
+                let was = g.world.beat();
+                g.step(vec![]);
+                assert!(i == 0 || g.world.beat() <= was + 1 || !SLOW.with(|s| s.get()));
+                g.session_mut().unwrap().settle();
+            }
+        };
+        // Three where the host could make five.
+        SLOW.with(|s| s.set(true));
+        let (mut far, mut halt, mut longest) = (0, 0, 0);
+        let begin = t.games[0].world.beat();
+        for k in 0..3600 {
+            let was = t.games[0].world.beat();
+            pass(&mut t, k % 5 % 2 == 0);
+            if k >= 600 {
+                far = far.max(t.games[0].world.beat() - t.games[1].world.beat());
+                halt = if t.games[0].world.beat() == was { halt + 1 } else { 0 };
+                longest = longest.max(halt);
+            }
+        }
+        let speed = (t.games[0].world.beat() - begin) as f64 / 3600.0;
+        println!("{delay} ms: at most {far} beats behind, {speed:.2} of the speed, {longest} ticks still at once");
+        assert!(far < 110 && longest <= 2 && (0.57..0.66).contains(&speed), "{far} {longest} {speed}");
+        SLOW.with(|s| s.set(false));
+        LATE.with(|l| l.set(0.0));
+        // Fast again: soon nothing is held back any more.
+        t.run(300);
+        let waited = |t: &Table| t.games[0].session().unwrap().stats.waited;
+        let before = waited(&t);
+        t.run(300);
+        assert_eq!(waited(&t), before);
+        // One second without the guest.
+        (0..60).for_each(|_| pass(&mut t, false));
+        t.run(240);
+        let held = waited(&t) - before;
+        println!("{delay} ms: a second away costs the host {held} ticks");
+        assert!(held < 25, "{held}");
+        t.agree();
+    }
+}
+
+/// Whose game has other files is told so, and with which number of the version.
+#[test]
+fn another_version_is_named() {
+    let (one, two, three) = (project("v1"), project("v2"), project("v3"));
+    std::fs::write(two.join("mote.toml"), format!("{TOML}version = \"0.2.0\"\n")).unwrap();
+    std::fs::write(three.join("note.txt"), "changed").unwrap();
+    let mut t = Table::new(&one, 1, Weather::default());
+    t.sit(&two, 1);
+    t.sit(&three, 2);
+    // What only developers have beside the game is no difference.
+    std::fs::write(project("v4").join("shelf.json"), "{}").unwrap();
+    t.sit(&Path::new(env!("CARGO_TARGET_TMPDIR")).join("v4"), 3);
+    t.open();
+    (1..4).for_each(|i| t.join(i));
+    t.run(120);
+    let said = |t: &Table, i: usize| t.games[i].world.input.link.text.clone();
+    assert!(said(&t, 1).contains("this is version 0.2.0"), "{}", said(&t, 1));
+    assert!(said(&t, 2).contains("one of them was changed"), "{}", said(&t, 2));
+    assert_eq!(t.state(3), "playing", "{}", said(&t, 3));
+}
+
+/// Somebody changes the game while others play along: both are told why the shared game ends, and nobody can come back.
+#[test]
+fn a_change_ends_the_shared_game() {
+    let dir = project("changed");
+    let mut t = Table::new(&dir, 1, Weather::default());
+    t.sit(&project("changed_guest"), 1);
+    assert!(t.games[0].before_a_change().is_none(), "this one is never played with others by its own scripts");
+    t.open();
+    t.join(1);
+    t.run(120);
+    assert_eq!(t.state(1), "playing");
+    assert!(t.games[0].before_a_change().unwrap().contains("playing along"));
+    std::fs::write(dir.join("note.txt"), "changed").unwrap();
+    t.games[0].poll_changes(None);
+    t.run(30);
+    let said = |t: &Table, i: usize| (t.state(i), t.games[i].world.input.link.text.clone());
+    assert!(said(&t, 0).0 == "alone" && said(&t, 0).1.contains("You changed the game"), "{:?}", said(&t, 0));
+    assert!(said(&t, 1).0 == "alone" && said(&t, 1).1.contains("The host changed the game"), "{:?}", said(&t, 1));
+    t.open();
+    t.join(1);
+    t.run(60);
+    assert!(said(&t, 1).1.contains("one of them was changed"), "{:?}", said(&t, 1));
 }

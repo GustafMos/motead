@@ -71,6 +71,9 @@ struct Hosting {
     /// Fingerprints of recent checks.
     checks: VecDeque<(u64, BTreeMap<String, u64>)>,
     squeezing: Vec<(Vec<Peer>, u64, mpsc::Receiver<Vec<u8>>)>,
+    /// How much of its speed the game gives up for a computer that cannot keep up, 0..1, and what is owed of it.
+    drag: f64,
+    owed: f64,
 }
 
 #[derive(Default)]
@@ -132,7 +135,7 @@ impl Session {
             told_at: 0.0,
             beacon: None,
             beacon_tried: false,
-            role: Role::Host(Hosting { options, most, guests: vec![], strangers: vec![], banned: vec![], pending: vec![], orders: vec![], sent_to: w.beat(), checks: VecDeque::new(), squeezing: vec![] }),
+            role: Role::Host(Hosting { options, most, guests: vec![], strangers: vec![], banned: vec![], pending: vec![], orders: vec![], sent_to: w.beat(), checks: VecDeque::new(), squeezing: vec![], drag: 0.0, owed: 0.0 }),
             wire,
             id,
             epoch: 1,
@@ -279,14 +282,14 @@ impl Session {
             let known = self.link.players.iter().find(|p| p.key == key && !key.is_empty()).map(|p| p.seat);
             let free = (0..h.most).find(|s| self.link.players.iter().all(|p| p.seat != *s));
             let why = if protocol != PROTOCOL || game != self.id.game || version != self.id.version {
-                Some("The host has another version of the game. Both need the same one.")
+                Some(other_version(&self.id.version, &version))
             } else if h.guests.len() + 1 >= h.most as usize || known.or(free).is_none() {
-                Some("The game is full.")
+                Some("The game is full.".into())
             } else {
                 None
             };
             if let Some(why) = why {
-                self.send(peer, Lane::Now, &Message::Refused { why: why.into() });
+                self.send(peer, Lane::Now, &Message::Refused { why });
                 return self.wire.close(peer);
             }
             // The same computer again, before the old connection was known to be dead.
@@ -509,9 +512,15 @@ impl Session {
         match &mut self.role {
             Role::Host(h) => {
                 let rate = w.settings.tick_rate as u64;
-                let behind = h.guests.iter().filter(|g| g.playing).map(|g| w.beat().saturating_sub(g.done)).max().unwrap_or(0);
-                // A guest that cannot keep up slows the game for all, first to half speed, then until it is back.
-                if behind > rate * 3 && (w.tick % 2 == 0 || behind > rate * 8) {
+                // A guest that cannot keep up slows the game for all, to the speed that it can hold, so that it stays a
+                // second behind and not many. What passes, such as a moment of loading, is over before much is felt.
+                let far = |g: &Guest| w.beat().saturating_sub(g.done) as f64 / rate as f64 - self.wire.ping(g.peer).unwrap_or(0).min(1000) as f64 / 1000.0 * 1.5;
+                let behind = h.guests.iter().filter(|g| g.playing).map(far).fold(0.0, f64::max);
+                let wanted = ((behind - 0.8) / 0.7).clamp(0.0, 0.9);
+                h.drag += (wanted - h.drag) / (rate as f64 * if wanted > h.drag { 1.0 } else { 0.2 });
+                h.owed += if behind > 8.0 { 1.0 } else if h.drag > 0.02 { h.drag } else { 0.0 };
+                if h.owed >= 1.0 {
+                    h.owed -= 1.0;
                     self.stats.waited += 1;
                     out.push(InputEvent::Waiting);
                     return out;
@@ -712,13 +721,29 @@ impl Session {
     }
 
     /// End it for this computer. What remains to be told to the game is in [`Session::farewell`].
+    /// This computer's game was changed while it runs. Those who play along cannot follow.
+    pub fn became(&mut self, id: Identity) {
+        if self.id == id {
+            return;
+        }
+        self.id = id;
+        match &self.role {
+            // Nobody is there yet; whoever comes is compared with what the game is now.
+            Role::Host(h) if h.guests.is_empty() => {}
+            Role::Host(_) => self.end("You changed the game, so it is another version now, and the shared game ended.", "The host changed the game while playing, so it is another version now. Both need the same one."),
+            Role::Guest(_) => self.leave("You changed the game, so it is another version now, and you left the shared game."),
+        }
+    }
     pub fn leave(&mut self, why: &str) {
+        self.end(why, "");
+    }
+    fn end(&mut self, why: &str, others: &str) {
         let to: Vec<Peer> = match &self.role {
             Role::Host(h) => h.guests.iter().map(|g| g.peer).chain(h.strangers.iter().map(|s| s.0)).collect(),
             Role::Guest(g) => g.host.into_iter().collect(),
         };
         for p in to {
-            self.send(p, Lane::Now, &Message::Bye { why: String::new() });
+            self.send(p, Lane::Now, &Message::Bye { why: others.into() });
             self.wire.close(p);
         }
         (self.link.state, self.link.text) = ("alone".into(), why.into());
@@ -766,6 +791,15 @@ fn total(parts: &BTreeMap<String, u64>) -> u64 {
         let h = k.bytes().fold(h, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
         (h.rotate_left(23) ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15)
     })
+}
+
+/// What a guest is told whose game is not the host's. A version begins with the number that players know.
+fn other_version(host: &str, guest: &str) -> String {
+    let number = |v: &str| v.split_whitespace().next().unwrap_or("").chars().filter(|c| !c.is_control()).take(24).collect::<String>();
+    match (number(host), number(guest)) {
+        (h, g) if h == g => format!("Both have version {h} of the game, but one of them was changed while playing or editing. Both need the same one, without changes."),
+        (h, g) => format!("The host has version {h} of the game, and this is version {g}. Both need the same one."),
+    }
 }
 
 /// Who closes the window has left on purpose, and the others need not wait for them.
