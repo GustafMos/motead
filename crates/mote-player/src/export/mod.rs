@@ -38,6 +38,9 @@ pub struct ExportOptions {
     /// For developers, never for players. Web: keep `window.mote` for agents. Windows, macOS and Linux: the project as open
     /// files, with the chat, the agent server and hot reload of `mote play`, on computers without the engine and the SDK.
     pub dev: bool,
+    /// Windows, macOS and Linux: a release for testers. It shows its speed and errors, and writes reports
+    /// (docs/MEASURING.md); otherwise it is one for players.
+    pub test: bool,
     /// Web: on claude.ai, the owner of the page can talk to Claude while playing.
     pub talk: bool,
     /// Also write one archive with everything.
@@ -220,10 +223,13 @@ fn texts(root: &Path, all: &[String]) -> Vec<String> {
 }
 
 /// The files a player needs, as one pack.
-fn pack(root: &Path, settings: &Settings, notes: &mut Vec<String>) -> Result<Vec<u8>, String> {
+fn pack(root: &Path, settings: &Settings, test: bool, notes: &mut Vec<String>) -> Result<Vec<u8>, String> {
     let mut files = files(root, settings, false, notes)?;
     // Stands for the scripts when two computers compare whether they have the same game.
     files.insert(mote_runtime::net::SCRIPTS_ID.into(), mote_runtime::net::scripts_id(&DirAssets(root.into())).into_bytes());
+    if test {
+        files.insert(crate::release::TEST.into(), vec![]);
+    }
     Ok(mote_runtime::build_pack(files.iter().map(|(n, d)| (n.as_str(), d.as_slice()))))
 }
 

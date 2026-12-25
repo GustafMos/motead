@@ -86,6 +86,9 @@ pub struct Play {
     /// The connection to Steam, for games that have one.
     #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
     pub steam: Option<std::rc::Rc<std::cell::RefCell<mote_steam::Client>>>,
+    /// What a test version shows about itself.
+    #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+    pub(crate) gauge: Option<crate::gauge::Gauge>,
     #[cfg(feature = "tools")]
     pub(crate) tools: crate::tools::Tools,
 }
@@ -105,6 +108,8 @@ impl Play {
             shown: 0,
             #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
             steam: None,
+            #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+            gauge: None,
             #[cfg(feature = "tools")]
             tools: Default::default(),
         };
@@ -117,6 +122,10 @@ impl Play {
     /// Input for the next tick. Positions are in design pixels; see [`Play::at`].
     pub fn input(&mut self, e: InputEvent) {
         if self.scripted.is_some() {
+            return;
+        }
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if self.gauge.as_mut().is_some_and(|g| g.event(&self.session.game.world.settings, &e)) {
             return;
         }
         #[cfg(all(feature = "tools", not(target_arch = "wasm32")))]
@@ -247,6 +256,10 @@ impl Play {
     pub fn frame(&mut self, seconds: f64, draw: bool) -> Result<(), String> {
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
         self.ask_steam();
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if let Some(g) = &mut self.gauge {
+            g.begin(&mut self.session, seconds);
+        }
         #[cfg(feature = "tools")]
         self.tools.before(&mut self.session, seconds);
         let due = match &self.scripted {
@@ -266,13 +279,22 @@ impl Play {
                 break;
             }
         }
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        let ticked = clock();
         #[cfg(feature = "tools")]
         self.tools.after(&mut self.session, seconds);
         #[cfg(all(feature = "tools", not(target_arch = "wasm32")))]
         scene_edit::update(&mut self.session, seconds);
         crash::sync(&self.session.game);
         self.show_log();
-        if draw { self.draw() } else { Ok(()) }
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        let begun = clock();
+        let res = if draw { self.draw() } else { Ok(()) };
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if let Some(g) = &mut self.gauge {
+            g.end(&mut self.session, ticked - start, clock() - begun, draw);
+        }
+        res
     }
 
     fn tick(&mut self) {
@@ -309,17 +331,29 @@ impl Play {
         scene_edit::view(s, &mut view);
         #[cfg(feature = "tools")]
         let text = s.game.text.clone();
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        let (gauge, words) = (&mut self.gauge, s.game.text.clone());
         let Some(r) = &mut s.renderer else { return Ok(()) };
         #[cfg(feature = "tools")]
         let overlay = |r: &Renderer| {
+            #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+            if gauge.as_ref().is_some_and(|g| g.wants_clean()) {
+                return vec![];
+            }
             #[allow(unused_mut)]
             let mut lists = vec![];
             #[cfg(not(target_arch = "wasm32"))]
             lists.extend(s.editor.as_mut().map(|e| e.overlay(r)).unwrap_or_default());
             lists.extend(s.playtest.as_mut().map(|p| p.overlay(r, &text)).unwrap_or_default());
+            #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+            if !s.playtest.as_ref().is_some_and(|p| p.wants_clean()) {
+                lists.extend(gauge.as_mut().map(|g| g.overlay(r, &words)).unwrap_or_default());
+            }
             lists
         };
-        #[cfg(not(feature = "tools"))]
+        #[cfg(all(not(feature = "tools"), feature = "window", not(target_arch = "wasm32")))]
+        let overlay = |r: &Renderer| gauge.as_mut().filter(|g| !g.wants_clean()).map(|g| g.overlay(r, &words)).unwrap_or_default();
+        #[cfg(not(any(feature = "tools", all(feature = "window", not(target_arch = "wasm32")))))]
         let overlay = |_: &Renderer| vec![];
         let res = s.game.draw(r, &view, overlay);
         if let Some((_, report)) = &mut self.scripted {
@@ -330,6 +364,10 @@ impl Play {
 
     /// The player leaves.
     pub fn finish(&mut self) {
+        #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+        if let Some(g) = &mut self.gauge {
+            g.finish();
+        }
         #[cfg(feature = "tools")]
         self.tools.finish(&mut self.session);
         self.session.game.close();

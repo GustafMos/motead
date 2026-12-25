@@ -56,7 +56,7 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
         Some(p) => Some(p.clone()),
         None => Some(scripts(project::publish_native(job.root, &project::host_rid(), false))?),
     };
-    let data = pack(job.root, &job.settings, &mut job.notes)?;
+    let data = pack(job.root, &job.settings, job.options.test, &mut job.notes)?;
     let icon = icon(job)?;
     let (out, name) = (job.out, job.slug.clone());
     match target {
@@ -253,7 +253,7 @@ pub fn web(job: &mut Job, has_scripts: bool) -> Result<(), String> {
     let wasm = read(&player.join("mote_player_bg.wasm"))?;
     let glue = read(&player.join("mote_player.js"))?;
     drop(turn);
-    let data = pack(job.root, &job.settings, &mut job.notes)?;
+    let data = pack(job.root, &job.settings, false, &mut job.notes)?;
     let icon = icon(job)?;
     if has_scripts {
         let framework = scripts(project::publish_web(job.root, job.options.aot))?;

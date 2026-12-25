@@ -65,18 +65,12 @@ impl Drop for Keeper {
     }
 }
 
-/// Where a developer's release keeps notes and changed files: `MOTE_KEEP`, or a folder beside the saved games.
-#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
-fn keep(settings: &mote_core::Settings) -> std::path::PathBuf {
-    std::env::var_os("MOTE_KEEP").filter(|v| !v.is_empty()).map_or_else(|| crate::release::data_dir(&settings.id).join("kept"), Into::into)
-}
-
 /// The chat of a developer's release. It is there without the `claude` program too, and then says what is missing.
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
 pub fn delivered(project: &std::path::Path) -> Option<mote_agent::playtest::PlaytestOptions> {
     let settings = mote_core::Settings::parse(&std::fs::read_to_string(project.join("mote.toml")).ok()?).ok()?;
-    mote_agent::playtest::keep_in(keep(&settings).join("playtests"));
-    let edited = mote_agent::scene_edit::carry_on(project, keep(&settings).join("scenes"));
+    mote_agent::playtest::keep_in(crate::release::keep(&settings).join("playtests"));
+    let edited = mote_agent::scene_edit::carry_on(project, crate::release::keep(&settings).join("scenes"));
     if !edited.is_empty() {
         println!("edited before this release: {}", edited.join(", "));
     }
@@ -152,7 +146,7 @@ impl Play {
         if mote_script::project::Delivered::here().is_some_and(|d| d.project == root) {
             let settings = &self.session.game.world.settings;
             // By version, because a changed file is a change of the one it came from.
-            self.tools.keeper = Some(Keeper::start(root, keep(settings).join("changed").join(&settings.version)));
+            self.tools.keeper = Some(Keeper::start(root, crate::release::keep(settings).join("changed").join(&settings.version)));
         }
         if let Some(o) = options.as_ref().filter(|o| o.quiet) {
             self.session.chat = Some(o.clone());

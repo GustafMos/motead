@@ -52,7 +52,7 @@ pub fn console_check(root: &Path, ticks: u64) -> Result<ConsoleReport, String> {
         }
     }
     screens(root, &mut r)?;
-    let data = pack(root, &settings, &mut r.notes)?;
+    let data = pack(root, &settings, false, &mut r.notes)?;
     let scripts = super::has_scripts(root)?;
     if cfg!(target_os = "linux") {
         let library = if scripts {

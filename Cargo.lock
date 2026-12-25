@@ -3118,6 +3118,7 @@ name = "mote-player"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "chrono",
  "editpe",
  "flate2",
  "gilrs",
@@ -3133,6 +3134,7 @@ dependencies = [
  "mote-runtime",
  "mote-script",
  "mote-steam",
+ "mote-text",
  "serde",
  "serde_json",
  "tar",

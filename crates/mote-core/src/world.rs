@@ -281,6 +281,22 @@ pub struct LogEntry {
     pub count: u32,
 }
 
+/// Where the time of ticks goes, for tools. The clock comes from the host, and the simulation never sees it.
+#[derive(Clone, Debug)]
+pub struct Meter {
+    /// Milliseconds from any fixed point.
+    clock: fn() -> f64,
+    /// Milliseconds since somebody last took them: one entry for each module by its name, and `scripts` for callbacks. What a
+    /// script asks of a module counts for the script.
+    pub parts: BTreeMap<&'static str, f64>,
+}
+
+impl Meter {
+    pub fn new(clock: fn() -> f64) -> Meter {
+        Meter { clock, parts: BTreeMap::new() }
+    }
+}
+
 /// Something that happened, kept in a ring for agents: signals, spawns, frees, scene changes.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Event {
@@ -347,6 +363,8 @@ pub struct World {
     seq: u64,
     /// Record signals and spawns in `events`.
     pub record_events: bool,
+    /// Measures while there is one.
+    pub meter: Option<Meter>,
     /// Installed by `mote-model`; gives physics the triangles of models and primitives.
     pub mesh_loader: Option<MeshLoader>,
     order_cache: (u64, u64, Rc<Vec<NodeId>>),
@@ -437,6 +455,7 @@ impl World {
             events: VecDeque::new(),
             seq: 0,
             record_events: true,
+            meter: None,
             mesh_loader: None,
             order_cache: (u64::MAX, u64::MAX, Rc::new(vec![])),
             order_rev: 0,
@@ -1628,9 +1647,9 @@ impl World {
         let scripted = self.scripted_nodes();
         if let Some(h) = self.host.clone() {
             for e in self.input.events.clone().into_iter().filter(|e| !matches!(e, InputEvent::Screen { .. } | InputEvent::Service { .. } | InputEvent::Order(_) | InputEvent::Waiting | InputEvent::Link(_))) {
-                h.input(self, &scripted, &e);
+                self.metered("scripts", |w| h.input(w, &scripted, &e));
             }
-            h.callback(self, &scripted, Callback::PhysicsProcess, dt);
+            self.metered("scripts", |w| h.callback(w, &scripted, Callback::PhysicsProcess, dt));
         }
         self.flush_deferred();
         if !self.still() {
@@ -1639,7 +1658,7 @@ impl World {
         }
         if let Some(h) = self.host.clone() {
             let scripted = self.scripted_nodes();
-            h.callback(self, &scripted, Callback::Process, dt);
+            self.metered("scripts", |w| h.callback(w, &scripted, Callback::Process, dt));
         }
         self.flush_deferred();
         crate::anim::tick(self, dt);
@@ -1661,10 +1680,19 @@ impl World {
         self.waiting = false;
     }
 
+    fn metered(&mut self, part: &'static str, f: impl FnOnce(&mut World)) {
+        let begun = self.meter.as_ref().map(|m| (m.clock)());
+        f(self);
+        if let (Some(t), Some(m)) = (begun, &mut self.meter) {
+            *m.parts.entry(part).or_default() += (m.clock)() - t;
+        }
+    }
+
     fn run_modules(&mut self, phase: Phase, dt: f64) {
         for i in 0..self.modules.len() {
             if let Some(mut m) = self.modules[i].take() {
-                m.tick(self, phase, dt);
+                let name = m.name();
+                self.metered(name, |w| m.tick(w, phase, dt));
                 self.modules[i] = Some(m);
             }
         }

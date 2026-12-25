@@ -237,6 +237,13 @@ impl View {
     pub fn is_waiting(&self) -> bool {
         self.waiting
     }
+    /// Pieces that are being made or wait for it.
+    pub fn making(&self) -> usize {
+        self.makers.as_ref().map_or(0, |m| {
+            let jobs = m.lock();
+            jobs.open.len() + jobs.busy.len()
+        })
+    }
     pub fn forget_trees(&mut self, id: Option<i64>) {
         self.stamp += 1;
         match id {
