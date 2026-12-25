@@ -676,28 +676,71 @@ fn export(_: Option<PathBuf>, _: &[String]) -> Res {
 
 // ------------------------------------------------------------ mote doctor
 
+/// What `mote doctor` thinks of one part.
+enum Found {
+    Ok(String),
+    /// Games do not work properly without it.
+    Missing(String),
+    /// Only one feature needs it, which the text names.
+    Optional(String),
+}
+
 fn doctor(project: Option<PathBuf>) -> Res {
+    use Found::{Missing, Optional};
     let mut bad = 0;
-    let mut say = |what: &str, r: Result<String, String>| match r {
-        Ok(t) => println!("ok       {what}: {t}"),
-        Err(t) => {
-            bad += 1;
-            println!("MISSING  {what}: {t}");
-        }
+    let mut say = |what: &str, f: Found| {
+        let (mark, text) = match f {
+            Found::Ok(t) => ("ok      ", t),
+            Missing(t) => {
+                bad += 1;
+                ("MISSING ", t)
+            }
+            Optional(t) => ("optional", t),
+        };
+        println!("{mark} {what}: {text}");
     };
     let run = |program: &Path, args: &[&str]| -> Option<String> {
         let o = Command::new(program).args(args).stdin(Stdio::null()).output().ok()?;
         o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
     };
+    println!("system   {} {}\n", std::env::consts::OS, std::env::consts::ARCH);
     let dotnet = mote_script::project::dotnet_root().map(|d| d.join(if cfg!(windows) { "dotnet.exe" } else { "dotnet" }));
     let sdk = dotnet.as_ref().and_then(|d| run(d, &["--list-sdks"])).unwrap_or_default();
     let ten = sdk.lines().any(|l| l.split('.').next().and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v >= 10));
-    say("C# scripts", if ten { Ok(format!(".NET SDK {}", sdk.lines().last().unwrap_or("").split(' ').next().unwrap_or(""))) } else { Err("install the .NET 10 SDK from https://dotnet.microsoft.com/download, or set DOTNET_ROOT to where it is".into()) });
-    say("engine's C# files", mote_script::project::csharp_dir().map(|d| d.display().to_string()));
+    let get = if cfg!(windows) { "run `winget install Microsoft.DotNet.SDK.10`" } else if cfg!(target_os = "macos") { "run `brew install --cask dotnet-sdk`" } else { "on Ubuntu run `sudo apt install dotnet-sdk-10.0`" };
+    say("C# scripts", if ten {
+        Found::Ok(format!(".NET SDK {}", sdk.lines().last().unwrap_or("").split(' ').next().unwrap_or("")))
+    } else {
+        let have = if dotnet.is_none() { "" } else if sdk.is_empty() { "there is a .NET here, but without its SDK; " } else { "the .NET SDK here is older than 10; " };
+        Missing(format!("{have}{get}, or get the .NET 10 SDK from https://dotnet.microsoft.com/download. If you have it, set DOTNET_ROOT to its folder. Every template needs it"))
+    });
+    say("engine's C# files", match mote_script::project::csharp_dir() {
+        Ok(d) => Found::Ok(d.display().to_string()),
+        Err(e) => Missing(format!("{e}. It is in the cloned repository, so keep that where it was when you installed, or install again")),
+    });
+    say("pictures", match mote_render::Renderer::new_headless(64, 64) {
+        Ok(r) => Found::Ok(r.adapter()),
+        Err(e) => Missing(format!("{e}. Install a graphics driver, or on servers a software one such as mesa-vulkan-drivers (lavapipe)")),
+    });
+    say("Claude while playing", match mote_agent::playtest::claude::find().and_then(|c| run(&c, &["--version"])) {
+        Some(v) => Found::Ok(v),
+        None => Optional("the `claude` program is not on PATH; see https://claude.com/claude-code. Without it `mote play` has no chat, and `--playtest` only takes notes".into()),
+    });
+    let cargo = run(Path::new("cargo"), &["--version"]);
+    say("releases for this system", match &cargo {
+        Some(v) => Found::Ok(v.clone()),
+        None => Optional("`mote export` builds players with Rust, but `cargo` is not on PATH; see https://rustup.rs".into()),
+    });
+    if cargo.is_some() {
+        let targets = run(Path::new("rustup"), &["target", "list", "--installed"]);
+        say("releases for the web", match targets {
+            Some(t) if !t.contains("wasm32-unknown-unknown") => Optional("run `rustup target add wasm32-unknown-unknown`; needed for `mote export web`".into()),
+            Some(_) => Found::Ok("wasm32-unknown-unknown".into()),
+            None => Optional("cannot tell, because `rustup` is not on PATH; `mote export web` needs Rust's target wasm32-unknown-unknown".into()),
+        });
+    }
     let work = dotnet.as_ref().and_then(|d| run(d, &["workload", "list"])).unwrap_or_default();
-    say("web export of scripts", if work.contains("wasm-tools") { Ok("workload wasm-tools".into()) } else { Err("run `dotnet workload install wasm-tools`; only needed for `mote export web --aot`".into()) });
-    say("pictures", mote_render::Renderer::new_headless(64, 64).map(|r| r.adapter()).map_err(|e| format!("{e}. Install a graphics driver, or on servers a software one such as mesa-vulkan-drivers (lavapipe)")));
-    say("Claude while playing", mote_agent::playtest::claude::find().and_then(|c| run(&c, &["--version"])).ok_or("the `claude` program is not on PATH; see https://claude.com/claude-code. Without it `mote play` has no chat, and `--playtest` only takes notes".into()));
+    say("faster scripts on the web", if work.contains("wasm-tools") { Found::Ok("workload wasm-tools".into()) } else { Optional("run `dotnet workload install wasm-tools`; only needed for `mote export web --aot`".into()) });
     if let Ok(root) = find_root(project) {
         println!("\nproject  {}", root.display());
         if !root.join(".mcp.json").is_file() {
@@ -707,7 +750,11 @@ fn doctor(project: Option<PathBuf>) -> Res {
             println!("running  a game {} answers at {}", if c.live.window { "in a window" } else { "without a window" }, c.live.url);
         }
     }
-    if bad > 0 { Err(format!("\n{bad} missing; the rest works without")) } else { Ok(()) }
+    if bad > 0 {
+        return Err(format!("\n{bad} missing"));
+    }
+    println!("\nready; what is optional can wait until you need it");
+    Ok(())
 }
 
 #[cfg(test)]
