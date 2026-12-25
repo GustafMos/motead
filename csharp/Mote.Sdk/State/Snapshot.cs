@@ -241,7 +241,7 @@ internal sealed class Loader
     string[] _names = null!;
     (string Name, string Sig)[][] _schemas = null!;
     readonly Dictionary<(int, Field[]), int[]?> _maps = new();
-    struct Rec { public ulong Node; public int Name, Schema, At; public object? Obj; }
+    struct Rec { public ulong Node; public int Name, Schema, At; public object? Obj; public bool Reused; }
     Rec[] _recs = null!;
     readonly Queue<int> _early = new(), _late = new();
     readonly Dictionary<ulong, Node> _freed = new();
@@ -251,6 +251,8 @@ internal sealed class Loader
 
     Loader(Buf b, bool foreign) => (B, Foreign) = (b, foreign);
     internal void Note(string text) => _notes.Add(text);
+    /// <summary>Set when a saved object has no place in the code any more, so that a field could not take it.</summary>
+    internal bool Lost;
 
     internal static void Load(Buf b, bool foreign)
     {
@@ -299,7 +301,7 @@ internal sealed class Loader
             starts.Add((B.Get<int>(), B.Get<int>(), B.Pos));
             SkipFields(starts[^1].Schema);
         }
-        var scripts = new List<(Node? N, int Schema, int At)>();
+        var scripts = new List<(Node? N, bool Reused, int Schema, int At)>();
         for (var n = Count(); n > 0; n--)
         {
             var id = B.Get<ulong>();
@@ -308,15 +310,18 @@ internal sealed class Loader
             var off = B.Get<byte>();
             var info = Scripts.Find(name);
             Node? o = null;
+            var reused = false;
             // A class that is gone leaves a plain node.
             if (info != null)
             {
                 // Data without the fields that were untouched needs an object where they still are.
-                o = !_reload && Mine(alive, id, info.Type) is { } a ? a : info.Make(id);
+                o = _reload ? null : Mine(alive, id, info.Type);
+                reused = o != null;
+                o ??= info.Make(id);
                 o._off = off;
                 Table.Put(o);
             }
-            scripts.Add((o, schema, B.Pos));
+            scripts.Add((o, reused, schema, B.Pos));
             SkipFields(schema);
         }
         var waits = B.Pos;
@@ -332,7 +337,8 @@ internal sealed class Loader
             B.Skip(len);
             if (r.Node != 0 && Scripts.Find(_names[r.Name]) is { } info)
             {
-                var o = !_reload && alive.TryGetValue(r.Node, out var a) && a.GetType() == info.Type ? a : info.Make(r.Node);
+                r.Reused = !_reload && alive.TryGetValue(r.Node, out var a) && a.GetType() == info.Type;
+                var o = r.Reused ? alive[r.Node] : info.Make(r.Node);
                 _freed[r.Node] = o;
                 r.Obj = o;
                 _early.Enqueue(i);
@@ -345,10 +351,10 @@ internal sealed class Loader
             B.Pos = at;
             if (Scripts.Statics.Find(s => s.Name == _names[name]) is { } c) Read(c.Fields, schema, null, c.Name);
         }
-        foreach (var (n, schema, at) in scripts)
+        foreach (var (n, reused, schema, at) in scripts)
         {
             B.Pos = at;
-            if (n != null) Read(Scripts.Find(n.GetType())!.AllFields, schema, n, n.GetType().Name);
+            if (n != null) ReadNode(n, reused, schema, n.GetType().Name);
         }
         B.Pos = waits;
         Waits.Load(this);
@@ -357,7 +363,7 @@ internal sealed class Loader
             ref var r = ref _recs[i];
             B.Pos = r.At;
             _schema = r.Schema;
-            if (r.Node != 0) Read(Scripts.Find(r.Obj!.GetType())!.AllFields, r.Schema, r.Obj, _names[r.Name]);
+            if (r.Node != 0) ReadNode((Node)r.Obj!, r.Reused, r.Schema, _names[r.Name]);
             else Heap.Of(r.Obj!).Fill(this, r.Obj!);
         }
         // What scripts worked out before belongs to the game that is gone.
@@ -402,7 +408,7 @@ internal sealed class Loader
     }
 
     /// <summary>Fields of a plain object, from inside <see cref="Heap.Fill"/>.</summary>
-    internal void Fields(Field[] fields, object o, string name) => Read(fields, _schema, o, name);
+    internal void Fields(Field[] fields, object o, string name, Func<object>? make) => Read(fields, _schema, o, name, make);
 
     /// <summary>Position in <paramref name="fields"/> of each saved field; null when they are the same.</summary>
     int[]? Map(Field[] fields, int schema, string name)
@@ -423,16 +429,45 @@ internal sealed class Loader
         }
         return _maps[(schema, fields)] = same ? null : at;
     }
-    void Read(Field[] fields, int schema, object? o, string name)
+    void ReadNode(Node n, bool reused, int schema, string name)
     {
+        var info = Scripts.Find(n.GetType())!;
+        Read(info.AllFields, schema, n, name, () => info.Make(n._id), reused);
+    }
+    /// <summary>
+    /// Fields that the data does not cover, or whose object the code no longer knows, get their initial
+    /// value from <paramref name="make"/>. A <paramref name="reused"/> object holds values of the running game instead.
+    /// </summary>
+    void Read(Field[] fields, int schema, object? o, string name, Func<object>? make = null, bool reused = false)
+    {
+        object? made = null;
+        object? Initial()
+        {
+            if (made == null && make != null)
+                try { made = make(); } catch (Exception) { make = null; }
+            return made;
+        }
+
         var map = Map(fields, schema, name);
         var saved = _schemas[schema];
+        if (reused && map != null)
+            for (var i = 0; i < fields.Length; i++)
+                if (!map.Contains(i) && !(Foreign && fields[i].Local) && Initial() is { } x) fields[i].Copy(x, o);
         for (var i = 0; i < saved.Length; i++)
         {
             if (_reload && !B.Get<bool>()) continue;
             var at = map == null ? i : map[i];
-            if (at < 0 || Foreign && fields[at].Local) Skip(saved[i].Sig);
-            else fields[at].Load(this, o);
+            if (at < 0 || Foreign && fields[at].Local) { Skip(saved[i].Sig); continue; }
+            var start = B.Pos;
+            Lost = false;
+            fields[at].Load(this, o);
+            if (!Lost) continue;
+            Note($"{name}.{saved[i].Name} holds something that the code no longer has and {(o == null ? "keeps the value it had" : "starts again from its initial value")}");
+            if (o == null || Initial() is not { } y) continue;
+            // Once more, because other parts of the field may still be good.
+            fields[at].Copy(y, o);
+            B.Pos = start;
+            fields[at].Load(this, o);
         }
     }
     void SkipFields(int schema)
@@ -473,8 +508,10 @@ internal sealed class Loader
         else B.Skip(int.Parse(sig[(sig.LastIndexOf(':') + 1)..], System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    internal object? Ref(object? old)
+    /// <summary>With <paramref name="gone"/>, something was saved, but the code has no type for it any more.</summary>
+    internal object? Ref(object? old, out bool gone)
     {
+        gone = false;
         var id = B.Get<uint>();
         if (id == 0) return null;
         if (id == Saver.NodeRef) return NodeAt(B.Get<ulong>(), B.Get<ushort>(), B.Get<int>());
@@ -485,6 +522,7 @@ internal sealed class Loader
         if (heap == null)
         {
             Note($"objects of type {_names[r.Name]} no longer exist in the code");
+            gone = true;
             return null;
         }
         var back = B.Pos;
@@ -501,7 +539,8 @@ internal sealed class Loader
         var id = B.Get<uint>();
         if (id == 0 || id > _recs.Length || existing == null) return;
         ref var r = ref _recs[id - 1];
-        if (r.Obj != null || !Heap.ByType.TryGetValue(existing.GetType(), out var heap) || heap.Name != _names[r.Name]) return;
+        if (!Heap.ByType.TryGetValue(existing.GetType(), out var heap) || heap.Name != _names[r.Name]) { Lost = true; return; }
+        if (r.Obj != null) return;
         r.Obj = existing;
         (heap.Late ? _late : _early).Enqueue((int)id - 1);
     }
