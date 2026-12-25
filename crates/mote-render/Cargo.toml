@@ -4,6 +4,7 @@ description = "wgpu renderer for 2D, 3D and UI"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [dependencies]
@@ -11,6 +12,7 @@ mote-core = { path = "../mote-core" }
 mote-text = { path = "../mote-text" }
 mote-model = { path = "../mote-model" }
 wgpu = { version = "31", features = ["webgl"] }
+serde = { workspace = true }
 bytemuck = { version = "1", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 # SVG shapes and paths; the text and raster image features would double its size.

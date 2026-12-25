@@ -50,6 +50,11 @@ pub struct Recipe {
     /// Islands that somebody has drawn, each laid into the open sea where it fits best.
     #[serde(default)]
     pub islands: Vec<Island>,
+    /// A JSON file beside the recipe with the wild plants that have names, see [`crate::flora::Flora`].
+    #[serde(default)]
+    pub flora: String,
+    #[serde(skip)]
+    pub wild: Option<Arc<crate::flora::Flora>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -455,6 +460,10 @@ impl Recipe {
         if let Some(h) = &mut self.heights {
             let bytes = read(&h.file).ok_or_else(|| format!("heights: there is no file {} beside the recipe", h.file))?;
             h.map = Some(Arc::new(HeightMap::from_png(&bytes, h.low, h.high).map_err(|e| format!("heights: {}: {e}", h.file))?));
+        }
+        if !self.flora.is_empty() {
+            let bytes = read(&self.flora).ok_or_else(|| format!("flora: there is no file {} beside the recipe", self.flora))?;
+            self.wild = Some(Arc::new(crate::flora::Flora::read(&bytes).map_err(|e| format!("flora: {}: {e}", self.flora))?));
         }
         for k in 0..self.islands.len() {
             let i = &self.islands[k];

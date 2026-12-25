@@ -1,0 +1,14 @@
+<style>
+body { background: #101214; color: #e8e6e1; font-size: 16px; }
+.at { position: absolute; left: 0; right: 0; bottom: 48px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.line { width: 220px; height: 2px; background: #ffffff22; overflow: hidden; }
+.run { width: 60px; height: 2px; background: #e8e6e1; animation: run 1.4s ease-in-out infinite alternate; }
+.part { height: 2px; background: #e8e6e1; }
+@keyframes run { from { transform: translateX(0); } to { transform: translateX(160px); } }
+</style>
+<body>
+  <div class="at">
+    <div>{{doing}}</div>
+    <div class="line"><div class="part" data-if="all" style="width: {{part}}%"></div><div class="run" data-if="!all"></div></div>
+  </div>
+</body>

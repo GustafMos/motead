@@ -32,6 +32,11 @@ made or endorsed by Valve.
 - [WaveFunctionCollapse](https://github.com/mxgmn/WaveFunctionCollapse) by Maxim Gumin (2016): the idea behind
   `crates/mote-collapse`. None of its code or pictures are used.
 
+- Cutting files where their content says so (`crates/mote-update`): the idea comes from
+  [LBFS](https://pdos.csail.mit.edu/papers/lbfs:sosp01/lbfs.pdf) by Muthitacharoen, Chen and Mazières (2001), the sum with a
+  shift and a table from Gear in Ddelta by Xia and others (2014). Looking for moved pieces with a sum that rolls
+  along is the way of [rsync](https://rsync.samba.org) by Tridgell and Mackerras (1996). None of their code is used.
+
 ## Libraries
 
 Cargo fetches these when the engine is built; they are not in this repository.

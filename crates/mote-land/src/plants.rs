@@ -30,6 +30,9 @@ pub mod sort {
     /// A low shrub with small leaves, such as bilberries.
     pub const SHRUB: u8 = 9;
     pub const VINE: u8 = 10;
+    /// A wild plant with a name, see `flora.rs`: red is its number in the file, green and blue when it begins and ends to be
+    /// seen, in quarters of a year times 60.
+    pub const WILD: u8 = 11;
 }
 
 /// A stone too large to be overlooked.
@@ -215,7 +218,7 @@ pub(crate) fn turf(land: &Land, corner: DVec2, size: f64, mown: &[crate::draw::M
 }
 
 /// The low plants of a square with this corner.
-pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &[crate::draw::Mown]) -> Build {
+pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &[crate::draw::Mown], thin: &crate::draw::Thin) -> Build {
     let seed = land.seed;
     let mut f = Field { b: Build::default(), s, corner };
     let houses: Vec<_> = land.near_houses.within(corner, corner + size).into_iter().map(|i| land.houses[i as usize]).collect();
@@ -320,6 +323,27 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
             let high = rng.range(0.4, 0.9);
             f.card(at, turn + 1.2, high * 1.9, high * 0.7, 1.15, ink("#5e7d35", rng.range(0.8, 1.2), sort::LEAFY), own + 3);
             f.card(at, turn + 1.2 + std::f32::consts::PI, high * 1.9, high * 0.7, 1.15, ink("#5e7d35", rng.range(0.8, 1.2), sort::LEAFY), own + 4);
+        }
+    }
+
+    if let Some(wild) = &land.recipe.wild {
+        let reach = crate::flora::WIDEST as f64;
+        for p in land.flora(corner - reach, corner + size + reach) {
+            let kind = &wild.species[p.kind];
+            let ink = [p.kind as u8, (kind.season.0 * 60.0) as u8, (kind.season.1 * 60.0) as u8, sort::WILD * 17];
+            let left = (p.plants as f32 * thin.get(&p.id).copied().unwrap_or(1.0)).round() as usize;
+            for (at, mut rng) in p.stand(seed).take(left) {
+                let q = at - corner;
+                if q.min_element() < 0.0 || q.max_element() >= size || built(at) || s.value(&s.road, at) < 0.3 || s.value(&s.river, at) < 0.4 {
+                    continue;
+                }
+                let high = rng.range(kind.high.0, kind.high.1);
+                if kind.flat {
+                    f.lying(at, rng.range(0.0, 6.28), high * kind.wide, high, ink, rng.next() as u32);
+                } else {
+                    f.pair(at, rng.range(0.0, 6.28), high * kind.wide, high, rng.range(0.2, 0.45), ink, rng.next() as u32);
+                }
+            }
         }
     }
 
@@ -651,6 +675,14 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
             f.pair(DVec2::new(0.2, 0.1), 1.0, 1.3, 0.75, 0.8, ink(color, 1.0, sort::FLOWER), 7);
             f.pair(DVec2::new(-0.2, -0.1), 2.6, 1.2, 0.65, 0.8, ink(color, 1.0, sort::FLOWER), 9);
         });
+    }
+    for (k, kind) in recipe.wild.iter().flat_map(|w| w.species.iter().enumerate()) {
+        // A few of each. They are seen in every season, whoever places them knows when.
+        low(&format!("wild_{}", kind.name), &|f| (0..5).for_each(|i| {
+            let high = lerp(kind.high.0, kind.high.1, (i * 2 % 5) as f32 / 4.0);
+            let (at, turn, ink) = (DVec2::from_angle(i as f64 * 1.26) * high as f64 * kind.wide as f64 * if i == 0 { 0.0 } else { 0.42 }, i as f32 * 1.7, [k as u8, 0, 240, sort::WILD * 17]);
+            if kind.flat { f.lying(at, turn, high * kind.wide, high, ink, i * 13 + 2) } else { f.pair(at, turn, high * kind.wide, high, 0.3, ink, i * 13 + 2) }
+        }));
     }
     let half = std::f32::consts::PI;
     for (name, color, kind, size) in [("weed", "#5e7d35", sort::LEAFY, 0.6)] {

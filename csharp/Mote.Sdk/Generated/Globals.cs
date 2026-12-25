@@ -155,6 +155,8 @@ public static partial class Land
     public static void Build(List<Variant> works) { using var c = new Call("land.build"u8, 1); c.Add(works); c.Run(); }
     /// <summary>What ends or divides the land, as maps with <c>kind</c>. "river": <c>points</c> on the water in the direction it runs, <c>half</c> of the width at each. "bridge": <c>bank</c>, <c>end</c> (both on the deck; the way over is gone), <c>last</c> (at the side of the land). "gap": a way through a wall, <c>position</c>, <c>half</c> of its width, <c>road</c> leads through. "ford": <c>position</c>. "climb": <c>foot</c>, <c>points</c>, <c>iron</c> (point from where it is steep), <c>refuge</c> (position of the place on it, or null), <c>end</c>.</summary>
     public static List<Variant> Edges() { using var c = new Call("land.edges"u8, 0); return c.Run().ToList<Variant>(); }
+    /// <summary>Patches of the wild plants with names whose middle is that near, as maps: id, kind, position, radius, plants (how many stand there), season (from and to, in quarters of a year). All of them, in every season and also picked ones.</summary>
+    public static List<Variant> Flora(Vector3 point, double radius) { using var c = new Call("land.flora"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
     /// <summary>The great forests as maps: name, position, radius.</summary>
     public static List<Variant> Forests() { using var c = new Call("land.forests"u8, 0); return c.Run().ToList<Variant>(); }
     /// <summary>Height of the ground anywhere, loaded or not.</summary>
@@ -197,6 +199,8 @@ public static partial class Land
     public static List<Variant> Squares(Vector3 point, double radius) { using var c = new Call("land.squares"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
     /// <summary>Streets of towns that come that near, as maps: from, to, width, pavement (metres of it on both sides up to the houses, 0 where the town plans none). A lane that bends is several short ones.</summary>
     public static List<Variant> Streets(Vector3 point, double radius) { using var c = new Call("land.streets"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
+    /// <summary>Draw only this share of a patch of <c>land.flora</c>, 0 to 1, because somebody picked the rest. Only for the picture and not part of saves: call it again after loading.</summary>
+    public static void Thin(int patch, double left) { using var c = new Call("land.thin"u8, 2); c.Add(patch); c.Add(left); c.Run(); }
     /// <summary>Trees as maps: id, kind, position, size. Felled ones are left out.</summary>
     public static List<Variant> Trees(Vector3 point, double radius) { using var c = new Call("land.trees"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
     /// <summary>The units of the crowd around whom the world runs in full detail, so far in metres. The ground there is loaded piece by piece; call again when the list changes.</summary>

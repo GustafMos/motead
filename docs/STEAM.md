@@ -104,7 +104,8 @@ with one way in a game that remembers its players. `Steam` tells every player so
 
 - A release that somebody starts past Steam ends and lets Steam start it, so that the overlay and the account are there.
   `relaunch = false` in `[steam]` switches that off, for a version that is sold elsewhere too.
-- Upload the folder that `mote export` made with SteamPipe, one depot for each system. The program in it is what
+- Upload the folder that `mote export` made with SteamPipe, one depot for each system. Steam sends only what changed, and
+  `mote compare` shows how much that is, see [UPDATES.md](UPDATES.md). The program in it is what
   the launch option on the partner site names.
 - On Linux choose the runtime that the partner site recommends. The program needs a C library as new as that of the
   computer it was built on.

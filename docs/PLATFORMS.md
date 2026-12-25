@@ -16,6 +16,7 @@ test plays the sample games there and compares fingerprints of the game's state 
 
 ```text
 mote export web                 → dist/web: upload the folder to any static host, also in a sub-path
+mote export web --serve         and shows it to the browsers of this computer, which do not run it from the disk
 mote export host --archive      → dist/linux and dist/<name>-<version>-linux.tar.gz
 mote export host --verify       also starts it and compares it with the project
 mote export --ci                writes .github/workflows/release.yml: all four targets on GitHub's computers
@@ -23,7 +24,7 @@ mote export --check-console     see "Consoles"
 ```
 
 `mote export --help` lists the options. `mote check` must find no errors, or the export stops (`--force`). A release holds a player without agent server, hot reload and
-playtest (`mote-game`, or the page; `--dev` is the exception, see [PLAYTEST.md](PLAYTEST.md)), all project files in one `game.pack`, and the compiled scripts.
+playtest (`mote-game`, or the page; `--dev` is the exception, see [PLAYTEST.md](PLAYTEST.md)), all project files in `game.pack`, and the compiled scripts.
 `--test` makes one for testers that shows its speed and errors ([MEASURING.md](MEASURING.md)). Script sources, notes, tests and working files (`.cs .md .test .psd .blend` and similar) stay out;
 `[export] exclude = ["art/raw/*"]` in `mote.toml` leaves out more, and the report names large files that
 nothing seems to use. `window.icon` (square PNG) becomes the icon of window, program and page.
@@ -35,6 +36,9 @@ Linux, Windows                macOS                             Web
   scripts.so / .dll               Resources/game.pack icon.icns   mote-script.js _framework/   (scripts)
   icon.png (Linux)                Frameworks/scripts.dylib        game.pack icon.png
 ```
+
+Releases above 256 MB have more packs, `game-<folder>.pack`, beside `game.pack`; on the web from 8 MB on. How releases are laid
+out so that updates stay small, and how to see their size: [UPDATES.md](UPDATES.md).
 
 Every release also has `licenses.txt` beside the program, which many licences ask for. It names all packages of
 the player with their licences and sources, the fonts, .NET when there are scripts, the animation packs in the
@@ -72,6 +76,25 @@ enlarged by whole steps for pixel art. Losing the focus releases all keys; a min
 After a crash there are `crash-<time>-<n>.txt` (message, last log lines, stack) and `crash-<time>-<n>.replay.json`,
 which plays the session up to that moment, in `<project>/.mote/crashes` or for releases in
 `%LOCALAPPDATA%\<id>\crashes`, `~/Library/Application Support/<id>/crashes`, `~/.local/share/<id>/crashes`.
+
+### While a game loads
+
+A game that gives no picture for 0.6 seconds, because it starts, begins a new world or reads a saved one, is hidden behind
+its loading screen until it is quick again. That comes by itself. It is an ordinary scene, `loading.scene` in the project, or
+a plain line without one, and it runs on a thread of its own, so it keeps moving whatever the game does. It has no scripts.
+The `data` of its `UILayer`s is filled in: `done` and `all` count steps where the engine knows them (otherwise `all` is 0),
+`part` is the same in percent, `seconds` since it came, and `note` is one text after the other from the layer's own list `notes`:
+
+```text
+[Node] Loading
+  [UILayer] Page
+    document = "ui/loading.html"
+    data = {"done": 0, "all": 0, "part": 0, "seconds": 0, "note": "", "notes": ["Noise carries further at night."]}
+```
+
+Before play, shaders are compiled on all processor cores, so that they do not stop the game when something is first seen. Which
+ones a game needs is noted while it is played, in `shaders.json` beside the player's saved games. Copy that file into the
+project after playing through it, and new players have it from the first start. Recordings and tests have neither of the two.
 
 ## Web
 

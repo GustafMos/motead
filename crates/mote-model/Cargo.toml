@@ -4,6 +4,7 @@ description = "glTF loading, primitive meshes and skeletal animation"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [dependencies]

@@ -1,4 +1,4 @@
-//! Where project files come from: a folder during development, one pack file in releases.
+//! Where project files come from: a folder during development, packs ([`crate::packs`]) in releases.
 
 use mote_core::AssetSource;
 use std::collections::BTreeMap;
@@ -72,62 +72,5 @@ impl AssetSource for DirAssets {
     }
     fn list(&self) -> Vec<String> {
         self.scan().into_keys().collect()
-    }
-}
-
-const MAGIC: &[u8; 8] = b"MOTEPK01";
-
-/// All files of a release in one read-only block.
-pub struct PackAssets {
-    data: Arc<[u8]>,
-    files: BTreeMap<String, (usize, usize)>,
-}
-
-/// Layout: magic, u32 count, then per file u32 name length, name, u64 size; then the contents.
-pub fn build_pack<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Vec<u8> {
-    let files: BTreeMap<&str, &[u8]> = files.into_iter().collect();
-    let mut out = MAGIC.to_vec();
-    out.extend((files.len() as u32).to_le_bytes());
-    for (name, data) in &files {
-        out.extend((name.len() as u32).to_le_bytes());
-        out.extend(name.as_bytes());
-        out.extend((data.len() as u64).to_le_bytes());
-    }
-    files.values().for_each(|d| out.extend(*d));
-    out
-}
-
-impl PackAssets {
-    pub fn open(data: Arc<[u8]>) -> Result<PackAssets, String> {
-        let files = Self::index(&data).ok_or("damaged or incomplete game pack")?;
-        Ok(PackAssets { data, files })
-    }
-    fn index(data: &[u8]) -> Option<BTreeMap<String, (usize, usize)>> {
-        let mut r = mote_core::value::Reader::new(data);
-        if r.take(8)? != MAGIC {
-            return None;
-        }
-        let count = r.u32()?;
-        let mut list = Vec::new();
-        for _ in 0..count {
-            list.push((r.str()?.to_string(), usize::try_from(r.u64()?).ok()?));
-        }
-        let mut at = data.len() - r.buf.len();
-        let mut files = BTreeMap::new();
-        for (name, size) in list {
-            let end = at.checked_add(size).filter(|e| *e <= data.len())?;
-            files.insert(name, (at, end));
-            at = end;
-        }
-        Some(files)
-    }
-}
-
-impl AssetSource for PackAssets {
-    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
-        self.files.get(path).map(|(a, b)| self.data[*a..*b].into())
-    }
-    fn list(&self) -> Vec<String> {
-        self.files.keys().cloned().collect()
     }
 }

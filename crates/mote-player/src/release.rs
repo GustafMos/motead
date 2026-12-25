@@ -4,6 +4,7 @@
 //! game/            Windows, Linux        Game.app/Contents/        macOS
 //!   Game[.exe]                             MacOS/Game
 //!   game.pack                              Resources/game.pack
+//!   game-*.pack                            Resources/game-*.pack              large games
 //!   scripts.dll|so                         Frameworks/scripts.dylib
 //!   steam_api64.dll|libsteam_api.so        Frameworks/libsteam_api.dylib     with Steam
 //! ```
@@ -15,7 +16,7 @@ use mote_script::CSharpHost;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-pub const PACK: &str = "game.pack";
+pub use mote_runtime::packs::MAIN as PACK;
 /// A file in the pack of a release for testers. Its name keeps it out of what two computers compare to play together.
 pub const TEST: &str = ".test";
 pub const SCRIPTS: &str = if cfg!(windows) { "scripts.dll" } else if cfg!(target_os = "macos") { "scripts.dylib" } else { "scripts.so" };
@@ -50,19 +51,18 @@ impl Release {
         Release { pack: pack.into(), scripts: scripts.is_file().then_some(scripts).or_else(folder) }
     }
 
+    /// The pack, of which the game reads what it needs when it needs it, and the settings in it.
+    pub fn read(&self) -> Result<(Rc<mote_runtime::PackAssets>, mote_core::Settings), String> {
+        let assets = Rc::new(mote_runtime::PackAssets::open_file(&self.pack)?);
+        let toml = mote_core::AssetSource::read(&*assets, "mote.toml").unwrap_or_default();
+        let settings = mote_core::Settings::parse(&String::from_utf8_lossy(&toml))?;
+        Ok((assets, settings))
+    }
+
     /// `scripted`: a recording must not depend on the player's saved games, nor change them.
-    /// `first` sees the settings before the game starts; when it says no, there is no game.
-    pub fn open(&self, mut options: Options, scripted: bool, first: impl FnOnce(&mote_core::Settings) -> bool) -> Result<Option<Game>, String> {
-        let data = std::fs::read(&self.pack).map_err(|e| format!("{}: {e}", self.pack.display()))?;
+    pub fn open(&self, (assets, settings): (Rc<mote_runtime::PackAssets>, mote_core::Settings), mut options: Options, scripted: bool) -> Result<Game, String> {
         // Players do not rewind; crash reports keep the input themselves.
         options.rewind_memory = 0;
-        let data: std::sync::Arc<[u8]> = data.into();
-        let toml = mote_runtime::PackAssets::open(data.clone())?;
-        let toml = mote_core::AssetSource::read(&toml, "mote.toml").unwrap_or_default();
-        let settings = mote_core::Settings::parse(&String::from_utf8_lossy(&toml))?;
-        if !first(&settings) {
-            return Ok(None);
-        }
         if scripted {
             options.date = || 0;
         } else {
@@ -73,7 +73,7 @@ impl Release {
             Some(p) => Some(Rc::new(CSharpHost::new(mote_script::NativeLibrary::load(p)?)?)),
             None => None,
         };
-        Game::from_pack(data, host, options).map(Some)
+        Game::from_assets(assets, host, options)
     }
 }
 
