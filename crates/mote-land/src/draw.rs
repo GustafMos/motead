@@ -7,7 +7,7 @@
 //! | Part | `uv` | `color` | `custom.x` |
 //! |---|---|---|---|
 //! | ground | metres to the edge of the road, kind of road (0 track, 1 road, 2 rails) or below 0 wet; far away how much of the point is road and water | stony up to 0.5 and paved up to 1, woods, crop, edge of the field at 0.5 | metres between points |
-//! | water | depth, metres from the bank | direction it runs along x and z, 0.5 for none; how fast | metres between points |
+//! | water | depth, metres from the bank; for foam on it see `breakers` | direction it runs along x and z, 0.5 for none; how fast | metres between points |
 //! | houses | metres along and above the floor | color, kind of surface | |
 //! | trees, with bushes | across and along the leaf or stem; for needles see `bough` | color, kind of surface | `custom.y`: metres up to which a fir has lost its branches |
 //! | plants, rocks | see `plants.rs` | | `custom.y`: metres from which they are left out |
@@ -676,10 +676,10 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[(DVec2, f64)]) -> T
     let size = k.0 as f64;
     let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown).done()).flatten();
     let rocks = (k.0 <= ROCKS).then(|| stones(land, &s, corner, size, k.0 == LEAF).done()).flatten();
-    Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(&s, step), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, hidden, false)).flatten(), works: (k.0 == LEAF).then(|| houses(land, k, corner, hidden, true)).flatten(), low, high }
+    Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(&s, step, |b| if k.0 <= HIDING { breakers(land, corner, size, b) }), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, hidden, false)).flatten(), works: (k.0 == LEAF).then(|| houses(land, k, corner, hidden, true)).flatten(), low, high }
 }
 
-fn water(s: &Surface, step: f64) -> Option<Arc<Mesh>> {
+fn water(s: &Surface, step: f64, on_it: impl FnOnce(&mut Build)) -> Option<Arc<Mesh>> {
     let n = CELLS + 1;
     let at = |x: usize, z: usize| x + 1 + (z + 1) * s.n;
     // Level of the surface at each point, also a little inland, where the ground hides it.
@@ -710,7 +710,11 @@ fn water(s: &Surface, step: f64) -> Option<Arc<Mesh>> {
             idx.extend([q[0], q[3], q[1], q[0], q[2], q[3]]);
         }
     }
-    (!idx.is_empty()).then(|| Arc::new(Mesh::new(v, idx)))
+    let mut b = Build { v, idx };
+    if !b.idx.is_empty() {
+        on_it(&mut b);
+    }
+    b.done()
 }
 
 #[derive(Default)]
@@ -815,6 +819,38 @@ impl Build {
     }
     fn done(self) -> Option<Arc<Mesh>> {
         (!self.idx.is_empty()).then(|| Arc::new(Mesh::new(self.v, self.idx)))
+    }
+}
+
+/// Where the large pieces of a broken bridge lie: the place, the level of the water, which way it runs, and a number of its own.
+fn fallen_deck<'a>(land: &'a Land, w: &'a crate::network::Broken) -> impl Iterator<Item = (DVec2, f32, DVec2, u64)> + 'a {
+    (0..7u64).filter_map(move |i| {
+        let h = crate::noise::hash(land.seed ^ 0x7e0 ^ i, w.end.x as i64, w.end.y as i64);
+        let f = |s: u32| (h >> s & 255) as f64 / 255.0;
+        let q = w.end + w.along * (f(0) * 10.0 - 4.0) + w.along.perp() * (f(8) * 11.0 - 5.5);
+        let (level, run) = current(land, q)?;
+        Some((q, level, run, h))
+    })
+}
+/// Level of the river at a place in it, and which way it runs.
+fn current(land: &Land, q: DVec2) -> Option<(f32, DVec2)> {
+    let (r, _, t) = land.relief.rivers_at(q).filter(|r| r.1 < r.0[0].half + 4.0).max_by(|a, b| a.0[0].level.total_cmp(&b.0[0].level))?;
+    Some((lerp(r[0].level, r[1].level, t.clamp(0.0, 1.0)), (r[1].at - r[0].at).normalize_or(DVec2::X)))
+}
+/// Foam where the river breaks on the pieces and piers of a broken bridge: cards on the water. uv is metres across the
+/// current, less 100, and metres down it from what stands there; alpha is how wide that is, in quarters of a metre by 255.
+fn breakers(land: &Land, corner: DVec2, size: f64, b: &mut Build) {
+    let inside = |q: DVec2| { let q = q - corner; q.min_element() >= 0.0 && q.max_element() < size };
+    for w in &land.network.broken {
+        let pieces = fallen_deck(land, w).map(|p| (p.0, p.1, p.2, 1.05));
+        let piers = w.piers.iter().filter_map(|p| current(land, p.0).map(|(level, run)| (p.0 - run * 2.4, level, run, 1.35)));
+        for (q, level, run, wide) in pieces.chain(piers).filter(|p| inside(p.0)) {
+            let (run, m) = (Vec3::new(run.x as f32, 0.0, run.y as f32), Vec3::new((q.x - corner.x) as f32, level + 0.05, (q.y - corner.y) as f32));
+            let side = Vec3::new(-run.z, 0.0, run.x);
+            let c = [(-3.0f32, -2.5f32), (3.0, -2.5), (3.0, 8.0), (-3.0, 8.0)];
+            let color = [byte(run.x * 0.5 + 0.5), byte(run.z * 0.5 + 0.5), 0, byte(wide / 4.0)];
+            b.quad_with([Vec3::Y; 4], c.map(|(x, y)| m + side * x + run * y), c.map(|(x, y)| Vec2::new(x - 100.0, y)), color, [1.0; 4]);
+        }
     }
 }
 
@@ -1224,28 +1260,15 @@ fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>, models: bo
                 }
             }
         }
-        // Pieces of the deck lie where it broke off: a few large ones that still carry their setts, and single stones.
-        for i in 0..44u64 {
-            let h = crate::noise::hash(land.seed ^ 0x7e0 ^ i, w.end.x as i64, w.end.y as i64);
+        // Pieces of the deck lie where it broke off. The river has covered all but the large ones.
+        for (q, level, _, h) in fallen_deck(land, w).filter(|p| inside(p.0)) {
             let f = |s: u32| (h >> s & 255) as f32 / 255.0;
-            let q = w.end + w.along * (f(0) as f64 * 10.0 - 4.0) + w.along.perp() * (f(8) as f64 * 11.0 - 5.5);
-            if !inside(q) {
-                continue;
-            }
-            let Some(level) = land.relief.rivers_at(q).filter(|r| r.1 < r.0[0].half + 4.0).map(|r| r.0[0].level).reduce(f32::max) else { continue };
-            let large = i < 6;
-            let steep = if large { 0.62 } else { 0.9 };
-            let x = Vec3::new(f(16) - 0.5, (f(32) - 0.5) * steep * 0.5, f(24) - 0.5).normalize_or(Vec3::X);
-            let y = (Vec3::Y + Vec3::new(f(40) - 0.5, 0.0, f(48) - 0.5) * steep).reject_from(x).normalize_or(Vec3::Y);
+            let x = Vec3::new(f(16) - 0.5, (f(32) - 0.5) * 0.55, f(24) - 0.5).normalize_or(Vec3::X);
+            let y = (Vec3::Y + Vec3::new(f(40) - 0.5, 0.0, f(48) - 0.5) * 0.9).reject_from(x).normalize_or(Vec3::Y);
             let z = x.cross(y);
             let m = local(q, level);
-            if !large {
-                let half = Vec3::new(0.22 + 0.2 * f(12), 0.15 + 0.07 * f(20), 0.17 + 0.1 * f(28));
-                b.squared(m + Vec3::Y * (f(4) * 0.35 - 0.12), [x * half.x, y * half.y, z * half.z], h, stone(0.6 + 0.25 * f(36)), None);
-                continue;
-            }
             // It broke along its joints, so its outline runs in steps.
-            let (rows, m) = (3 + (h >> 52 & 1), m + Vec3::Y * (0.3 * f(4) - 0.05));
+            let (rows, m) = (3 + (h >> 52 & 1), m + Vec3::Y * (0.25 * f(4) - 0.22));
             for r in 0..rows {
                 let g = |s: u64| (crate::noise::hash(h, r as i64, s as i64) & 255) as f32 / 255.0;
                 let (from, upto) = (-0.75 - 0.9 * g(1), 0.75 + 0.9 * g(2));
@@ -1256,6 +1279,11 @@ fn houses(land: &Land, k: Key, corner: DVec2, hidden: &BTreeSet<u32>, models: bo
                 for j in 0..3 {
                     let k = g(5 + j) * 0.5;
                     b.squared(at - y * (0.36 + 0.04 * k) + x * ((j as f32 - 1.0) * half * 0.62), [x * (half * 0.3), y * (0.19 + 0.1 * k), z * 0.29], h ^ (r * 8 + j + 90), stone(0.55 + 0.4 * k), None);
+                }
+                // A single stone still lies on it.
+                if g(9) < 0.45 {
+                    let half = Vec3::new(0.22 + 0.16 * g(10), 0.15, 0.2);
+                    b.squared(at + y * (0.17 + half.y) + x * ((g(11) - 0.5) * half.x * 2.0), [x * half.x, y * half.y, z * half.z], h ^ (r + 200), stone(0.65 + 0.2 * g(12)), None);
                 }
             }
         }
@@ -1433,15 +1461,18 @@ fn house(b: &mut Build, kind_: &crate::recipe::House, h: &crate::town::House, at
 
 /// A round piece of wood from `p` to `q`, three sides.
 pub(crate) fn limb(b: &mut Build, p: Vec3, q: Vec3, thick: f32, thin: f32, bark: [u8; 4]) {
+    limb_of(b, p, q, thick, thin, bark, 3);
+}
+fn limb_of(b: &mut Build, p: Vec3, q: Vec3, thick: f32, thin: f32, bark: [u8; 4], sides: usize) {
     let color = [bark[0], bark[1], bark[2], byte(kind::BRANCH)];
     let along = (q - p).normalize_or(Vec3::Y);
     let u = along.cross(if along.y.abs() > 0.9 { Vec3::X } else { Vec3::Y }).normalize_or(Vec3::X);
     let v = along.cross(u);
     let long = p.distance(q);
-    for i in 0..3 {
-        let ray = |i: usize| { let (s, c) = libm::sincosf(i as f32 / 3.0 * std::f32::consts::TAU); u * c + v * s };
+    for i in 0..sides {
+        let ray = |i: usize| { let (s, c) = libm::sincosf(i as f32 / sides as f32 * std::f32::consts::TAU); u * c + v * s };
         let (m, n) = (ray(i + 1), ray(i));
-        b.quad_with([m, n, n, m], [p + m * thick, p + n * thick, q + n * thin, q + m * thin], [Vec2::ZERO, Vec2::X, Vec2::new(1.0, long), Vec2::new(0.0, long)], color, [0.55, 0.55, 0.8, 0.8]);
+        b.quad_with([m, n, n, m], [p + m * thick, p + n * thick, q + n * thin, q + m * thin], [Vec2::ZERO, Vec2::X, Vec2::new(1.0, long), Vec2::new(0.0, long)], color, [0.95; 4]);
     }
 }
 
@@ -1472,10 +1503,18 @@ fn limbs(b: &mut Build, t: &crate::recipe::Tree, seed: u64, clumps: &[(Vec3, f32
         let start = Vec3::Y * if t.pointed { (middle.y - r * 1.5).max(tall * 0.05) } else { (middle.y - far * 0.9 - r * 0.45).clamp(tall * 0.16, tall * 0.62) };
         let bend = start.lerp(*middle, 0.5) + Vec3::new(middle.x, 0.0, middle.z) * 0.12 + Vec3::new(rng.range(-0.1, 0.1), rng.range(-0.05, 0.05), rng.range(-0.1, 0.1)) * *r;
         let on = |f: f32| if f < 0.5 { start.lerp(bend, f * 2.0) } else { bend.lerp(*middle, f * 2.0 - 1.0) };
-        let w = thick * if far > 0.1 { 0.62 } else { 0.45 };
+        // No thicker than the stem is up there, or its end would stick out on the other side.
+        let stem = lerp(1.16, 0.3, (start.y / (tall * 0.7)).clamp(0.0, 1.0));
+        let w = thick * if far > 0.1 { stem * 0.66 } else { 0.45 };
         if !t.pointed {
-            limb(b, start, bend, w, w * 0.72, bark);
-            limb(b, bend, *middle, w * 0.72, w * 0.3, bark);
+            // It is thickest where it leaves the stem.
+            let sides = if full { 6 } else { 3 };
+            let neck = start.lerp(bend, 0.3);
+            if full {
+                limb_of(b, start, neck, w, w * 0.86, bark, sides);
+            }
+            limb_of(b, if full { neck } else { start }, bend, w * 0.86, w * 0.66, bark, sides);
+            limb_of(b, bend, *middle, w * 0.66, w * 0.28, bark, sides);
         }
         let many = if full { 9 } else { 4 };
         for k in 0..many {
