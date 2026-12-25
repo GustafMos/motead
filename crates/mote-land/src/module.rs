@@ -572,7 +572,7 @@ impl Module for Lands {
         if part == "near_houses" {
             view.load_models(land, |path| mote_model::custom(w, path).ok());
         }
-        view.draw(land, &self.felled, &self.hidden, part, n.f32(LandMesh3D::detail) * fine, eye, out);
+        view.draw(land, &self.felled, &self.hidden, part, n.f32(LandMesh3D::detail), fine, eye, out);
     }
     fn save(&self) -> Vec<u8> {
         if self.path.is_empty() {

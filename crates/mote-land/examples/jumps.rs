@@ -15,7 +15,7 @@ fn main() {
         for f in 0..frames {
             let t = Instant::now();
             for part in ["ground", "water", "houses", "trees", "plants", "rocks"] {
-                view.draw(&land, &felled, &hidden, part, 2.0, eye, &mut vec![]);
+                view.draw(&land, &felled, &hidden, part, 2.0, 1.0, eye, &mut vec![]);
             }
             slowest = slowest.max(t.elapsed().as_secs_f32() * 1000.0);
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -34,7 +34,7 @@ fn main() {
     for i in 0..600 {
         let t = Instant::now();
         for part in ["ground", "trees", "plants"] {
-            view.draw(&land, &felled, &hidden, part, 2.0, at(5300.0 + i as f32 * 0.7, 150.0), &mut vec![]);
+            view.draw(&land, &felled, &hidden, part, 2.0, 1.0, at(5300.0 + i as f32 * 0.7, 150.0), &mut vec![]);
         }
         slow.push(t.elapsed().as_secs_f32() * 1000.0);
         std::thread::sleep(std::time::Duration::from_millis(12));

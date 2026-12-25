@@ -38,8 +38,10 @@ const GROVES: i32 = 4096;
 const HOUSES: i32 = 2048;
 /// Largest tile in which single houses can be left out.
 const HIDING: i32 = 256;
-/// Metres from the camera within which houses are drawn with the recipe's own meshes, at detail 1.
+/// Metres from the camera within which houses are drawn with the recipe's own meshes, at a node's detail of 1, and the
+/// largest tile there. A slow computer sees them as far, in simpler shapes that the renderer picks.
 const MODELS: f32 = 130.0;
+const MODELED: i32 = 128;
 /// Largest tile with boulders.
 const ROCKS: i32 = 256;
 /// Metres between two rows of vines.
@@ -302,7 +304,10 @@ impl View {
         }
     }
 
-    pub fn draw(&mut self, land: &Arc<Land>, felled: &BTreeSet<i64>, hidden: &BTreeSet<u32>, part: &str, detail: f32, eye: Vec3, out: &mut Vec<Made>) {
+    /// `wide` is the node's own detail, `fine` what the picture settings make of it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(&mut self, land: &Arc<Land>, felled: &BTreeSet<i64>, hidden: &BTreeSet<u32>, part: &str, wide: f32, fine: f32, eye: Vec3, out: &mut Vec<Made>) {
+        let detail = wide * fine;
         self.hide(land, hidden);
         if part == "turf" {
             return self.turf(land, detail, eye, out);
@@ -310,7 +315,7 @@ impl View {
         self.choose(land, felled, part, detail, eye);
         let on_isle = |k: Key| { let m = DVec2::new(k.1 as f64 + 0.5, k.2 as f64 + 0.5) * k.0 as f64; land.relief.isles.iter().any(|i| i.touches(m, m)) as u8 as f32 };
         let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, on_isle(k), 0.0], id: 0, look: 0, pose_age: f32::INFINITY }, solid: None };
-        let close = |k: &Key, t: &Tile| k.0 == LEAF && t.away(*k, eye) < MODELS * detail;
+        let close = |k: &Key, t: &Tile| k.0 <= MODELED && t.away(*k, eye) < MODELS * wide;
         if part == "near_houses" {
             let Some(models) = &self.models else { return };
             for k in self.chosen.iter().filter(|k| close(k, &self.tiles[k].1)) {
@@ -405,7 +410,7 @@ impl View {
             let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
             if changed.iter().any(|p| p.cmpge(corner).all() && p.cmplt(corner + k.0 as f64).all()) {
                 t.houses = houses(land, *k, corner, &self.hidden, false);
-                t.works = (k.0 == LEAF).then(|| houses(land, *k, corner, &self.hidden, true)).flatten();
+                t.works = (k.0 <= MODELED).then(|| houses(land, *k, corner, &self.hidden, true)).flatten();
             }
         }
     }
@@ -687,7 +692,7 @@ fn tile(land: &Land, k: Key, hidden: &BTreeSet<u32>, mown: &[Mown]) -> Tile {
     let size = k.0 as f64;
     let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown).done()).flatten();
     let rocks = (k.0 <= ROCKS).then(|| stones(land, &s, corner, size, k.0 == LEAF).done()).flatten();
-    Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(&s, step), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, hidden, false)).flatten(), works: (k.0 == LEAF).then(|| houses(land, k, corner, hidden, true)).flatten(), low, high }
+    Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(&s, step), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, hidden, false)).flatten(), works: (k.0 <= MODELED).then(|| houses(land, k, corner, hidden, true)).flatten(), low, high }
 }
 
 fn water(s: &Surface, step: f64) -> Option<Arc<Mesh>> {
