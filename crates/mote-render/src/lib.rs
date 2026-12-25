@@ -5,6 +5,7 @@
 //! The world is never changed; `docs/RENDERING.md` has the features and shader interfaces.
 
 mod canvas;
+mod covers;
 mod crowd3d;
 mod debug;
 mod gpu;

@@ -370,6 +370,9 @@ pub struct House {
     /// The ridge runs back from the street, so the front has the gable.
     #[serde(default)]
     pub gabled: bool,
+    /// Nobody can see through the house up to so many metres above its floor. What stands wholly behind it is not drawn.
+    #[serde(default)]
+    pub solid: Option<f32>,
     /// Flat for ruins and factories.
     #[serde(default)]
     pub flat: bool,

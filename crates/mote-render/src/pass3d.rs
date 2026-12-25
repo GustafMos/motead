@@ -373,8 +373,6 @@ impl Pass3d {
 
         // What the camera sees.
         let surface = if meshes.wire() { Pass::Wire } else { Pass::Main };
-        let main = self.calls(gpu, meshes, s, &order, surface, samples, &mut insts, |d| f.sees(d.center, d.radius));
-        let prepass = if wants_prepass { self.again(gpu, meshes, &main, Pass::Prepass) } else { vec![] };
         // What stands between the camera and the places that should stay in sight.
         let places: Vec<(Vec3, f32)> = s.cam.reveal.iter().filter(|r| r.w > 0.0).map(|r| (r.truncate(), r.w)).collect();
         let hides = |c: Vec3, r: f32| {
@@ -384,6 +382,10 @@ impl Pass3d {
                 along - r < far && (p - dir * along).length() < r + wide * VEIL_REACH
             })
         };
+        // Houses that open for someone hide nothing.
+        let covers = crate::covers::Covers::new(&s.cam, s.solids.iter().filter(|b| !hides(b.center(), b.radius())));
+        let main = self.calls(gpu, meshes, s, &order, surface, samples, &mut insts, |d| f.sees(d.center, d.radius) && !covers.hides(d.center, d.radius));
+        let prepass = if wants_prepass { self.again(gpu, meshes, &main, Pass::Prepass) } else { vec![] };
         let veil = if places.is_empty() || surface == Pass::Wire {
             vec![]
         } else {

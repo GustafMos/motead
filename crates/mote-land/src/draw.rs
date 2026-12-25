@@ -309,7 +309,7 @@ impl View {
         }
         self.choose(land, felled, part, detail, eye);
         let on_isle = |k: Key| { let m = DVec2::new(k.1 as f64 + 0.5, k.2 as f64 + 0.5) * k.0 as f64; land.relief.isles.iter().any(|i| i.touches(m, m)) as u8 as f32 };
-        let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, on_isle(k), 0.0], id: 0, look: 0, pose_age: f32::INFINITY } };
+        let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, on_isle(k), 0.0], id: 0, look: 0, pose_age: f32::INFINITY }, solid: None };
         let close = |k: &Key, t: &Tile| k.0 == LEAF && t.away(*k, eye) < MODELS * detail;
         if part == "near_houses" {
             let Some(models) = &self.models else { return };
@@ -323,7 +323,10 @@ impl View {
                     let (color, tone) = walls(&land.recipe.houses[h.kind], &mut looks(h));
                     let color = (mote_core::value::parse_color(color).unwrap_or(Vec4::ONE) * tone.sqrt()).with_w(1.0);
                     let at = Placed { position: Vec3::new(h.at.x as f32, h.y, h.at.y as f32), yaw: h.quarter as f32 * std::f32::consts::FRAC_PI_2, scale: 1.0, color, custom: [0.0; 4], id: i as i64, look: 0, pose_age: f32::INFINITY };
-                    out.extend(models[h.kind].iter().map(|m| Made { mesh: m.clone(), at }));
+                    let r = &land.recipe.houses[h.kind];
+                    // The whole house at once, with the first of its meshes.
+                    let mut solid = r.solid.map(|high| [Vec3::new(-r.width / 2.0, 0.0, -r.depth / 2.0), Vec3::new(r.width / 2.0, high, r.depth / 2.0)]);
+                    out.extend(models[h.kind].iter().map(|m| Made { mesh: m.clone(), at, solid: solid.take() }));
                 }
             }
             return;
@@ -353,7 +356,7 @@ impl View {
                 out.extend(w.1.all.iter().map(|m| made(m, *k)));
             }
             let far = (k.0 != LEAF) as usize;
-            out.extend(w.1.single.iter().map(|(s, at)| (&self.shapes[*s][dress][far], at)).filter(|(m, _)| !m.indices.is_empty()).map(|(m, at)| Made { mesh: m.clone(), at: *at }));
+            out.extend(w.1.single.iter().map(|(s, at)| (&self.shapes[*s][dress][far], at)).filter(|(m, _)| !m.indices.is_empty()).map(|(m, at)| Made { mesh: m.clone(), at: *at, solid: None }));
         }
     }
 
@@ -386,7 +389,7 @@ impl View {
             }
             let Some(mesh) = &self.turf[&k] else { continue };
             let at = Placed { position: Vec3::new((k.0 * TURF) as f32, 0.0, (k.1 * TURF) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [0.0, TURF_REACH, 0.0, 0.0], id: 0, look: 0, pose_age: f32::INFINITY };
-            out.push(Made { mesh: mesh.clone(), at });
+            out.push(Made { mesh: mesh.clone(), at, solid: None });
         }
     }
 
