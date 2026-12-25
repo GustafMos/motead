@@ -21,6 +21,7 @@ pub mod sort {
     pub const REED: u8 = 4;
     pub const LEAFY: u8 = 5;
     pub const SUNFLOWER: u8 = 6;
+    pub const VINE: u8 = 8;
 }
 
 /// A stone too large to be overlooked.
@@ -59,7 +60,7 @@ impl Land {
             let shore = smoothstep(6.0, 1.5, y.abs()) * stony;
             let bank = smoothstep(9.0, 0.0, river.abs()) * 0.35;
             let want = (0.02 + heap * (stony * 0.75 + smoothstep(0.25, 0.7, steep) * 0.5 + smoothstep(1100.0, 1700.0, y) * 0.3)).max(shore * 0.5 * (0.3 + heap)).max(bank);
-            if chance > want || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 3.5) || built.is_near(at, 3.5) {
+            if chance > want || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 3.5) || built.is_near(at, 3.5) || self.relief.isles.iter().any(|i| i.keeps_clear(at)) {
                 continue;
             }
             // Many small ones, few as large as a cart.
@@ -173,6 +174,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
     let covered = |p: DVec2| mown.iter().any(|m| !m.2 && m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.7) || works.has_floor(p, 0.7);
     let built = |p: DVec2| reaped(p) || covered(p);
     let warm = { let m = mix(&land.recipe, seed, corner + size / 2.0); let b = &land.recipe.bands[if m.2 < 0.5 { m.0 } else { m.1 }]; (b.stony > 0.6, b.relief < 60.0) };
+    let isle = land.relief.isles.iter().any(|i| i.touches(corner + size / 2.0, corner + size / 2.0));
     let ways = land.ways(corner, corner + size, true);
     const CELL: f64 = 1.15;
     let many = (size / CELL) as i64;
@@ -245,7 +247,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
         let tone = rng.range(0.42, 0.62);
         f.pair(at, turn, rng.range(1.1, 1.9), tall * rng.range(0.7, 1.2), rng.range(0.4, 0.85), colored(Vec3::new(tone * rng.range(0.95, 1.12), tone, tone * 0.92), sort::GRASS), own);
         let bloom = noise(seed ^ 323, at.x / 37.0, at.y / 37.0);
-        if bloom > -0.05 && rng.f() < smoothstep(-0.05, 0.4, bloom) * 0.8 {
+        if bloom > -0.05 && rng.f() < smoothstep(-0.05, 0.4, bloom) * 0.8 * if isle { 1.0 - 0.85 * smoothstep(0.35, 0.8, stony) } else { 1.0 } {
             let sorts = &BLOSSOMS[(noise(seed ^ 324, at.x / 160.0, at.y / 160.0) * 2.4 + 2.5).clamp(0.0, 4.99) as usize];
             f.pair(at + DVec2::new(0.4, 0.3), turn + 1.0, rng.range(0.9, 1.5), tall * rng.range(0.85, 1.2) + 0.12, rng.range(0.6, 1.0), ink(sorts[rng.below(3)], rng.range(0.85, 1.1), sort::FLOWER), own + 7);
         } else if rng.f() < 0.07 + 0.16 * smoothstep(3.0, 0.5, hedge.abs()) {
@@ -326,7 +328,50 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
             }
         }
     }
+    for isle in land.relief.isles.iter().filter(|i| i.touches(corner, corner + size)) {
+        for k in isle.near_vines.within(corner, corner + size) {
+            vines(&mut f, isle, k as usize, seed, size, &built);
+        }
+    }
     f.b
+}
+
+/// Rows of vines on posts, each stock with its canes and leaves.
+fn vines(f: &mut Field, isle: &crate::island::Isle, k: usize, seed: u64, size: f64, built: &dyn Fn(DVec2) -> bool) {
+    use crate::draw::VINES;
+    let v = isle.plan.vines[k];
+    let (across, along) = v.axes();
+    let middle = isle.at + DVec2::from(v.at);
+    let rows = (v.half.0 * 2.0 / VINES) as i64;
+    const APART: f64 = 1.05;
+    let stocks = (v.half.1 * 2.0 / APART) as i64;
+    let turn = libm::atan2f(along.y as f32, along.x as f32);
+    // Some owners never came back.
+    let wild = noise(seed ^ 332, v.at.0 / 90.0, v.at.1 / 90.0) * 0.5 + 0.5;
+    for r in 0..=rows {
+        for j in 0..=stocks {
+            let at = middle + across * (r as f64 - rows as f64 / 2.0) * VINES + along * (j as f64 - stocks as f64 / 2.0) * APART;
+            let q = at - f.corner;
+            if q.min_element() < 0.0 || q.max_element() >= size {
+                continue;
+            }
+            let mut rng = Rng::new(seed ^ 333 ^ k as u64, r, j);
+            if built(at) || rng.f() < 0.05 + 0.12 * wild {
+                continue;
+            }
+            let own = rng.next() as u32;
+            let at = at + across * rng.range(-0.1, 0.1) as f64;
+            let tone = rng.range(0.8, 1.15);
+            let high = rng.range(1.0, 1.35) * lerp(1.0, 1.2, wild);
+            let green = ink("#6b8339", tone, sort::VINE);
+            // Shoots hang to both sides of the wire, so there is a crown to look down on.
+            f.card(at, turn + rng.range(-0.15, 0.15), rng.range(1.5, 1.9), high, rng.range(-0.08, 0.08), green, own);
+            for (i, side) in [1.0f32, -1.0].into_iter().enumerate() {
+                f.card(at - across * (side * 0.12) as f64, turn + rng.range(-0.2, 0.2), rng.range(1.4, 1.8), high * rng.range(0.85, 1.0), side * rng.range(0.4, 0.62), green, own + 1 + i as u32);
+            }
+            f.card(at, turn + 1.57 + rng.range(-0.4, 0.4), rng.range(0.8, 1.1), high * 0.95, rng.range(-0.2, 0.2), green, own + 3);
+        }
+    }
 }
 
 /// Bushes: along fields and rivers, at the edge of the woods, and nearly everywhere in the stony south.

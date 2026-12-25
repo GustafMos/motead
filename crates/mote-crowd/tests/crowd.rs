@@ -346,3 +346,20 @@ fn a_mask_reads_bits_of_the_look_as_a_number() {
         assert_eq!(nodes.map(|n| w.placed(n, 1.0).len()), seen, "look {look}");
     }
 }
+
+#[test]
+fn a_carried_unit_keeps_the_height_it_is_given_until_it_is_placed() {
+    let mut w = world();
+    ground(&mut w, &["~~~~~~~~", "~~~~~~~~", "00000000"]);
+    let id = call(&mut w, "add", &[v(1.5, 2.5)]);
+    call(&mut w, "set_ghost", &[id.clone(), true.into()]);
+    for i in 0..60 {
+        call(&mut w, "carry", &[id.clone(), Vec3::new(1.5 + i as f32 * 0.05, 0.4, 0.5).into(), 1.0.into()]);
+        w.step(vec![]);
+        assert_eq!(at(&mut w, &id), Vec3::new(1.5 + i as f32 * 0.05, 0.4, 0.5));
+    }
+    call(&mut w, "set_ghost", &[id.clone(), false.into()]);
+    call(&mut w, "place", &[id.clone(), v(4.5, 2.5)]);
+    w.step(vec![]);
+    assert_eq!(at(&mut w, &id), Vec3::new(4.5, 0.0, 2.5));
+}

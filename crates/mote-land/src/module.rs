@@ -156,6 +156,7 @@ impl Lands {
                 return Err(format!("{path}: near: there is no file {f}"));
             }
         }
+        recipe.berth(seed as u64);
         // Going back in time or loading a game usually stays in the same land.
         if self.land.as_ref().is_none_or(|l| l.seed != seed as u64 || l.recipe != recipe) {
             self.land = Some(Arc::new(Land::new(recipe, seed as u64)));
@@ -571,7 +572,7 @@ impl Module for Lands {
         if part == "near_houses" {
             view.load_models(land, |path| mote_model::custom(w, path).ok());
         }
-        view.draw(land, &self.felled, &self.hidden, part, n.f32(LandMesh3D::detail) * fine, eye, out);
+        view.draw(land, &self.felled, &self.hidden, part, n.f32(LandMesh3D::detail), fine, eye, out);
     }
     fn save(&self) -> Vec<u8> {
         if self.path.is_empty() {

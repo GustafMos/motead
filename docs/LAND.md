@@ -71,6 +71,8 @@ with the church lies beside the main crossing. Keys of the place:
 - `avenue`, `avenue_corners`: what faces the boulevards and the ring, best of one height. `outer`: closed rows outside of the
   ring too. `grand`: stand once each in the middle of a side of the boulevards. `pavement`: metres of it beside boulevards; from 5 on there is room for trees.
 - `bends`: how many metres the lanes of the centre bend aside at most. Houses follow in steps of a metre.
+- `fronts`: true builds the row at the wider street first where a block is too narrow for two, so that boulevards are closed on
+  both sides. It moves houses, so lands of saved games keep it off. The example `fronts` lists what stays open.
 
 `Land.Lines()` gives the lines with their points and stops, `Land.Squares(point, radius)` the squares and parks,
 `Land.Streets(point, radius)` the streets with their widths, for lamps and trees along them. What
@@ -79,6 +81,39 @@ drives, stands or waits there is up to the game.
 `"floors": [{"at": [x, z], "size": [w, d], "height": -30}]` keeps flat ground for cellars and tunnels, best where nobody
 comes, such as in the sea at the edge. It is solid until a script opens cells with `Crowd.SetCells`; where two overlap the
 later one counts, so platforms can be higher than the track.
+
+## Islands
+
+A country by the sea can get islands that somebody drew, each with a plan of its own:
+
+```json
+"islands": [{"name": "Skarn", "plan": "skarn.json", "x": [-21000, 21000], "z": [25000, 27600], "rough": 0.35,
+  "band": {"name": "isle", "at": 0, "height": 0, "trees": [["olive", 3], ["pine", 1]]}}]
+```
+
+Every seed finds its own berth: the point within `x` and `z` where the whole plan lies over open sea, as near to land as
+it goes and away from `floors`. The rest of the country stays as it is without the island, to the last house. `band` is
+the band that holds on it, with trees, names and houses as in `bands`; `at` and `height` don't matter there. `rough` is how
+much of the small bumps of the land it gets.
+
+The plan lies beside the recipe. All of it is in metres from the middle of the island, x to the east and z to the south:
+
+| Key | |
+| --- | --- |
+| `size` | metres that the pictures cover, as `[x, z]` |
+| `heights` | a height map as above: `{"file", "low", "high"}`. It should end below the sea |
+| `cover` | a colored picture: red bare stone, green woods, blue fields |
+| `sites` | places: `{"kind", "name", "at", "radius", "people"}`. The kind is one of `places` with `"layout": "laid"` |
+| `houses` | `[kind, x, z, quarter turns, number of the site]` |
+| `roads` | `{"kind": "road" or "track", "points"}` between places |
+| `streets` | ways inside them: `{"a", "b", "half"}` |
+| `levels` | quays and moles: strips of masonry, `{"a", "b", "half", "y"}`, that people walk on |
+| `steps` | alleys between walls, `{"a", "b", "half"}`: where they climb, level steps with upright fronts are laid from wall to wall, and landings where it is flat. For the eye only, people walk on the ground below, at most a hand lower |
+| `walls` | dry stone walls as lines of points. Leave gaps for gates, nobody climbs them |
+| `vines` | vineyards: `{"at", "half", "turn"}`, the rows run along the second side |
+
+`"paved": true` on such a place sets the ground between its houses with stones, from wall to wall. Tiles of the ground and of
+houses on an island have 1 in `custom.z`, so that a shader can give it another stone.
 
 ## What is saved
 
@@ -144,10 +179,10 @@ In a browser there are no threads and the picture makes them itself. `detail` se
 
 | Part | `uv` | `color` | `custom.x` |
 |---|---|---|---|
-| ground | metres to the edge of the road; kind of road 0 track, 1 road, 2 rails, or below 0 how wet | stony up to 0.5, paved up to 1; woods; crop (sixths); edge of the field at 0.5, a sixteenth per metre | metres between points |
+| ground | metres to the edge of the road; kind of road 0 track, 1 road, 2 rails, or below 0 how wet | stony up to 0.5, paved up to 1; woods; crop (sixths); edge of the field at 0.5, a sixteenth per metre, but on paved ground 0.35 at the wall of a house down to 0 seven metres from it | metres between points |
 | ground with more than 4 m between points | share of road; minus the share of water | the same | |
 | water | depth; metres from the bank | | metres between points |
-| houses | metres along the wall from its middle, metres above the floor | color; kind: 0 wall, 0.2 wall with the door, 0.4 roof, 0.6 flat, 0.8 stone, 1 metal and wood | |
+| houses | metres along the wall from its middle, metres above the floor | color; kind: 0 wall, 0.2 wall with the door, 0.4 roof, 0.6 flat, 0.8 stone, 0.9 stones laid without mortar, 0.95 slabs of a quay (on top `uv.y` is metres to the edge at the water, and red 1 at the wall of a house down to 0 seven metres from it), 1 metal and wood | |
 | trees | across and along a bunch of leaves | color; kind: 0 stem, 0.25 needles, 0.5 leaves; bushes also have 0.35 as below | |
 | trees far away | side of the picture + 0 to 1, its row + 0 to 1 | how light, 0.8 for as it is; blue: 1 keeps its leaves; kind: 0.75 pointed, 1 round. The normal is that of the card | |
 | branches | across and along the piece of wood | color; kind: 0.1 branches, 0.35 twigs (a card along its branch, whose shader draws the shoots) | |
@@ -158,8 +193,10 @@ beside it. From a door in a village a path leads to the road, as a narrow track.
 
 A kind of house in the recipe can name meshes of the project for close by: `"near": ["meshes/inn.mesh"]`, with the
 front along -z and the middle of the floor at the origin. A `LandMesh3D` with the part `near_houses`, placed before
-the one with `houses`, draws them within 130 m times `detail`, colored through the instance; farther away stands
-the simple shape. `"hip": 3.5` gives that one a roof with four slopes, 3.5 m high,
+the one with `houses`, draws them within 130 m times the node's `detail`, on every picture setting, colored through the instance; farther away stands
+the simple shape. `"pitch": 0.4` makes its ridge 0.4 m higher for each metre from the eaves (without it 0.75 to 1), `"gabled": true`
+turns the gable to the street, `"solid": 8.5` says that nobody can see through the house up to 8.5 m above its floor (what stands
+wholly behind such houses is not drawn, only its shadow; leave it out for halls and arcades), and `"hip": 3.5` gives it a roof with four slopes, 3.5 m high,
 and `"towers": [{"at": [x, z], "width": 5, "height": 25, "cap": 9, "color": "#..."}]` towers with a round roof (`"pointed": true` for a spire).
 
 **Trees far away** are pictures on two upright cards across each other, up to 512 m squares one for each tree, and from there to

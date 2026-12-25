@@ -4,6 +4,7 @@
 //! |---|---|
 //! | `recipe.rs` | the JSON file that describes a landscape |
 //! | `relief.rs` | mountains, valleys and rivers as a map with a point every 100 m |
+//! | `island.rs` | islands drawn by somebody, laid into the open sea |
 //! | `network.rs` | places, roads between them, the railway, ways on foot |
 //! | `town.rs` | streets and houses |
 //! | `old_town.rs` | closed rows of houses, market squares, trams, an underground line |
@@ -20,6 +21,7 @@ pub mod draw;
 pub mod folk;
 pub mod ground;
 pub mod heights;
+pub mod island;
 mod module;
 pub mod network;
 pub mod noise;
