@@ -206,7 +206,7 @@ const SHELF: &str = "shelf.json";
 /// Those of them that are worked on with an open project.
 const OPEN: &[&str] = &["cs", "csproj", "md", "test"];
 /// Files that name others.
-const TEXT: &[&str] = &["scene", "html", "css", "cs", "toml", "json", "anim", "frames", "tileset", "mat", "env", "wgsl", "gltf", "svg", "txt", "csv"];
+const TEXT: &[&str] = &["scene", "html", "css", "cs", "toml", "json", "anim", "frames", "tileset", "mat", "env", "loot", "wgsl", "gltf", "svg", "txt", "csv"];
 /// Large kinds, for which it is worth telling when nobody seems to use them.
 const ASSETS: &[&str] = &["png", "jpg", "jpeg", "webp", "ogg", "wav", "mp3", "flac", "glb", "gltf", "bin", "ttf", "otf", "ttc"];
 
