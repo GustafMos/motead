@@ -162,8 +162,8 @@ pub trait Module {
     }
     /// Runs after every module has loaded its state, for what belongs to several of them.
     fn restored(&mut self, _w: &mut World) {}
-    /// Copies of the mesh of `node` to draw, between the last two ticks at `alpha` 0..1.
-    fn placed(&self, _w: &World, _node: NodeId, _alpha: f32, _out: &mut Vec<crate::draw::Placed>) {}
+    /// Everyone that `CrowdInstance3D` nodes draw, between the last two ticks at `alpha` 0..1.
+    fn placed(&self, _w: &World, _alpha: f32, _out: &mut Vec<crate::draw::Placed>) {}
     /// Meshes of its own that `node` shows to a camera at `eye`. What is drawn never changes the game:
     /// a module may keep what it made for this, but nothing else may depend on it.
     fn made(&self, _w: &World, _node: NodeId, _eye: glam::Vec3, _fine: f32, _out: &mut Vec<crate::draw::Made>) {}
@@ -458,13 +458,21 @@ impl World {
     pub fn host(&self) -> Option<Rc<dyn ScriptHost>> {
         self.host.clone()
     }
-    /// What modules want drawn with the mesh of a node; see [`Module::placed`].
-    pub fn placed(&self, node: NodeId, alpha: f32) -> Vec<crate::draw::Placed> {
+    /// All units that modules want drawn; see [`Module::placed`]. Ask once for a picture, not for each node.
+    pub fn units(&self, alpha: f32) -> Vec<crate::draw::Placed> {
         let mut out = vec![];
         for m in self.modules.iter().flatten() {
-            m.placed(self, node, alpha, &mut out);
+            m.placed(self, alpha, &mut out);
         }
         out
+    }
+    /// Those of them that one node draws.
+    pub fn placed(&self, node: NodeId, alpha: f32) -> Vec<crate::draw::Placed> {
+        let Some(n) = self.get_node(node).filter(|n| n.is(nodes::CrowdInstance3D::ID)) else { return vec![] };
+        let (look, mask) = (n.i64(nodes::CrowdInstance3D::look), n.i64(nodes::CrowdInstance3D::look_mask));
+        let mut all = self.units(alpha);
+        all.retain(|u| crate::draw::shares_look(u.look, look, mask));
+        all
     }
     /// Meshes that modules made for a node; see [`Module::made`].
     pub fn made(&self, node: NodeId, eye: glam::Vec3, fine: f32) -> Vec<crate::draw::Made> {

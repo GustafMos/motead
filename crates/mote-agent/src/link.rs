@@ -17,6 +17,8 @@ pub(crate) struct Link {
     call: Option<mpsc::Receiver<Done>>,
     pub maker: Option<make::Maker>,
     pub models: mote_import::Maker,
+    /// Nothing changed since their last look at the project, so they need no other.
+    pub rest: bool,
 }
 struct Done {
     tool: String,

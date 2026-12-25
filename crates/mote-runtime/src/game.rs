@@ -273,6 +273,10 @@ impl Game {
         #[cfg(target_arch = "wasm32")]
         let compiled = None;
         let mut fresh = Self::build(self.source.clone(), options, compiled)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.live.watch.is_some() {
+            fresh.watch_files();
+        }
         // Snapshots of an old world would alias nodes of the new one, so the two share nothing.
         #[cfg(all(feature = "net", not(target_arch = "wasm32")))]
         {
