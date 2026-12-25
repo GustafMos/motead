@@ -33,7 +33,7 @@ window = ["dep:chrono", "dep:mote-text", "dep:winit", "dep:gilrs", "dep:arboard"
 # Development: agent server, hot reload, playtest; `window.mote` in browsers.
 tools = ["dep:mote-agent", "mote-steam/sdk"]
 # Making releases.
-export = ["mote-steam/sdk", "dep:mote-link", "dep:mote-import", "dep:wasm-bindgen-cli-support", "dep:editpe", "dep:image", "dep:zip", "dep:tar", "dep:flate2"]
+export = ["mote-steam/sdk", "dep:mote-update", "dep:mote-link", "dep:mote-import", "dep:wasm-bindgen-cli-support", "dep:editpe", "dep:image", "dep:zip", "dep:tar", "dep:flate2"]
 # The stand-in for a console port, and scripts linked into it.
 console = ["export"]
 static = ["console", "mote-script/static"]
@@ -53,6 +53,7 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 mote-link = { path = "../mote-link", optional = true }
+mote-update = { path = "../mote-update", optional = true }
 mote-import = { path = "../mote-import", optional = true }
 chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
 mote-text = { path = "../mote-text", optional = true }

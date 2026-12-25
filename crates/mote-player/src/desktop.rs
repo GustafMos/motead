@@ -73,8 +73,8 @@ pub fn run(what: impl AsRef<Path>, options: PlayOptions) -> Result<(), String> {
             Release::beside(what).ok_or_else(|| format!("{} is missing next to {}. A game consists of all files that were delivered together.", crate::release::PACK, what.display()))?
         };
         let read = r.read()?;
-        let data = read.0.clone();
-        (read.1.clone(), Box::new(move || r.open(read, o, scripted)), Box::new(move || Some(Rc::new(mote_runtime::PackAssets::open(data).ok()?) as _)))
+        let pack = r.pack.clone();
+        (read.1.clone(), Box::new(move || r.open(read, o, scripted)), Box::new(move || Some(Rc::new(mote_runtime::PackAssets::open_file(&pack).ok()?) as _)))
     };
     if !connect(&settings) {
         return Ok(());

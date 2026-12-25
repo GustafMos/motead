@@ -66,6 +66,10 @@ what you want. Any other agent that speaks MCP can use the same tools, and every
   once. [docs/SCENE_EDIT.md](docs/SCENE_EDIT.md)
 - **RSMPS** makes shaders, textures and models for a game. [docs/OTHER_PROGRAMS.md](docs/OTHER_PROGRAMS.md)
 
+**Small updates by default.** Change one text and players download a small part, not the whole game. Releases are laid out
+for the way Steam compares them, and `mote publish` does the same for your own web host. `mote compare old/ new/` tells the
+size of an update and its causes before it goes out. [docs/UPDATES.md](docs/UPDATES.md) says how, and what it cannot do.
+
 **Status: young.** Players can play together ([docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)), but not on a
 server of its own yet. There is no console port.
 Names and file formats can still change. [docs/PLATFORMS.md](docs/PLATFORMS.md) says what was tried on which

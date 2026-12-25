@@ -31,6 +31,7 @@ Read this first. It explains how the engine is put together and which file to op
 | `mote-packs` | Turns bought animation packs (zip, glTF, FBX) into moves. Tools only, not in releases. |
 | `mote-import` | Works out simpler versions and soft shade of models, in the background. Tools only; the results go into releases. |
 | `mote-link` | Works with RSMPS, Blender, Aseprite and others: their files, their MCP tools, films. Tools only, not in releases. |
+| `mote-update` | Small updates: what differs between two releases, and copies that fetch only that. For tools and launchers. See `UPDATES.md`. |
 | `mote-render` | wgpu renderer: 2D, 3D, UI, post effects, screenshots, node picking. |
 | `mote-audio` | Mixer, buses, positional sound, synthesised effects; output device optional. |
 | `mote-steam` | Steam, optional: what scripts see of it, and the connection to Valve's library, which is loaded at run time. See `STEAM.md`. |
