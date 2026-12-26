@@ -32,8 +32,9 @@ the game while it runs. Everything is noted in `playtests/<date>/`.
 - Claude sees with each message: the picture, where you are, what you point at, the input of the
   last ten seconds, recent events, errors and changes.
 - Claude is the `claude` program on this computer with its own login. It may read and change files of
-  this project and use the running game; it has no shell and no web. If it is missing or not signed in, the
-  chat says what to do, and the message waits. Closing the window ends it, after up to 20 seconds in
+  this project and use the running game; it has no shell and no web. If it is missing, the
+  chat says what to do. If it is not signed in or the sign-in has run out, the button **Sign in** runs
+  `claude auth login`, which opens the browser. The message waits and goes out by itself afterwards. Closing the window ends it, after up to 20 seconds in
   which it writes the summary.
 
 ## What is written

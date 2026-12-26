@@ -177,6 +177,7 @@ impl Playtest {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
+            self.signs_in();
             self.deliver(s);
             self.listen(s);
         }
@@ -274,6 +275,7 @@ impl Playtest {
                 return;
             }
         }
+        self.link.signed_out = e == Trouble::Login;
         let text = e.advice();
         if !self.open && !self.link.queue.is_empty() {
             self.toast("bad", "", text.clone(), "F1 opens the chat", 9.0);
@@ -330,8 +332,36 @@ impl Playtest {
         self.link.busy = None;
     }
 
+    /// The button for a login that is missing or has run out.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn sign_in(&mut self) {
+        use super::claude::SignIn;
+        // Pressed twice, it starts from the beginning.
+        self.link.claude.sign_in = None;
+        match SignIn::start(self.o.program.clone()) {
+            Ok(p) => {
+                self.link.claude.sign_in = Some(p);
+                self.link.trouble = Some("Sign in on the page that opens in your browser, then come back here. If no page opens, press Sign in once more.".into());
+            }
+            Err(e) => self.link.trouble = Some(e.advice()),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn signs_in(&mut self) {
+        let Some(worked) = self.link.claude.sign_in.as_mut().and_then(|p| p.ended()) else { return };
+        self.link.claude.sign_in = None;
+        if worked {
+            self.line("info", if self.link.queue.is_empty() { "Signed in" } else { "Signed in. Claude gets your message now" });
+            self.try_again();
+        } else {
+            self.link.trouble = Some("The sign-in did not finish. Press Sign in to start it again, or run claude auth login in a terminal and then press Try again.".into());
+        }
+    }
+
     pub(super) fn try_again(&mut self) {
         self.link.trouble = None;
+        self.link.signed_out = false;
         #[cfg(not(target_arch = "wasm32"))]
         self.link.claude.crashes.clear();
         for m in &mut self.link.queue {

@@ -11,6 +11,12 @@ def say(**o):
 here = os.path.dirname(os.path.abspath(sys.argv[0]))
 with open(os.path.join(here, "starts.jsonl"), "a") as f:
     f.write(json.dumps({"args": args, "cwd": os.getcwd(), "pid": os.getpid()}) + "\n")
+if args[:2] == ["auth", "login"]:
+    # The player signs in when the file `may_sign_in` is there.
+    if not os.path.exists(os.path.join(here, "may_sign_in")):
+        sys.exit(1)
+    os.remove(os.path.join(here, "logged_out"))
+    sys.exit()
 server = json.load(open(option("--mcp-config")))["mcpServers"]["mote"]
 session = option("--resume") or "session-1"
 
@@ -37,6 +43,11 @@ def done(text, **more):
 
 for line in sys.stdin:
     m = json.loads(line)
+    if os.path.exists(os.path.join(here, "logged_out")) and open(os.path.join(here, "logged_out")).read():
+        # A login that ran out while the program was running: only words, and it stays.
+        say(type="system", subtype="init", session_id=session, tools=[])
+        say(type="result", subtype="success", is_error=True, result=open(os.path.join(here, "logged_out")).read(), queued_turn_count=0)
+        continue
     if os.path.exists(os.path.join(here, "logged_out")):
         say(type="system", subtype="init", session_id=session, tools=[])
         say(type="assistant", message={"role": "assistant", "content": [{"type": "text", "text": "Not logged in"}]}, parent_tool_use_id=None, error="authentication_failed")

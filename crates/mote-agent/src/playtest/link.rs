@@ -33,6 +33,8 @@ pub struct Link {
     pub busy: Option<String>,
     /// Shown with a button to try again.
     pub trouble: Option<String>,
+    /// What helps is to sign in, so there is a button for it.
+    pub signed_out: bool,
     /// Automatic error reports since the player last wrote.
     pub reports: u32,
     /// Time of the last message.
@@ -56,6 +58,8 @@ pub struct Claude {
     pub crashes: Vec<f64>,
     /// Messages of the player that it has got.
     pub talked: usize,
+    /// The player signs in, in the browser.
+    pub sign_in: Option<super::claude::SignIn>,
     /// The player pressed Stop.
     pub stopping: bool,
 }

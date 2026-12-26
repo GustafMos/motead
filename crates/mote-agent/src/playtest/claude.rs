@@ -23,11 +23,17 @@ impl Trouble {
     pub fn advice(&self) -> String {
         match self {
             Trouble::Missing => "Claude Code is not installed on this computer. Install it from claude.com/claude-code, sign in once by running claude in a terminal, then press Try again.".into(),
-            Trouble::Login => "Claude Code is not signed in. Open a terminal, run claude and sign in, then press Try again.".into(),
+            Trouble::Login => "Claude is not signed in on this computer, or the sign-in has run out. Press Sign in and follow the page in your browser. Your message is kept and goes out by itself afterwards.".into(),
             Trouble::Outdated(e) => format!("This version of Claude Code is too old for playtesting ({e}). Run claude update in a terminal, then press Try again."),
             Trouble::Crashed(e) => format!("Claude stopped unexpectedly{}. Press Try again.", if e.is_empty() { String::new() } else { format!(" ({e})") }),
         }
     }
+}
+
+/// Words of `claude` that mean a missing or expired login. Not every version and not every kind of failure says so in a field.
+fn signed_out(text: &str) -> bool {
+    let t = text.to_lowercase();
+    ["failed to authenticate", "auth login", "/login", "not logged in", "sign in again"].iter().any(|w| t.contains(w))
 }
 
 #[derive(Debug, PartialEq)]
@@ -83,6 +89,55 @@ pub fn find() -> Option<PathBuf> {
     dirs.iter().flat_map(|d| names.iter().map(|n| d.join(n))).find(|p| p.is_file())
 }
 
+/// Ends a program and whatever it started: `claude.cmd` on Windows starts another one that would survive it.
+fn kill(child: &mut Child) {
+    #[cfg(windows)]
+    let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// The game may itself have been started from a Claude Code session.
+fn on_its_own(cmd: &mut Command) {
+    for k in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION"] {
+        cmd.env_remove(k);
+    }
+}
+
+/// `claude auth login`: it opens the browser and ends when the player has signed in there. On Windows it has a window
+/// of its own, because it may ask for a code from the page.
+pub struct SignIn(Child);
+
+impl SignIn {
+    pub fn start(program: Option<PathBuf>) -> Result<SignIn, Trouble> {
+        let program = program.or_else(find).ok_or(Trouble::Missing)?;
+        let mut cmd = Command::new(&program);
+        cmd.args(["auth", "login"]);
+        on_its_own(&mut cmd);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0000_0010);
+        #[cfg(not(windows))]
+        cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.spawn().map(SignIn).map_err(|e| Trouble::Crashed(format!("{}: {e}", program.display())))
+    }
+    /// Whether it worked, once it has ended.
+    pub fn ended(&mut self) -> Option<bool> {
+        match self.0.try_wait() {
+            Ok(None) => None,
+            Ok(Some(status)) => Some(status.success()),
+            Err(_) => Some(false),
+        }
+    }
+}
+
+impl Drop for SignIn {
+    fn drop(&mut self) {
+        if self.ended().is_none() {
+            kill(&mut self.0);
+        }
+    }
+}
+
 /// Files for `claude` in `.mote`: how to reach this game, and the role. The first holds the
 /// token of the server, so only the user may read it.
 fn prepare(c: &Config) -> Result<(PathBuf, PathBuf), String> {
@@ -124,10 +179,7 @@ impl ClaudeProcess {
         let (config, prompt) = prepare(c).map_err(Trouble::Crashed)?;
         let mut cmd = Command::new(&program);
         cmd.args(arguments(c, &config, &prompt)).current_dir(c.root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        // The game may itself have been started from a Claude Code session.
-        for k in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION"] {
-            cmd.env_remove(k);
-        }
+        on_its_own(&mut cmd);
         // A tool call may wait for a build.
         cmd.env("MCP_TOOL_TIMEOUT", "180000");
         #[cfg(windows)]
@@ -194,7 +246,7 @@ impl ClaudeProcess {
                     self.ended = true;
                     let text = self.stderr.iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default();
                     let text = super::changes::cut(&text, 160);
-                    said.push(Said::Trouble(if text.contains("unknown option") { Trouble::Outdated(text) } else { Trouble::Crashed(text) }));
+                    said.push(Said::Trouble(if text.contains("unknown option") { Trouble::Outdated(text) } else if signed_out(&text) { Trouble::Login } else { Trouble::Crashed(text) }));
                 }
                 Out::End => {}
             }
@@ -209,11 +261,7 @@ impl ClaudeProcess {
             let _ = self.child.wait();
             return;
         }
-        // `claude.cmd` on Windows starts another program that would survive it.
-        #[cfg(windows)]
-        let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &self.child.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        kill(&mut self.child);
     }
 }
 
@@ -243,6 +291,9 @@ pub fn understand(j: &Json) -> Vec<Said> {
         Some("result") => {
             let error = j["is_error"] == true || j["subtype"].as_str().is_some_and(|s| s.starts_with("error"));
             let text = j["result"].as_str().map(String::from).unwrap_or_else(|| j["errors"].as_array().into_iter().flatten().filter_map(Json::as_str).collect::<Vec<_>>().join("; "));
+            if error && signed_out(&text) {
+                return vec![Said::Trouble(Trouble::Login)];
+            }
             vec![Said::Done { text, error, more: j["queued_turn_count"].as_u64().unwrap_or(0) > 0 }]
         }
         _ => vec![],
@@ -290,6 +341,10 @@ mod tests {
         assert_eq!(u(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}},"parent_tool_use_id":null}"#), [Said::Delta("Hi".into())]);
         assert_eq!(u(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{"}},"parent_tool_use_id":null}"#), []);
         assert_eq!(u(r#"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["overloaded"]}"#), [Said::Done { text: "overloaded".into(), error: true, more: false }]);
+        // A login that ran out, in the words a player got, without a field that says so.
+        assert_eq!(u(r#"{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs","queued_turn_count":0}"#), [Said::Trouble(Trouble::Login)]);
+        // The same words in an answer mean nothing.
+        assert!(matches!(u(r#"{"type":"result","subtype":"success","is_error":false,"result":"The button now says: sign in again"}"#)[..], [Said::Done { error: false, .. }]));
         assert_eq!(activity("Edit", &json!({"file_path": "/g/scripts/Player.cs"})), "changing Player.cs");
         assert_eq!(activity("mcp__mote__inspect", &json!({"node": "Level/Player"})), "looking at Player");
     }

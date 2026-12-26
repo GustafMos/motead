@@ -612,7 +612,7 @@ impl Playtest {
         json!({
             "open": self.open, "busy": self.link.busy.clone().unwrap_or_default(), "status": status, "lines": lines, "writing": self.writing, "toasts": toasts,
             "banner": banner, "help": self.t < self.help_until && !self.open && self.noting.is_none() && !self.inspecting, "noting": self.noting, "inspect": inspect, "box": rect,
-            "trouble": self.link.trouble, "together": s.game.before_a_change(), "attached": self.target.as_ref().map(|t| t.path.clone()), "pausing": self.pausing,
+            "trouble": self.link.trouble, "signed_out": self.link.signed_out && self.link.trouble.is_some(), "together": s.game.before_a_change(), "attached": self.target.as_ref().map(|t| t.path.clone()), "pausing": self.pausing,
             "placeholder": if self.link.busy.is_some() { "Say more" } else { "Talk to Claude" },
             "dictate": if cfg!(windows) { "press Win+H and talk" } else if cfg!(target_os = "macos") { "press the microphone key, or Control twice" } else { "use the dictation of your system" },
         })
@@ -658,6 +658,8 @@ impl Playtest {
                 "close" => self.close(s),
                 "stop" => self.stop(),
                 "again" => self.try_again(),
+                #[cfg(not(target_arch = "wasm32"))]
+                "sign-in" => self.sign_in(),
                 "detach" => self.target = None,
                 other => {
                     let Some((what, id)) = other.split_once('-').and_then(|(w, n)| Some((w, n.parse::<usize>().ok()?))) else { return };
