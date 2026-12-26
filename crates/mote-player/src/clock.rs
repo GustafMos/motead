@@ -65,8 +65,21 @@ impl Painter {
     /// pictures a second shows one every 0.0167 s at best.
     const LONG: f64 = 0.0215;
     const SHORT: f64 = 0.0178;
-    /// A frame was shown `seconds` after the last one.
-    pub fn frame(&mut self, seconds: f64) {
+    /// A frame was shown `seconds` after the last one, at the level the player chose or with `None` as found here.
+    /// Gives the level to draw at. While one is chosen nothing is tried, so it starts afresh with the next `None`.
+    pub fn draws(&mut self, seconds: f64, chosen: Option<u8>) -> usize {
+        match chosen {
+            Some(level) => {
+                *self = Painter::default();
+                usize::from(level)
+            }
+            None => {
+                self.frame(seconds);
+                self.level
+            }
+        }
+    }
+    fn frame(&mut self, seconds: f64) {
         self.stuck = if seconds > Self::STUCK { (self.stuck.0 + 1, if self.stuck.0 == 0 { seconds } else { self.stuck.1.min(seconds) }) } else { (0, 0.0) };
         // Another view may take ten times as long. Waiting for a dozen such frames would look like a crash.
         if self.stuck.0 >= 3 && self.level < Self::ROUGHEST && self.rest == 0 {
@@ -202,6 +215,19 @@ mod tests {
         let mut p = Painter::default();
         plays(&mut p, 30.0, 0.002, 0.3);
         assert_eq!(p.level, 0);
+    }
+
+    #[test]
+    fn automatic_starts_afresh_after_a_chosen_level() {
+        // A game that is slow by itself: after some vain tries it looks again only after many minutes.
+        let mut p = Painter::default();
+        plays(&mut p, 600.0, 0.002, 0.03);
+        assert!(p.rest > 0, "not trying for a while");
+        for _ in 0..600 {
+            assert_eq!(p.draws(0.045, Some(0)), 0, "the chosen level is drawn");
+        }
+        plays(&mut p, 6.0, 0.045, 0.002);
+        assert!(p.level > 0, "Automatic does something at once");
     }
 
     #[test]
