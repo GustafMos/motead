@@ -23,6 +23,7 @@ use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, Icon, Window, Window
 
 /// Pixels that count as one step of a mouse wheel, for touchpads.
 const WHEEL_STEP: f64 = 40.0;
+const PINCH_STEP: f64 = 0.12;
 
 /// Open a window and play until the game or the player ends it. `what` is a project folder, a
 /// `.pack` file, or a program with a `game.pack` next to it. Must run on the main thread.
@@ -160,6 +161,10 @@ struct View {
     focused: bool,
     occluded: bool,
     captured: bool,
+    /// The last scrolling came from a trackpad: the game reads it as the key `Trackpad`.
+    trackpad: bool,
+    /// How far two fingers have pinched since the last wheel step.
+    pinch: f64,
     /// How to hold a captured mouse.
     recenter: bool,
     typing: bool,
@@ -255,6 +260,8 @@ impl App {
             focused: true,
             occluded: false,
             captured: false,
+            trackpad: false,
+            pinch: 0.0,
             #[cfg(target_os = "linux")]
             recenter: winit::platform::x11::ActiveEventLoopExtX11::is_x11(el),
             #[cfg(not(target_os = "linux"))]
@@ -384,6 +391,7 @@ impl View {
                 self.captured = false;
                 if !on {
                     self.modifiers = ModifiersState::empty();
+                    self.trackpad = false;
                     self.play.input(InputEvent::ReleaseAll);
                 }
             }
@@ -407,7 +415,18 @@ impl View {
                     MouseScrollDelta::PixelDelta(p) => ((p.x / WHEEL_STEP) as f32, (p.y / WHEEL_STEP) as f32),
                 };
                 if (dx, dy) != (0.0, 0.0) {
+                    self.trackpad(cfg!(target_os = "macos") && matches!(delta, MouseScrollDelta::PixelDelta(_)));
                     self.play.input(InputEvent::Wheel { dx, dy });
+                }
+            }
+            // Spreading two fingers on a trackpad zooms in, as turning the wheel up does.
+            WindowEvent::PinchGesture { delta, .. } if delta.is_finite() => {
+                self.pinch += delta;
+                while self.pinch.abs() >= PINCH_STEP {
+                    let step = self.pinch.signum();
+                    self.pinch -= step * PINCH_STEP;
+                    self.trackpad(false);
+                    self.play.input(InputEvent::Wheel { dx: 0.0, dy: step as f32 });
                 }
             }
             WindowEvent::Touch(t) => {
@@ -420,6 +439,13 @@ impl View {
                 self.play.input(InputEvent::Touch { id: t.id, x, y, phase });
             }
             _ => {}
+        }
+    }
+
+    fn trackpad(&mut self, on: bool) {
+        if self.trackpad != on {
+            self.trackpad = on;
+            self.play.input(InputEvent::Key { key: "Trackpad".into(), pressed: on });
         }
     }
 

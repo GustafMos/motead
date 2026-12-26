@@ -107,6 +107,10 @@ starts with the first key or click; the mouse can only be captured after a click
 keyboard may need a second tap on a text field; sound on pages without https uses an older interface.
 A hidden tab stands still.
 
+Trackpads: scrolling reaches `_Input` as `InputEventMouseWheel`, and pinching as whole wheel steps. On macOS,
+while `Input.IsKeyPressed("Trackpad")` is true the wheel came from two fingers, so a game can move its view with it
+instead of zooming. A mouse that scrolls in pixels, like Apple's, counts as a trackpad.
+
 Phones: fingers reach `_Input` as `InputEventScreenTouch`, unless the interface takes them. With
 `[window] stretch = "expand"` and `min_scale = 0.85`, text and buttons keep a readable size and the screen shows a
 smaller part of the design; `@media (max-width: ...)` lays the interface out for it. The page draws 3D
