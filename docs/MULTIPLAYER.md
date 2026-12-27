@@ -97,6 +97,11 @@ If the host loads a saved game, everybody goes along. A guest who loads one leav
 
 ## The connection
 
+A host that is not open over the internet shows a code of seven letters, such as `ydnt-cax`: its address in the network.
+Those who search also see the game by itself. Where the network does not pass on what is sent to everybody, the search asks
+each address next to its own. A computer has to let the game be reached: Windows asks at the first time, macOS has a
+switch under Privacy & Security, Local Network.
+
 Between computers in one network it goes straight. With `internet: true` the players connect with
 [iroh](https://github.com/n0-computer/iroh): encrypted, straight where the routers allow it, else over a relay. By default
 these are the public relays of the iroh project, which are free and come with no promise. For your own, run `iroh-relay`

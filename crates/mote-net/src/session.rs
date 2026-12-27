@@ -149,6 +149,14 @@ impl Session {
     }
 
     pub fn join(mut wire: Box<dyn Wire>, id: Identity, code: &str, name: &str) -> Result<Session, String> {
+        let asked;
+        let code = match crate::lan::read_short(code) {
+            Some(at) => {
+                asked = crate::lan::ask(at, &id)?;
+                &asked
+            }
+            None => code,
+        };
         wire.join(code)?;
         Ok(Session {
             link: Link { state: "joining".into(), code: code.into(), ..Default::default() },
@@ -476,6 +484,10 @@ impl Session {
         if let (Some(b), Role::Host(h), Some(code)) = (&mut self.beacon, &self.role, self.wire.near()) {
             b.say(&self.id, &h.options.name, &code, h.guests.len() as u8 + 1);
             b.poll();
+            // Who searches gets the whole code; who types gets the short one. Over the internet the long one is needed.
+            if let Some(short) = crate::lan::short_code().filter(|_| !h.options.internet && self.link.state == "hosting") {
+                self.link.code = short;
+            }
         }
         match &mut self.role {
             Role::Host(h) => {
