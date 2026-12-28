@@ -42,6 +42,24 @@ input:focus, button:focus { outline: 1px solid var(--accent); outline-offset: 0;
 .help .k { color: var(--text); font-weight: 600; margin-left: 8px; }
 .help .k:first-child { margin-left: 0; }
 
+/* A recorded test says so all the time. */
+.rec { position: fixed; bottom: 10px; left: 10px; display: flex; align-items: center; gap: 8px; background: var(--back); border: 1px solid var(--line); border-radius: 16px; padding: 3px 10px; font-size: 12px; }
+.rec .dot { background: #e5564b; }
+.rec .dot.quiet { background: #6f7685; }
+.bars { display: flex; gap: 2px; }
+.bars i { display: block; width: 3px; height: 11px; background: #ffffff30; }
+.bars i.on { background: var(--good); }
+
+.shade { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #000000a0; display: flex; align-items: center; justify-content: center; pointer-events: auto; }
+.form { width: 520px; max-width: 94vw; background: var(--back); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; display: grid; gap: 10px; }
+.rates { display: flex; gap: 8px; }
+.rates button { width: 44px; padding: 7px 0; }
+.rates button.on { background: var(--accent); color: #1d120b; font-weight: 600; }
+.question { display: grid; gap: 5px; }
+.question input { width: 100%; }
+.ends { display: flex; justify-content: flex-end; gap: 10px; padding-top: 6px; }
+.ends .send { background: var(--accent); color: #1d120b; font-weight: 600; padding: 8px 18px; }
+
 .box { position: fixed; border: 2px solid var(--accent); border-radius: 4px; pointer-events: none; }
 
 .note { position: fixed; bottom: 24px; left: 50%; transform: translate(-50%, 0); width: 460px; max-width: 92vw; background: var(--back); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 8px; }
