@@ -53,6 +53,8 @@ public static partial class Crowd
     public static void Chase(int id, int target, double reach = 0.5, bool breaks = false) { using var c = new Call("crowd.chase"u8, 4); c.Add(id); c.Add(target); c.Add(reach); c.Add(breaks); c.Run(); }
     /// <summary>Remove all units and all ground.</summary>
     public static void Clear() { using var c = new Call("crowd.clear"u8, 0); c.Run(); }
+    /// <summary>Take away all floors above the ground in an area, and their links. Who is up there stands on the ground at the same spot.</summary>
+    public static void ClearFloors(Vector3 corner, Vector3 size) { using var c = new Call("crowd.clear_floors"u8, 2); c.Add(corner); c.Add(size); c.Run(); }
     /// <summary>Number of units of some teams.</summary>
     public static int Count(int teams = -1) { using var c = new Call("crowd.count"u8, 1); c.Add(teams); return c.Int(); }
     /// <summary>Length of the walk between two points, or -1 when there is no way.</summary>
@@ -63,6 +65,12 @@ public static partial class Crowd
     public static string GetCell(Vector3 point) { using var c = new Call("crowd.get_cell"u8, 1); c.Add(point); return c.Str(); }
     /// <summary>Height of the ground that units walk on; the point's own where none is known. A landscape gives it, see LAND.md.</summary>
     public static float Height(Vector3 point) { using var c = new Call("crowd.height"u8, 1); c.Add(point); return c.Float(); }
+    /// <summary>Floor above the ground, in rows as for <c>set_cells</c>; a space is a hole. <c>corner.y</c> is the height of the ground that the house stands on, <c>rise</c> how far this floor is above it. Stairs are a level of their own between two storeys: <c>rise</c> is then that of the first cell, and <c>slope</c> the metres gained with each metre along x and z. <c>link</c> joins levels. <c>level</c> 1..40, the higher one above.</summary>
+    public static void LayFloor(Vector3 corner, List<string> rows, int level, double rise, Vector3? slope = null) { using var c = new Call("crowd.lay_floor"u8, 5); c.Add(corner); c.Add(Variant.FromList(rows)); c.Add(level); c.Add(rise); c.Add(slope ?? new Vector3(0f, 0f, 0f)); c.Run(); }
+    /// <summary>The level each unit is on: 0 the ground, others as laid with <c>lay_floor</c>.</summary>
+    public static List<Variant> Levels(List<int> ids) { using var c = new Call("crowd.levels"u8, 1); c.Add(Variant.FromList(ids)); return c.Run().ToList<Variant>(); }
+    /// <summary>Units may step between two cells side by side on two levels, both ways: from the floor onto stairs. One link for each cell.</summary>
+    public static void Link(Vector3 from, int fromLevel, Vector3 to, int toLevel) { using var c = new Call("crowd.link"u8, 4); c.Add(from); c.Add(fromLevel); c.Add(to); c.Add(toLevel); c.Run(); }
     /// <summary>Walk to a place. Units that go to places close together should get the same <c>anchor</c> with <c>shared</c>, so they use one path. <c>breaks</c> plans through walls and fences; the unit then stops at them, see <c>states</c>.</summary>
     public static void MoveTo(int id, Vector3 target, Vector3? anchor = null, bool shared = false, bool breaks = false, double near = 0.25) { using var c = new Call("crowd.move_to"u8, 6); c.Add(id); c.Add(target); c.Add(anchor ?? new Vector3(0f, 0f, 0f)); c.Add(shared); c.Add(breaks); c.Add(near); c.Run(); }
     /// <summary>Units around a point, nearest first.</summary>
@@ -83,6 +91,8 @@ public static partial class Crowd
     public static void SetCell(Vector3 point, string kind) { using var c = new Call("crowd.set_cell"u8, 2); c.Add(point); c.Add(kind); c.Run(); }
     /// <summary>Describe ground: each text is a row along +x, each character one square metre. <c>0</c> to <c>9</c> can be walked on, 0 is best. <c>#</c> solid, <c>~</c> water, <c>w</c> breakable wall, <c>g</c> gate: a wall that opens for units with <c>set_opens</c>, <c>f</c> breakable fence that can be seen over, space leaves the cell as it is.</summary>
     public static void SetCells(Vector3 corner, List<string> rows) { using var c = new Call("crowd.set_cells"u8, 2); c.Add(corner); c.Add(Variant.FromList(rows)); c.Run(); }
+    /// <summary>For games that keep places without the height of the land: <c>y</c> of all points then counts from the ground, 0 on it and the <c>rise</c> of a floor above it, both in what is given and in what comes back. <c>carry</c> alone stays with real heights. Part of saved games.</summary>
+    public static void SetFlat(bool flat) { using var c = new Call("crowd.set_flat"u8, 1); c.Add(flat); c.Run(); }
     /// <summary>A ghost stays where it is and nobody walks around it, such as a body on the ground.</summary>
     public static void SetGhost(int id, bool ghost) { using var c = new Call("crowd.set_ghost"u8, 2); c.Add(id); c.Add(ghost); c.Run(); }
     /// <summary>Change how a unit is drawn. <c>look</c> 0 hides it. <c>pose</c> chooses the move of a <c>CrowdInstance3D</c> with a model, and reaches the shader. A pose set in the tick when the unit was added counts as old: who is added lying does not fall first.</summary>
@@ -105,8 +115,8 @@ public static partial class Crowd
     public static List<int> States(List<int> ids) { using var c = new Call("crowd.states"u8, 1); c.Add(Variant.FromList(ids)); return c.Run().ToList<int>(); }
     /// <summary>Drop the order and stand still.</summary>
     public static void Stop(int id) { using var c = new Call("crowd.stop"u8, 1); c.Add(id); c.Run(); }
-    /// <summary>Throw a unit, also a ghost, through the air, by a blast for example. Walls stop it. Until it lies still it follows no orders and <c>states</c> has bit 16.</summary>
-    public static void Throw(int id, Vector3 velocity) { using var c = new Call("crowd.throw"u8, 2); c.Add(id); c.Add(velocity); c.Run(); }
+    /// <summary>Throw a unit, also a ghost, through the air, by a blast for example, or let it fall from <c>up</c> metres above where it is. Walls stop it. Until it lies still it follows no orders and <c>states</c> has bit 16.</summary>
+    public static void Throw(int id, Vector3 velocity, double up = 0) { using var c = new Call("crowd.throw"u8, 3); c.Add(id); c.Add(velocity); c.Add(up); c.Run(); }
     /// <summary>Forget the ground of an area, in blocks of 32 m. Units there stay where they are.</summary>
     public static void UnloadCells(Vector3 corner, Vector3 size) { using var c = new Call("crowd.unload_cells"u8, 2); c.Add(corner); c.Add(size); c.Run(); }
     /// <summary>Middle of the wall cell that stops the unit.</summary>
