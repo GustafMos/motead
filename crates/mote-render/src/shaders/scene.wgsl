@@ -481,30 +481,35 @@ fn shroud_cells(p: vec2<f32>) -> vec3<f32> { return textureSampleLevel(shroud_te
 fn dreamt() -> f32 {
     return (1.0 - max(shown.sight, shown.seen)) * smoothstep(0.0, 0.25, shown.memory);
 }
-/// What lies over places that nobody knows: clouds in the dark. They hang in the line of sight and not on what is below them,
-/// so nothing shows through, no roof and no street. The fourth number is how thick they are there.
+/// What lies over places that nobody knows: soft billows in the color of `unknown_color`, pale on top and deep between.
+/// They breathe and sway and never travel, so that they are not taken for the smoke of a fire. They hang in the line of
+/// sight and not on what is below them, so nothing shows through, no roof and no street. The fourth number is how thick
+/// they are there.
 fn unknown(at: vec3<f32>) -> vec4<f32> {
     let eye = g.camera.xyz + g.origin.xyz;
     let ray = at - eye;
     let t = g.camera.w;
-    var c = 0.0;
-    var much = 0.55;
-    for (var i = 0; i < 3; i++) {
-        // Three sheets, one below the other.
-        let high = g.shroud_more.z + 26.0 - f32(i) * 13.0;
-        let far = clamp((high - eye.y) / min(ray.y, -0.02 * length(ray.xz) - 0.001), 0.0, 60.0);
-        let q = (eye.xz + ray.xz * far) * (0.017 + 0.016 * f32(i)) + vec2<f32>(0.021, 0.013) * t * (1.0 + f32(i) * 0.4);
-        c += much * (noise3(vec3<f32>(q.x, t * 0.025 + f32(i) * 7.0, q.y)) * 0.65 + noise3(vec3<f32>(q.x * 2.3 + 5.0, t * 0.04, q.y * 2.3)) * 0.35);
-        much *= 0.55;
-    }
-    let thick = smoothstep(0.2, 0.8, c);
-    return vec4<f32>(g.shroud_dark.rgb * mix(1.5, 3.1, thick), thick);
+    let far = clamp((g.shroud_more.z + 14.0 - eye.y) / min(ray.y, -0.02 * length(ray.xz) - 0.001), 0.0, 60.0);
+    let p = eye.xz + ray.xz * far;
+    let q = p + vec2<f32>(sin(t * 0.11 + p.y * 0.013), cos(t * 0.083 + p.x * 0.011)) * 5.0;
+    let soft = noise3(vec3<f32>(q.x * 0.012, t * 0.03, q.y * 0.012)) * 0.6 + noise3(vec3<f32>(q.x * 0.029 + 5.0, t * 0.045, q.y * 0.029)) * 0.3 + noise3(vec3<f32>(q.x * 0.071 + 11.0, t * 0.05, q.y * 0.071)) * 0.1;
+    let thick = smoothstep(0.22, 0.78, soft);
+    let dark = g.shroud_dark.rgb;
+    // On top the color pales, as mist does under an evening sky.
+    let pale = mix(dark, vec3<f32>(dot(dark, vec3<f32>(0.2, 0.6, 0.2))), 0.25);
+    var c = mix(dark * 1.45, pale * 3.3, thick * thick) * (0.93 + 0.07 * sin(t * 0.35 + soft * 9.0));
+    // Here and there a breath of rose, as far as there is color at all.
+    let rose = smoothstep(0.45, 0.85, noise3(vec3<f32>(q.x * 0.008 + 70.0, t * 0.02, q.y * 0.008)));
+    c += max(dark.b - dark.r, 0.0) * vec3<f32>(0.5, 0.1, 0.09) * rose * thick;
+    return vec4<f32>(c, thick);
 }
 /// Lays the shroud over a light value `c` of a surface with this color and normal.
 fn shrouded(c: vec3<f32>, albedo: vec3<f32>, n: vec3<f32>, at: vec3<f32>) -> vec3<f32> {
     if shown.sight >= 0.999 { return c; }
     let weights = vec3<f32>(0.3, 0.55, 0.15);
-    let clouds = unknown(at);
+    // Where it was seen before, nothing of the clouds is left.
+    var clouds = vec4<f32>(0.0);
+    if shown.seen < 0.999 { clouds = unknown(at); }
     var o = clouds.rgb;
     if shown.memory > 0.0 && shown.seen < 0.999 {
         // An afternoon long ago: soft light from one side, no hard shadows, pale colors.
@@ -516,7 +521,7 @@ fn shrouded(c: vec3<f32>, albedo: vec3<f32>, n: vec3<f32>, at: vec3<f32>) -> vec
         let breath = 0.9 + 0.2 * noise3(vec3<f32>(at.x * 0.09, g.camera.w * 0.07, at.z * 0.09));
         // The same clouds go over it as a thin pale mist, thicker where the memory ends.
         let mist = clouds.a * mix(0.75, 0.26, smoothstep(0.3, 1.0, shown.memory));
-        o = mix(o, mix(faded * light * breath, vec3<f32>(0.34), mist) * g.shroud_past.rgb, shown.memory);
+        o = mix(o, mix(faded * light * breath, vec3<f32>(0.28, 0.34, 0.46), mist) * g.shroud_past.rgb, shown.memory);
     }
     if shown.seen > 0.0 {
         let grey = mix(vec3<f32>(dot(c, weights)) * vec3<f32>(0.94, 1.0, 1.08), c, g.shroud_more.x) * g.shroud_dark.w;
