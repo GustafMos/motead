@@ -331,11 +331,12 @@ pub struct World {
     pub(crate) foreign: bool,
     pub net_requests: Vec<crate::net::NetRequest>,
     pub quit_requested: bool,
-    /// The window is to switch between full screen and a window. Whoever owns the window takes it.
-    pub fullscreen_requested: bool,
+    pub display: crate::display::Display,
     pub root: NodeId,
     pub input: Input,
     pub user: crate::saves::User,
+    /// Why the last writing to the disk failed, until something is saved again.
+    pub save_problem: String,
     /// Bumped when a script changes `user.data`.
     pub user_rev: u64,
     /// For the host, which has the files.
@@ -423,6 +424,7 @@ impl World {
             unseen: false,
             user: Default::default(),
             user_rev: 0,
+            save_problem: String::new(),
             requests: vec![],
             rng: settings.seed ^ 0x9e37_79b9_7f4a_7c15,
             settings: Rc::new(settings),
@@ -436,7 +438,7 @@ impl World {
             foreign: false,
             net_requests: Vec::new(),
             quit_requested: false,
-            fullscreen_requested: false,
+            display: Default::default(),
             root: NodeId::NONE,
             current_scene: String::new(),
             pending_scene: None,

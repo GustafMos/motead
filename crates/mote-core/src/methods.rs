@@ -21,6 +21,15 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "tree.set_time_scale", sig: "(scale: Float)", doc: "Slow motion below 1, fast forward above." },
     GlobalDef { name: "tree.set_detail", sig: "(level: Int)", doc: "How much of the 3D picture is drawn: 0 everything, 4 the least; -1 (the default) as the computer allows." },
     GlobalDef { name: "tree.switch_fullscreen", sig: "()", doc: "From a window to the full screen or back, as F11 does. The next start remembers it. Without a window nothing happens." },
+    GlobalDef { name: "display.screens", sig: "() -> List", doc: "The screens of this computer from left to right, each with name, width, height, hertz and main. It looks again with every call, so what was plugged in shows a moment later. Empty without a window. Like everything of `display` it differs between computers: only for a settings page, never for the rules of a game." },
+    GlobalDef { name: "display.get_screen", sig: "() -> Str", doc: "The name of the chosen screen, also while it is unplugged. Empty: where the system puts the window." },
+    GlobalDef { name: "display.set_screen", sig: "(name: Str)", doc: "Move the window to a screen. The next start remembers it, as with everything of `display`. While it is unplugged the window is where the system puts it." },
+    GlobalDef { name: "display.is_fullscreen", sig: "() -> Bool", doc: "Does the window fill the screen?" },
+    GlobalDef { name: "display.set_fullscreen", sig: "(on: Bool)", doc: "Fill the screen, or go back to a window." },
+    GlobalDef { name: "display.get_vsync", sig: "() -> Bool", doc: "Does each picture wait for the screen?" },
+    GlobalDef { name: "display.set_vsync", sig: "(on: Bool)", doc: "Wait for the screen with each picture. Off, there may be more pictures than it shows, and torn ones." },
+    GlobalDef { name: "display.get_max_fps", sig: "() -> Int", doc: "The most pictures a second, 0 without a limit." },
+    GlobalDef { name: "display.set_max_fps", sig: "(limit: Int)", doc: "Draw no more pictures a second than this, 20 or more, which keeps a computer cool and quiet. 0: no limit." },
     GlobalDef { name: "tree.quit", sig: "()", doc: "Close the game." },
     GlobalDef { name: "tree.group", sig: "(name: Str) -> List", doc: "Nodes of a group in tree order." },
     GlobalDef { name: "tree.call_group", sig: "(group: Str, method: Str, args: List = [])", doc: "Call a method on every node of a group." },
@@ -29,6 +38,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "random.seed", sig: "(seed: Int)", doc: "Restart the random sequence." },
     GlobalDef { name: "save.write", sig: "(slot: Str = \"quick\", title: Str = \"\", data: Map = {})", doc: "Save the whole running game at the end of this tick. `title` and `data` are for menus, see `save.list`." },
     GlobalDef { name: "save.load", sig: "(slot: Str = \"quick\") -> Bool", doc: "Continue a saved game at the end of this tick. False when there is none of this name." },
+    GlobalDef { name: "save.problem", sig: "() -> Str", doc: "Why writing the last saved game failed, for example because the disk is full. Empty when all is well. The file is written in the background, so ask a second after `save.write`; a player's release shows no message of its own." },
     GlobalDef { name: "save.exists", sig: "(slot: Str = \"quick\") -> Bool", doc: "Is there a saved game of this name?" },
     GlobalDef { name: "save.delete", sig: "(slot: Str = \"quick\")", doc: "Delete a saved game." },
     GlobalDef { name: "save.list", sig: "() -> List", doc: "Saved games, newest first, each with slot, title, data, scene, version, seconds (game time) and date (seconds since 1970)." },
@@ -466,7 +476,26 @@ pub(crate) fn call_global(w: &mut World, func: &str, args: Args) -> CallResult {
             Value::Nil
         }
         "tree.switch_fullscreen" => {
-            w.fullscreen_requested ^= true;
+            (w.display.fullscreen, w.display.asked) = (!w.display.fullscreen, true);
+            Value::Nil
+        }
+        "display.screens" => {
+            w.display.look = true;
+            w.display.list()
+        }
+        "display.get_screen" => w.display.screen.as_str().into(),
+        "display.is_fullscreen" => w.display.fullscreen.into(),
+        "display.get_vsync" => w.display.vsync.into(),
+        "display.get_max_fps" => (w.display.max_fps as i64).into(),
+        "display.set_screen" | "display.set_fullscreen" | "display.set_vsync" | "display.set_max_fps" => {
+            let d = &mut w.display;
+            match func {
+                "display.set_screen" => d.screen = a[0].as_str().lines().next().unwrap_or("").into(),
+                "display.set_fullscreen" => d.fullscreen = a[0].as_bool(),
+                "display.set_vsync" => d.vsync = a[0].as_bool(),
+                _ => d.max_fps = crate::display::limit(a[0].as_i64().clamp(0, 1000) as u32),
+            }
+            d.asked = true;
             Value::Nil
         }
         "tree.quit" => {
