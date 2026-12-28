@@ -4,6 +4,9 @@ A game made with the Mote engine: a Godot-like node tree in text files, C# scrip
 the interface. You see and change the running game through the `mote` MCP tools (`.mcp.json`); the
 same commands work in a shell as `mote do <command>`.
 
+In a shell without the MCP tools: `mote test`, `mote check`, `mote api <name or words>`, and `mote do <command>`
+against the running game (`mote do` lists the commands; what the `query` tool does is `eval` and `find` there).
+
 ## Files
 
 | | |

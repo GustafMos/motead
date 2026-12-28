@@ -1311,7 +1311,7 @@ impl World {
             return Ok(Value::Nil);
         }
         let names: Vec<_> = self.global_defs().iter().map(|g| g.name).collect();
-        let hint = suggest(func, names).map(|s| format!(" Did you mean `{s}`?")).unwrap_or_default();
+        let hint = crate::methods::godot_name(func).or_else(|| suggest(func, names)).map(|s| format!(" Did you mean `{s}`?")).unwrap_or_default();
         Err(format!("no global function `{func}`.{hint}"))
     }
 

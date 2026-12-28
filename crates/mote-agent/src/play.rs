@@ -16,7 +16,7 @@ Input is a list of steps separated by `;` or new lines. Times are ticks, or seco
   right 60; right+jump 4      `right` stays down across both, `jump` is pressed at tick 61
   right*0.5 30                half strength
   Space 2, key:A 10, mouse:left 5, pad:south 2     keys, mouse buttons and pads directly; all names are listed below
-  right until Player.position.x > 300              hold until it is true, at most 600 ticks
+  right until Player.position.x > 300              hold until it is true, at most 600 ticks; `max 120` after it sets another limit
   wait 20                     nothing pressed; `wait until exists(Boss)`
   press sprint ... release sprint                  stays down over later steps; `release all`
   click 640,360   click #play   click Enemy right  screen position, UI selector or node, and button; 2 ticks
@@ -397,19 +397,27 @@ fn parse_list(w: &World, text: &str, out: &mut Vec<Step>) -> Result<(), String> 
 }
 
 fn step(w: &World, item: &str) -> Result<Step, String> {
-    let (body, until) = match item.split_once(" until ") {
-        Some((b, e)) => (b.trim(), Some(Expr::parse(e)?)),
-        None => (item, None),
+    // `right until x > 5 max 60`: the limit is read as `until` in a test writes it.
+    let (body, until, limit) = match item.split_once(" until ") {
+        Some((b, e)) => {
+            let (e, limit) = match e.rsplit_once(" max ") {
+                Some((e, n)) => (e, Some(duration(w, n.trim())?)),
+                None => (e, None),
+            };
+            (b.trim(), Some(Expr::parse(e)?), limit)
+        }
+        None => (item, None, None),
     };
+    let longest = limit.unwrap_or(UNTIL_MAX);
     let mut words: Vec<&str> = body.split_whitespace().collect();
     if let ([_], Ok(n)) = (&words[..], duration(w, words[0])) {
-        return Ok(Step { text: item.into(), what: Do::Hold(vec![]), ticks: if until.is_some() { UNTIL_MAX } else { n }, until });
+        return Ok(Step { text: item.into(), what: Do::Hold(vec![]), ticks: if until.is_some() { longest } else { n }, until });
     }
     let verb = words[0];
     // The time is the last word where one is allowed.
     let time = |words: &mut Vec<&str>, at: usize, default: u64| -> Result<u64, String> {
         if until.is_some() {
-            return Ok(UNTIL_MAX);
+            return Ok(longest);
         }
         if words.len() <= at { Ok(default) } else { duration(w, words.remove(at)) }
     };

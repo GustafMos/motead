@@ -394,15 +394,25 @@ fn sections(doc: &str, word: &str) -> Vec<String> {
 }
 
 fn search(word: &str) -> Vec<String> {
-    let words: Vec<String> = word.to_lowercase().split_whitespace().map(str::to_string).collect();
+    // "how to save the game" asks for saving: words that every sentence has say nothing.
+    const EMPTY: &[&str] = &["a", "an", "the", "to", "of", "in", "on", "my", "is", "do", "how", "i", "can"];
+    let lower = word.to_lowercase();
+    let mut words: Vec<String> = lower.split_whitespace().filter(|w| !EMPTY.contains(w)).map(str::to_string).collect();
+    if words.is_empty() {
+        words = lower.split_whitespace().map(str::to_string).collect();
+    }
     let hit = |t: &str| {
         let t = t.to_lowercase();
         words.iter().all(|w| t.contains(w))
     };
-    // Names count more than descriptions.
-    let (mut names, mut texts) = (vec![], vec![]);
+    // Names count more than descriptions: all words in a name first, then the more of them the better.
+    let mut found: Vec<(usize, String)> = vec![];
     let mut add = |name: String, line: String| {
-        if hit(&name) { names.push(line) } else if hit(&line) { texts.push(line) }
+        if hit(&line) {
+            let name = name.to_lowercase();
+            let rank = if hit(&name) { words.len() + 1 } else { words.iter().filter(|w| name.contains(*w)).count() };
+            found.push((rank, line));
+        }
     };
     for t in &registry().types {
         add(t.name().into(), format!("{}  # {}", t.name(), t.def.doc));
@@ -434,8 +444,8 @@ fn search(word: &str) -> Vec<String> {
     for (_, name, t) in shader_items() {
         add(name.into(), format!("WGSL {}", t.lines().next().unwrap()));
     }
-    names.sort_by_key(String::len);
-    names.extend(texts);
+    found.sort_by_key(|(rank, line)| (std::cmp::Reverse(*rank), if *rank > words.len() { line.len() } else { 0 }));
+    let mut names: Vec<String> = found.into_iter().map(|f| f.1).collect();
     for m in sdk() {
         let line = m.line();
         if hit(&line) {
@@ -479,6 +489,10 @@ pub fn lookup(a: &Args, classes: &[mote_core::world::ScriptClass]) -> Result<Rep
         }
         if let Some(c) = classes.iter().find(|c| c.name == n) {
             return Ok(compact(&serde_json::to_value(c).unwrap()).into());
+        }
+        if let Some(here) = mote_core::methods::godot_name(n) {
+            let doc = exact(here, false).unwrap_or_else(|| here.to_string());
+            return Ok(format!("Mote calls this `{here}` (in C# the Godot name works too)\n{doc}").into());
         }
         let found = search(n);
         if !found.is_empty() {
