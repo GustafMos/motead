@@ -168,6 +168,19 @@ fn tests_run_and_say_what_the_values_were() {
 }
 
 #[test]
+fn tests_close_and_open_the_game_and_print_values() {
+    let mut f = game("reopen");
+    std::fs::write(f.dir.join("tests/play.test"), "test \"kept\"\nset Player.position = [1060, 600]\nplay right until Player.position.x > 1200 max 60\nshow count(\"coins\")\nreopen\nexpect count(\"coins\") == 3\nglobal tree.reload_scene()\ncall tree.reload_scene()\n").unwrap();
+    has(&f.ok("test", json!({})), &["1 of 1 test passed", "kept: count(\"coins\") = 2"]);
+    std::fs::write(f.dir.join("tests/play.test"), "test \"x\"\ncall Main.get_tree().reload_current_scene()\n").unwrap();
+    has(&f.err("test", json!({})), &["global tree.reload_scene()"]);
+    has(&f.err("global", json!({"func": "tree.reload_current_scene"})), &["Did you mean `tree.reload_scene`"]);
+    has(&f.ok("api", json!({"name": "reload_current_scene"})), &["Mote calls this `tree.reload_scene`"]);
+    let found = f.ok("api", json!({"search": "how to save the game"}));
+    assert!(found.starts_with("save."), "{found}");
+}
+
+#[test]
 fn recordings_play_again_exactly() {
     let mut f = game("replay");
     f.ok("step", json!({"input": "right 90; right+jump 10; left 30"}));
