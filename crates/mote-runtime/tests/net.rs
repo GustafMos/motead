@@ -509,17 +509,24 @@ fn players_talk_to_each_other() {
     (1..3).for_each(|i| t.join(i));
     t.run(120);
     t.games.iter_mut().for_each(|g| g.audio(|_, a| a.attach_output(48_000)));
-    // Voices have a thread of their own, so here time has to pass really.
+    // Voices have a thread of their own, so here time has to pass really. As much is played as has passed, like a
+    // sound card does it: on a slow computer a tick takes longer, and what is not played would pile up.
     let run = |t: &mut Table, ticks: usize| -> Vec<f32> {
         let mut loud = vec![0.0f32; 3];
+        let (from, mut played) = (std::time::Instant::now(), 0);
         for _ in 0..ticks {
             t.run(1);
-            for (g, l) in t.games.iter_mut().zip(&mut loud) {
-                let (mut a, mut b) = ([0.0; 800], [0.0; 800]);
-                g.audio(|_, x| x.render(&mut a, &mut b));
-                *l = a.iter().fold(*l, |m, x| m.max(x.abs()));
-            }
             std::thread::sleep(std::time::Duration::from_millis(16));
+            let due = (from.elapsed().as_secs_f64() * 48_000.0) as usize;
+            while played < due {
+                let n = (due - played).min(800);
+                for (g, l) in t.games.iter_mut().zip(&mut loud) {
+                    let (mut a, mut b) = ([0.0; 800], [0.0; 800]);
+                    g.audio(|_, x| x.render(&mut a[..n], &mut b[..n]));
+                    *l = a.iter().fold(*l, |m, x| m.max(x.abs()));
+                }
+                played += n;
+            }
         }
         loud
     };
