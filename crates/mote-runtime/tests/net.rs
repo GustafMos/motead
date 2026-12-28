@@ -322,8 +322,10 @@ fn eight_play_and_one_comes_late() {
     t.run(100);
     assert_eq!((t.state(8).as_str(), t.games[8].world.input.link.text.as_str()), ("alone", "The game is full."));
     t.games.pop();
-    // Sent away, for good.
-    t.net_call(0, "net.kick", &[3i64.into()]);
+    // Sent away, for good. Over this connection guests need not arrive in the order in which they asked, so the seat
+    // of the fourth game is looked up.
+    let seat = t.games[3].world.input.link.seat;
+    t.net_call(0, "net.kick", &[i64::from(seat).into()]);
     t.run(60);
     t.join(3);
     t.run(60);
