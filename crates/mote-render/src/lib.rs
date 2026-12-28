@@ -7,6 +7,7 @@
 mod canvas;
 mod covers;
 mod crowd3d;
+mod background;
 mod debug;
 mod gpu;
 mod interp;
@@ -387,6 +388,17 @@ impl Renderer {
     pub fn prepare(&mut self, w: &World, recipes: &[Recipe], told: &(dyn Fn(usize, usize) + Sync)) {
         let Engine { sh, meshes, pass3d, .. } = &mut self.e;
         pass3d.prepare(&sh.gpu, meshes, w, recipes, told);
+    }
+    /// Make pipelines that nobody prepared on threads of their own instead of holding up the picture. Until one is there,
+    /// its things have the engine's plain shading, and see-through ones are left out. Meant for a window that somebody
+    /// plays in; pictures that must be complete leave it off. Does nothing in a browser.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_background(&mut self, on: bool) {
+        self.e.pass3d.set_background(on);
+    }
+    /// How many pipelines are still being made.
+    pub fn pipelines_waiting(&self) -> usize {
+        self.e.pass3d.waiting()
     }
     /// Load the next body of a crowd that nobody saw yet, so that its first unit does not make a picture late. False when all are there.
     pub fn prepare_body(&mut self, w: &World) -> bool {

@@ -21,6 +21,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "tree.set_time_scale", sig: "(scale: Float)", doc: "Slow motion below 1, fast forward above." },
     GlobalDef { name: "tree.set_detail", sig: "(level: Int)", doc: "How much of the 3D picture is drawn: 0 everything, 4 the least; -1 (the default) as the computer allows." },
     GlobalDef { name: "tree.switch_fullscreen", sig: "()", doc: "From a window to the full screen or back, as F11 does. The next start remembers it. Without a window nothing happens." },
+    GlobalDef { name: "tree.expect_load", sig: "()", doc: "Say that the player is about to wait, for a new world or a long way: if pictures then stop coming, the loading screen covers it. Changing scenes and loading a saved game say so by themselves." },
     GlobalDef { name: "tree.quit", sig: "()", doc: "Close the game." },
     GlobalDef { name: "tree.group", sig: "(name: Str) -> List", doc: "Nodes of a group in tree order." },
     GlobalDef { name: "tree.call_group", sig: "(group: Str, method: Str, args: List = [])", doc: "Call a method on every node of a group." },
@@ -467,6 +468,10 @@ pub(crate) fn call_global(w: &mut World, func: &str, args: Args) -> CallResult {
         }
         "tree.switch_fullscreen" => {
             w.fullscreen_requested ^= true;
+            Value::Nil
+        }
+        "tree.expect_load" => {
+            crate::busy::expect_load();
             Value::Nil
         }
         "tree.quit" => {
