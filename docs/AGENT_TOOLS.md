@@ -754,7 +754,7 @@ Input is a list of steps separated by `;` or new lines. Times are ticks, or seco
   right 60; right+jump 4      `right` stays down across both, `jump` is pressed at tick 61
   right*0.5 30                half strength
   Space 2, key:A 10, mouse:left 5, pad:south 2     keys, mouse buttons and pads directly; all names are listed below
-  right until Player.position.x > 300              hold until it is true, at most 600 ticks
+  right until Player.position.x > 300              hold until it is true, at most 600 ticks; `max 120` after it sets another limit
   wait 20                     nothing pressed; `wait until exists(Boss)`
   press sprint ... release sprint                  stays down over later steps; `release all`
   click 640,360   click #play   click Enemy right  screen position, UI selector or node, and button; 2 ticks
@@ -812,6 +812,9 @@ Files `tests/*.test`. Each test starts the game afresh. One instruction per line
   seed 7                              instead of the seed in mote.toml
   set Player.position = [100, 200]    any property; the value is JSON or `=expression`
   call Player.take_damage(1)          any method
+  global tree.reload_scene()          an engine function that needs no node; `call tree.reload_scene()` does the same
+  reopen                              close the game and open it again: saved games and user data stay
+  show Player.position                print a value, also when the test passes: no need for an expectation that fails
   track h = Player.position.y         from now on follow a value: h.min h.max h.start h.end h.changes
   never Player.health < 0             must stay false during every `play` and `until` that follows
   play right 60; right+jump 4         play input, see `api topic=input`; stops the test when it cannot
