@@ -201,6 +201,11 @@ pub fn find(name: &str) -> Result<&'static Command, String> {
     // `mote shot` has the short name.
     let name = if name == "shot" { "screenshot" } else { name };
     commands().find(|c| c.name == name).ok_or_else(|| {
+        // The MCP tools group commands; in a shell each goes by its own name.
+        let under: Vec<&str> = commands().filter(|c| c.tool == name).map(|c| c.name).collect();
+        if !under.is_empty() {
+            return format!("`{name}` is a tool with several commands, and in a shell each has its own name: {}", under.join(" "));
+        }
         let hint = suggest(name, commands().map(|c| c.name)).map(|s| format!(" Did you mean `{s}`?")).unwrap_or_default();
         format!("no command `{name}`.{hint} Commands: {}", commands().map(|c| c.name).collect::<Vec<_>>().join(" "))
     })

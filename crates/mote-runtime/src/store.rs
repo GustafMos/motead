@@ -274,6 +274,7 @@ impl Game {
                 },
             };
             if let Err(e) = done {
+                self.world.save_problem.clone_from(&e);
                 self.world.error("save", NodeId::NONE, e);
             }
         }
@@ -282,6 +283,7 @@ impl Game {
             self.options.store.0.write_data(&self.world.user.data);
         }
         for p in self.options.store.0.problems() {
+            self.world.save_problem.clone_from(&p);
             self.world.error("save", NodeId::NONE, p);
         }
     }

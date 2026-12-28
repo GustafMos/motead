@@ -6,6 +6,7 @@
 
 pub mod anim;
 pub mod busy;
+pub mod display;
 pub mod draw;
 pub mod input;
 mod live;

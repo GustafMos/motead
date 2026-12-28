@@ -18,7 +18,7 @@ pub const TOOLS: &[(&str, &str, bool)] = &[
     ("status", "Where the game is now: scene, tick, players' input, script build, new errors, file changes applied since the last call. Start here.", true),
     ("tree", "The running node tree as an indented outline with non-default properties.", true),
     ("inspect", "Everything about one node: properties with the scene file line that sets each, script fields (private too), connections, screen position.", true),
-    ("query", "Ask about the running game: evaluate an expression, or find nodes.", true),
+    ("query", "Ask about the running game: what it is now in words (`state`), what can be done with a node (`can`), evaluate an expression, or find nodes.", true),
     ("step", "Advance the game while playing input, then report what changed and what happened. The main way to play and test.", false),
     ("trace", "Watch expressions over time as a table: jump arcs, speeds, timing. Works on the future (plays input) or on recorded past ticks.", false),
     ("edit", "Change the running game at once; with `save` also in the scene file.", false),

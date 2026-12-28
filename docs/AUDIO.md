@@ -41,6 +41,13 @@ audio.set_bus_low_pass("Music", 800)                      muffled behind a pause
 audio.set_bus_mute("SFX", true)   audio.set_bus_reverb("SFX", 0.3)
 ```
 
+## The sound device
+
+`audio.get_devices()` lists the devices with `id` and `name` for a settings page, `audio.set_device(id)` changes to one
+in the middle of the game, and `""` stands for the one the system uses. Call `set_device` in `_Ready` with what was kept
+in the user data. A device that is not there costs nothing: the system's plays, and the chosen one is taken again within
+a few seconds after it is plugged in. All this differs between computers, so no rule of the game may depend on it.
+
 ## Buses (mote.toml)
 
 ```toml
@@ -126,7 +133,7 @@ Good targets: effects peak between -12 and -4 dB, music around -20 LUFS with eff
 Add `Audio::new()` as a module, then choose outputs; they can be combined.
 
 - Desktop, feature `device`: `open_device()`. Failure returns an error and the game goes on; a
-  lost device is reopened. On Linux, building needs the ALSA headers.
+  lost device is reopened. `tests/choose.rs` shows how to test with devices that are files. On Linux, building needs the ALSA headers.
 - Web: `attach_output(context.sampleRate)`, then call `render(left, right)` from a
   ScriptProcessor, or render ahead and post the buffers to an AudioWorklet. Browsers start sound only after
   a click or key.
