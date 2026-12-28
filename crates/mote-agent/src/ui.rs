@@ -2,6 +2,7 @@
 
 use crate::commands::{p, Args, Command};
 use crate::{screen, show, Reply, Session};
+use mote_core::glam::Vec4;
 use mote_core::{NodeId, World};
 use mote_runtime::resolve;
 use serde_json::{json, Value as Json};
@@ -133,6 +134,28 @@ fn check(s: &mut Session, a: &Args) -> Result<Reply, String> {
 fn click(s: &mut Session, a: &Args) -> Result<Reply, String> {
     let sel = a.text("selector");
     s.handle("step", json!({"input": format!("click {sel}; wait 2")}))
+}
+
+/// Visible UI elements that carry text, a value or can be used.
+pub(crate) fn lines(s: &mut Session, short: bool) -> Vec<(String, Vec4)> {
+    fn walk(e: &Json, short: bool, out: &mut Vec<(String, Vec4)>) {
+        if e["visible"] == false {
+            return;
+        }
+        let kids = e["children"].as_array().map_or(&[][..], Vec::as_slice);
+        let text = e["text"].as_str().unwrap_or("").trim();
+        if !text.is_empty() || e["focusable"] == true || e.get("value").is_some() {
+            out.push((line(e, short), screen::rect(e)));
+        }
+        kids.iter().for_each(|k| walk(k, short, out));
+    }
+    let mut out = vec![];
+    for l in screen::layers(&s.game.world) {
+        if let Ok(t) = s.game.ui(|w, u| u.tree(w, l)) {
+            walk(&t, short, &mut out);
+        }
+    }
+    out
 }
 
 pub static COMMANDS: &[Command] = &[

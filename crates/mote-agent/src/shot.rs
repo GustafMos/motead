@@ -381,7 +381,7 @@ fn annotate(s: &mut Session, i: &mut Image, rect: Option<Vec4>, eye: Option<Vec3
     let size = screen::size(&s.game.world);
     let (from, k) = rect.map_or((Vec2::ZERO, i.width as f32 / size.x), |r| (Vec2::new(r.x, r.y), i.width as f32 / r.z));
     let mut things: Vec<(String, Vec4)> = seen(s)?.into_iter().filter(|t| t.share < 0.8).map(|t| (t.text(&s.game.world, eye), t.rect)).collect();
-    things.extend(ui_lines(s, true).into_iter().map(|(t, r)| (format!("ui {t}"), r)));
+    things.extend(crate::ui::lines(s, true).into_iter().map(|(t, r)| (format!("ui {t}"), r)));
     let mut out = vec![];
     for (text, r) in things {
         let a = (Vec2::new(r.x, r.y) - from) * k;
@@ -478,28 +478,6 @@ fn seen(s: &mut Session) -> Result<Vec<Thing>, String> {
     Ok(out)
 }
 
-/// Visible UI elements that carry text, a value or can be used.
-pub(crate) fn ui_lines(s: &mut Session, short: bool) -> Vec<(String, Vec4)> {
-    fn walk(e: &Json, short: bool, out: &mut Vec<(String, Vec4)>) {
-        if e["visible"] == false {
-            return;
-        }
-        let kids = e["children"].as_array().map_or(&[][..], Vec::as_slice);
-        let text = e["text"].as_str().unwrap_or("").trim();
-        if !text.is_empty() || e["focusable"] == true || e.get("value").is_some() {
-            out.push((crate::ui::line(e, short), screen::rect(e)));
-        }
-        kids.iter().for_each(|k| walk(k, short, out));
-    }
-    let mut out = vec![];
-    for l in screen::layers(&s.game.world) {
-        if let Ok(t) = s.game.ui(|w, u| u.tree(w, l)) {
-            walk(&t, short, &mut out);
-        }
-    }
-    out
-}
-
 /// Names that only differ in their number, counted.
 fn stem(name: &str) -> String {
     name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_').into()
@@ -509,7 +487,7 @@ fn look(s: &mut Session, a: &Args) -> Result<Reply, String> {
     let max = a.count("max", 25);
     s.picture((s.game.world.screen_size().x.round() as u32).min(1280), &View { hide_ui: true, ..View::default() })?;
     let things = seen(s)?;
-    let ui = ui_lines(s, false);
+    let ui = crate::ui::lines(s, false);
     let w = &s.game.world;
     let size = screen::size(w);
     let mut out = format!("tick {}, screen {}x{}", w.tick, size.x, size.y);

@@ -683,7 +683,7 @@ fn state(s: &mut Session, a: &Args) -> Result<Reply, String> {
         None => s.game.world.root,
     };
     let (all, json) = (a.on("all"), a.on("json"));
-    let ui = crate::shot::ui_lines(s, false);
+    let ui = crate::ui::lines(s, false);
     let mut floors = BTreeMap::new();
     let bodies: Vec<(NodeId, String)> = s.game.world.subtree(under).into_iter().filter(|id| s.game.world.node(*id).node_type().name().starts_with("CharacterBody")).map(|id| (id, s.game.world.path_of(id))).collect();
     for (id, path) in bodies {
