@@ -353,3 +353,15 @@ impl Settings {
         m
     }
 }
+
+#[cfg(test)]
+mod title {
+    use super::Settings;
+
+    #[test]
+    fn a_window_title_leaves_the_name_alone() {
+        let s = Settings::parse("name = \"Game\"\n[window]\ntitle = \"Game v2\"").unwrap();
+        assert_eq!((s.title(), s.name.as_str()), ("Game v2", "Game"));
+        assert_eq!(Settings::parse("name = \"Game\"").unwrap().title(), "Game");
+    }
+}
