@@ -135,9 +135,14 @@ pub fn summary(dir: &Path) -> String {
         o += &some(words, shown, "read them with from/to");
     }
 
-    let events: Vec<String> = all.iter().filter(|m| matches!(m.kind.as_str(), "death" | "error" | "goal" | "scene" | "mark" | "bug" | "wish" | "odd" | "stutter" | "mic" | "rewind")).map(line).collect();
-    if !events.is_empty() {
+    let events: Vec<String> = all.iter().filter(|m| matches!(m.kind.as_str(), "death" | "error" | "goal" | "scene" | "mark" | "bug" | "wish" | "odd" | "mic" | "rewind")).map(line).collect();
+    // A slow computer stutters all the time, so these are one line.
+    let stutters: Vec<&Moment> = all.iter().filter(|m| m.kind == "stutter").collect();
+    if !events.is_empty() || !stutters.is_empty() {
         o += &format!("\n## What happened\n\n{}", some(events, EVENTS, "read them with from/to"));
+        if let (Some(a), Some(b)) = (stutters.first(), stutters.last()) {
+            o += &format!("- {} between {} and {}; read them with from/to\n", super::notes::count(stutters.len(), "stutter"), clock(a.t), clock(b.t));
+        }
     }
 
     let mut done: BTreeMap<String, u32> = BTreeMap::new();
@@ -152,7 +157,8 @@ pub fn summary(dir: &Path) -> String {
         o += &format!("\n## What they did\n\n{}", some(done.into_iter().map(|(w, n)| format!("{n}× {w}")).collect(), 16, "rarer ones"));
     }
 
-    let pictures: Vec<&Moment> = all.iter().filter(|m| m.kind == "picture").collect();
+    // A picture that was due while the game closed has no file.
+    let pictures: Vec<&Moment> = all.iter().filter(|m| m.kind == "picture" && m.text.split(" | ").next().is_some_and(|f| dir.join(f).is_file())).collect();
     if !pictures.is_empty() {
         o += &format!("\n## Pictures at random moments ({})\n\nLook through them for what seems unintended, also what the player did not notice. Write what you find into `findings.md` in this folder, each with picture, time and your guess, and show it to the developer. Change nothing because of it before they have seen it.\n\n", pictures.len());
         let step = pictures.len().div_ceil(PICTURES).max(1);
