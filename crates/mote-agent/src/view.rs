@@ -58,6 +58,7 @@ fn status(s: &mut Session, _: &Args) -> Result<Reply, String> {
             out += &section("check of changed files", &show::lines(found, 12, "`project` op=check has all"));
         }
     }
+    out += "\n`state` says what the game is now: every script's fields, bodies, user data, the text on screen.";
     if s.playtest.is_some() {
         out += "\nA playtest is running; `playtest` has what the player says.";
     }
