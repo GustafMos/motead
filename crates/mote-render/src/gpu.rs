@@ -78,7 +78,6 @@ impl Gpu {
     }
 
     /// The same device for a second renderer.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn share(&self) -> Gpu {
         let (hdr, max_texture) = (self.hdr, self.max_texture);
         Gpu { instance: self.instance.clone(), adapter: self.adapter.clone(), device: self.device.clone(), queue: self.queue.clone(), hdr, max_texture, linear: self.linear.clone(), lost: self.lost.clone(), stamps: None }

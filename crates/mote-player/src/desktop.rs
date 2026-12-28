@@ -243,6 +243,8 @@ impl App {
         let recipes = Recipes::new(&s, loading.is_some());
         if let Some(l) = &loading {
             recipes.prepare(&game, &mut renderer, l);
+            // What the lists did not know is made beside the game, never in front of the player.
+            renderer.set_background(true);
         }
         let dir = self.root.as_ref().filter(|r| delivered(r).is_none()).map_or_else(|| data_dir(&s.id).join("crashes"), |r| r.join(".mote/crashes"));
         crash::watch(&game, &renderer.adapter(), dir);
