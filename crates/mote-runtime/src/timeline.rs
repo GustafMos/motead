@@ -162,7 +162,7 @@ pub(crate) struct Timeline {
     /// Text files and script version at the start.
     pub base: Rc<BTreeMap<String, String>>,
     pub base_scripts: usize,
-    pub abandoned: Vec<Abandoned>,
+    pub abandoned: Vec<Left>,
     /// The course behind this tick is in `abandoned` already.
     pub kept: Option<u64>,
     /// Changes whenever recorded ticks are replaced.
@@ -176,6 +176,31 @@ pub struct Abandoned {
     pub from: u64,
     pub replay: Replay,
 }
+
+/// How an [`Abandoned`] course is kept. The files at its start are the same for nearly all of them, a copy of
+/// every text file of the project, so they are shared and copied only when the course is asked for.
+#[derive(Clone)]
+pub(crate) struct Left {
+    pub from: u64,
+    replay: Replay,
+    files: Rc<BTreeMap<String, String>>,
+}
+
+impl Left {
+    pub fn into_abandoned(self) -> Abandoned {
+        Abandoned { from: self.from, replay: Replay { files: (*self.files).clone(), ..self.replay } }
+    }
+
+    /// Ticks with something recorded; what a course costs grows with them.
+    fn recorded(&self) -> usize {
+        self.replay.inputs.len() + self.replay.edits.len() + self.replay.hashes.len()
+    }
+}
+
+/// Most courses kept until somebody takes them, and most recorded ticks in all of them together, about a
+/// hundred megabytes. A window in which saved games are loaded again and again would otherwise grow without end.
+const LEFT: usize = 100;
+const LEFT_TICKS: usize = 1_000_000;
 
 /// A moment together with everything that led there, see [`crate::Game::course`].
 #[derive(Clone)]
@@ -217,16 +242,22 @@ impl Timeline {
     /// Remember the present course before something after `tick` changes.
     pub fn keep(&mut self, tick: u64) {
         if self.end > tick && self.kept != Some(tick) {
-            if self.abandoned.len() == 100 {
-                self.abandoned.remove(0);
+            let replay = self.replay_without_files(self.end);
+            self.abandoned.push(Left { from: tick, replay, files: self.base.clone() });
+            let mut ticks: usize = self.abandoned.iter().map(Left::recorded).sum();
+            while self.abandoned.len() > 1 && (self.abandoned.len() > LEFT || ticks > LEFT_TICKS) {
+                ticks -= self.abandoned.remove(0).recorded();
             }
-            self.abandoned.push(Abandoned { from: tick, replay: self.replay(self.end) });
         }
         self.kept = Some(tick);
     }
 
     /// Up to a tick, without the names, which the game knows.
     pub fn replay(&self, ticks: u64) -> Replay {
+        Replay { files: (*self.base).clone(), ..self.replay_without_files(ticks) }
+    }
+
+    fn replay_without_files(&self, ticks: u64) -> Replay {
         Replay {
             game: String::new(),
             version: String::new(),
@@ -236,7 +267,7 @@ impl Timeline {
             inputs: self.inputs.range(..=ticks).map(|(k, v)| (*k, v.clone())).collect(),
             edits: self.edits.range(..=ticks).map(|(k, v)| (*k, v.clone())).collect(),
             hashes: self.hashes.range(..=ticks).map(|(k, v)| (*k, format!("{v:016x}"))).collect(),
-            files: (*self.base).clone(),
+            files: BTreeMap::new(),
             begin: self.begin.clone(),
         }
     }
@@ -352,4 +383,31 @@ pub struct ReplayError {
     /// Last tick with the recorded state.
     pub same_until: u64,
     pub different_at: u64,
+}
+
+#[cfg(test)]
+mod memory {
+    use super::*;
+
+    /// Every saved game loaded in a window leaves a course behind. What is kept of them must not grow without
+    /// end, and must not hold a copy of the project's files each.
+    #[test]
+    fn courses_left_behind_stay_small() {
+        let base = Rc::new(BTreeMap::from([("main.scene".to_string(), "x".repeat(1 << 20))]));
+        let mut t = Timeline { base: base.clone(), ..Default::default() };
+        for round in 0..LEFT as u64 * 3 {
+            t.inputs.insert(t.end + 1, Vec::new());
+            t.end += 20_000;
+            for tick in t.end - 20_000..t.end {
+                t.inputs.insert(tick, Vec::new());
+            }
+            t.begin_again(round, Begin::default());
+            t.base = base.clone();
+            t.end = t.first + 1;
+        }
+        assert!(t.abandoned.len() <= LEFT, "{} courses", t.abandoned.len());
+        assert!(t.abandoned.iter().map(Left::recorded).sum::<usize>() <= LEFT_TICKS);
+        assert!(t.abandoned.iter().all(|a| Rc::ptr_eq(&a.files, &base)), "a course copied the files");
+        assert_eq!(t.abandoned.pop().unwrap().into_abandoned().replay.files, *base);
+    }
 }

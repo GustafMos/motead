@@ -487,7 +487,7 @@ impl Game {
     /// Courses that were left by going back and playing on, since the last call.
     pub fn take_abandoned(&mut self) -> Vec<Abandoned> {
         let all = std::mem::take(&mut self.time.abandoned);
-        all.into_iter().map(|a| Abandoned { from: a.from, replay: self.named(a.replay) }).collect()
+        all.into_iter().map(crate::timeline::Left::into_abandoned).map(|a| Abandoned { from: a.from, replay: self.named(a.replay) }).collect()
     }
 
     /// Remember this moment, so that [`Game::resume`] returns to it even after the game was
