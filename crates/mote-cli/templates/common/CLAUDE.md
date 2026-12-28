@@ -5,7 +5,10 @@ the interface. You see and change the running game through the `mote` MCP tools 
 same commands work in a shell as `mote do <command>`.
 
 In a shell without the MCP tools: `mote test`, `mote check`, `mote api <name or words>`, and `mote do <command>`
-against the running game (`mote do` lists the commands; what the `query` tool does is `eval` and `find` there).
+against the running game (`mote do` lists the commands; what the `query` tool does is `state`, `can`, `eval` and `find`
+there).
+
+Where the game is: `state` says it in words (every script's fields, user data, the text on screen); a picture is for how it looks. New to a thing? `can` with its node says what it does now: methods, values to tune, signals, input.
 
 ## Files
 
