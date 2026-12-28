@@ -1265,7 +1265,7 @@ impl World {
             return self.call_builtin(id, method, args);
         }
         let hint = suggest(method, ty.methods.iter().map(|m| m.name)).map(|s| format!(" Did you mean `{s}`?")).unwrap_or_default();
-        Err(format!("{} has no method `{method}`.{hint}", self.path_of(id)))
+        Err(format!("{} has no method `{method}`.{hint} `can {}` lists what it has", self.path_of(id), n.name))
     }
 
     /// Call the engine's own implementation, bypassing scripts.

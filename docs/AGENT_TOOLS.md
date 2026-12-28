@@ -63,7 +63,21 @@ Everything about one node: properties with the scene file line that sets each, s
 
 ## query
 
-Ask about the running game: evaluate an expression, or find nodes.
+Ask about the running game: what can be done with a node (`can`), evaluate an expression, or find nodes.
+
+### can
+
+`op`: `can`. What can be done with a node now: the methods to call (its script's first), the values to tune, the signals to emit and who hears them, and the player's input actions.
+
+| parameter | type | |
+|---|---|---|
+| `node` | string, required | Node: `Player`, a path, or `/root/...`. |
+| `filter` | string | Only methods whose name or description has this. |
+| `max` | int | Most script methods; default 40. |
+
+```json
+{"node": "Player"}
+```
 
 ### eval
 

@@ -181,6 +181,18 @@ fn tests_close_and_open_the_game_and_print_values() {
 }
 
 #[test]
+fn a_node_says_what_can_be_done_with_it_and_failed_tests_keep_the_moment() {
+    let mut f = game("can");
+    has(&f.ok("can", json!({"node": "Player"})), &["CALL", "move_and_slide()", "jump_speed = 620", "SIGNALS", "jump (key:Space)"]);
+    has(&f.ok("can", json!({"node": "Coins/Coin1"})), &["OnBodyEntered", "-> Coins/Coin1.OnBodyEntered"]);
+    has(&f.ok("can", json!({"node": "Player", "filter": "floor"})), &["is_on_floor"]);
+    std::fs::write(f.dir.join("tests/play.test"), "test \"misses\"\nplay right 40\nexpect Player.position.x > 900\n").unwrap();
+    has(&f.err("test", json!({})), &["mote do replay load .mote/tests/misses.replay"]);
+    f.ok("replay", json!({"action": "load", "file": ".mote/tests/misses.replay"}));
+    has(&f.eval("tick"), &["40"]);
+}
+
+#[test]
 fn recordings_play_again_exactly() {
     let mut f = game("replay");
     f.ok("step", json!({"input": "right 90; right+jump 10; left 30"}));
