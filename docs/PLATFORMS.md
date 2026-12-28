@@ -84,9 +84,10 @@ which plays the session up to that moment, in `<project>/.mote/crashes` or for r
 
 ### While a game loads
 
-A game that gives no picture for 0.6 seconds, because it starts, begins a new world or reads a saved one, is hidden behind
-its loading screen until it is quick again. That comes by itself. It is an ordinary scene, `loading.scene` in the project, or
-a plain line without one, and it runs on a thread of its own, so it keeps moving whatever the game does. It has no scripts.
+A game that is loading and gives no picture for 0.6 seconds is hidden behind its loading screen until it is quick again.
+That happens at the start, when a scene changes and when a saved game is read; call `Engine.ExpectLoad()` before anything
+else that makes the player wait, such as a new world or a long way across a great land. A slow picture in play that nothing
+announced gets no screen. The screen is an ordinary scene, `loading.scene` in the project, or a plain line without one, and it runs on a thread of its own, so it keeps moving whatever the game does. It has no scripts.
 The `data` of its `UILayer`s is filled in: `done` and `all` count steps where the engine knows them (otherwise `all` is 0),
 `part` is the same in percent, `seconds` since it came, and `note` is one text after the other from the layer's own list `notes`:
 
@@ -97,7 +98,9 @@ The `data` of its `UILayer`s is filled in: `done` and `all` count steps where th
     data = {"done": 0, "all": 0, "part": 0, "seconds": 0, "note": "", "notes": ["Noise carries further at night."]}
 ```
 
-Before play, shaders are compiled on all processor cores, so that they do not stop the game when something is first seen. Which
+Before play, shaders are compiled on all processor cores, so that they do not stop the game when something is first seen.
+One that nobody noted is compiled beside the game: until it is there its things have the engine's plain shading, and
+see-through ones such as mist or water are left out. Which
 ones a game needs is noted while it is played, in `shaders.json` beside the player's saved games. Copy that file into the
 project after playing through it, and new players have it from the first start. Recordings and tests have neither of the two.
 Without a graphics card, the example `drive` of `mote-runtime` does the same: play to what matters, `shot` it, then `shaders

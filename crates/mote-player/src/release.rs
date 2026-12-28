@@ -108,6 +108,11 @@ pub fn keep(settings: &mote_core::Settings) -> PathBuf {
     std::env::var_os("MOTE_KEEP").filter(|v| !v.is_empty()).map_or_else(|| data_dir(&settings.id).join("kept"), Into::into)
 }
 
+/// First argument that lets a developer's release fetch speech recognition and write down the voices of its
+/// recorded tests.
+#[cfg(all(feature = "window", feature = "tools"))]
+pub const SPEECH: &str = "--mote-speech";
+
 /// `main` of a released game.
 #[cfg(feature = "window")]
 pub fn release_main() -> std::process::ExitCode {
@@ -115,6 +120,10 @@ pub fn release_main() -> std::process::ExitCode {
     #[cfg(feature = "tools")]
     if std::env::args().nth(1).as_deref() == Some(mote_script::project::COMPILE) {
         return crate::tools::compile(&args.skip(1).collect::<Vec<_>>());
+    }
+    #[cfg(feature = "tools")]
+    if std::env::args().nth(1).as_deref() == Some(SPEECH) {
+        return crate::tools::speech();
     }
     let mut options = crate::PlayOptions::default();
     let mut pack = None;

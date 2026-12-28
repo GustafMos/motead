@@ -93,6 +93,7 @@ impl Playtest {
             return self.close(s);
         }
         self.open = true;
+        self.engaged = true;
         self.noting = None;
         self.help_until = 0.0;
         self.toasts.clear();
@@ -129,7 +130,7 @@ impl Playtest {
 
     /// The game stands still while the overlay needs the player.
     pub(super) fn hold(&mut self, s: &mut Session) {
-        let want = self.open || self.noting.is_some() || self.inspecting || self.rewind.is_some() || self.t < self.resume_at;
+        let want = self.open || self.form || self.noting.is_some() || self.inspecting || self.rewind.is_some() || self.t < self.resume_at;
         if want && !self.held {
             self.held_before = s.held;
         } else if !want && self.held {

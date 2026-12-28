@@ -268,6 +268,7 @@ impl Game {
     }
 
     pub fn restart_with(&mut self, options: Options) -> Result<(), String> {
+        mote_core::busy::expect_load();
         #[cfg(not(target_arch = "wasm32"))]
         let compiled = self.compiled().filter(|_| options.scripts);
         #[cfg(target_arch = "wasm32")]

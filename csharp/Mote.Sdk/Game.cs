@@ -100,6 +100,8 @@ public static class Engine
     }
     /// <summary>From a window to the full screen or back, as F11 does. The next start remembers it.</summary>
     public static void SwitchFullscreen() { using var c = new Call("tree.switch_fullscreen"u8, 0); c.Run(); }
+    /// <summary>The player is about to wait, for a new world or a long way: if pictures then stop coming, the loading screen covers it.</summary>
+    public static void ExpectLoad() { using var c = new Call("tree.expect_load"u8, 0); c.Run(); }
     public static int PhysicsTicksPerSecond => (int)SceneTree.Read().TickRate;
     /// <summary>Ticks since the game started.</summary>
     public static ulong GetPhysicsFrames() => SceneTree.Read().Tick;

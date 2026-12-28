@@ -145,7 +145,13 @@ On a model of a file, `"keep": true` leaves its colors and images as they are an
 
 Colors are linear here. `SurfaceIn`: `world_position`, `local_position`, `normal`, `view`, `uv`,
 `color`, `screen_uv`, `depth`, `time`, `custom` (values of the instance), `mark` (see `Land.Mark`). `Surface`: `albedo`, `alpha`, `metallic`, `roughness`, `normal`,
-`emission`, `occlusion`, `specular`, `veil`. Helpers: `noise3`, `fbm3`, `hash3`. Displaced meshes are culled by their
+`emission`, `occlusion`, `specular`, `veil`. Helpers: `noise3`, `fbm3`, `hash3`, `plane_noise`, `plane_fbm`.
+
+Noise is costly when a graphics card works it out for every pixel, so `noise3` and the two in the plane look it up in
+textures drawn once at the start. One look-up each: prefer them to noise of your own made from `hash3`. `plane_noise(p)`
+is cheaper than `noise3` where two dimensions are enough and repeats after 256 units. `plane_fbm(p)` is four layers for
+the price of one and repeats after 125. Far from the middle of a great land a place is only known to a millimetre or
+two; `plane_noise_at(c, l)` and `plane_fbm_at(c, l)` take it in two parts, `c` where a tile begins and `l` the metres on it. Displaced meshes are culled by their
 original bounds, and their normals stay.
 
 `displace` works in the mesh's own space. `place_in_world(position)` tells where a point stands in the world,

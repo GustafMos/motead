@@ -1,8 +1,9 @@
 //! `crowd.*`: how scripts and tools use the crowd. Positions are `Vec3` as everywhere in 3D; the
-//! height is that of the ground where it has one, and otherwise only carried along for drawing.
+//! height is that of the ground where it has one, and otherwise only carried along for drawing. In a house with storeys
+//! it says which floor is meant.
 
 use crate::agents::{state, Agent, Flight, Goal, Id, MAX_RADIUS};
-use crate::grid::{blocks_sight, breakable, walkable, way, Cell, SOLID, WATER};
+use crate::grid::{breakable, level, on_level, walkable, way, Cell, Floor, LEVELS, SOLID, WATER};
 use crate::Crowd;
 use mote_core::glam::{DVec2, Vec2, Vec3, Vec3Swizzles};
 use mote_core::sig::bind;
@@ -19,7 +20,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "crowd.face", sig: "(id: Int, point: Vec3)", doc: "Turn a standing unit towards a point, by the usual turning speed. Call it each tick." },
     GlobalDef { name: "crowd.place", sig: "(id: Int, position: Vec3)", doc: "Put a unit somewhere at once." },
     GlobalDef { name: "crowd.carry", sig: "(id: Int, position: Vec3, yaw: Float)", doc: "Take a unit along in a boat or on a cart: at that height instead of on the ground, turned that way, and drawn smoothly between ticks. Make it a ghost first and call this each tick; `place` puts it back on the ground." },
-    GlobalDef { name: "crowd.throw", sig: "(id: Int, velocity: Vec3)", doc: "Throw a unit, also a ghost, through the air, by a blast for example. Walls stop it. Until it lies still it follows no orders and `states` has bit 16." },
+    GlobalDef { name: "crowd.throw", sig: "(id: Int, velocity: Vec3, up: Float = 0)", doc: "Throw a unit, also a ghost, through the air, by a blast for example, or let it fall from `up` metres above where it is. Walls stop it. Until it lies still it follows no orders and `states` has bit 16." },
     GlobalDef { name: "crowd.set_speed", sig: "(id: Int, speed: Float)", doc: "Walking speed in metres per second." },
     GlobalDef { name: "crowd.set_team", sig: "(id: Int, team: Int)", doc: "Change sides." },
     GlobalDef { name: "crowd.set_room", sig: "(id: Int, metres: Float)", doc: "While it stands, the unit keeps this much free around its body, up to 0.5 metres: it drifts off walls and off others of its team who stand. For arms and weapons that reach out, as in a fight. 0 ends it. Not part of saved games, so say it again after a load." },
@@ -38,6 +39,11 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "crowd.distance", sig: "(from: Vec3, to: Vec3, breaks: Bool = false) -> Float", doc: "Length of the walk between two points, or -1 when there is no way." },
     GlobalDef { name: "crowd.open_point", sig: "(point: Vec3) -> Vec3", doc: "The point itself if units can stand there, or else the middle of the nearest free cell; on the ground where its height is known." },
     GlobalDef { name: "crowd.set_cells", sig: "(corner: Vec3, rows: List)", doc: "Describe ground: each text is a row along +x, each character one square metre. `0` to `9` can be walked on, 0 is best. `#` solid, `~` water, `w` breakable wall, `g` gate: a wall that opens for units with `set_opens`, `f` breakable fence that can be seen over, space leaves the cell as it is." },
+    GlobalDef { name: "crowd.lay_floor", sig: "(corner: Vec3, rows: List, level: Int, rise: Float, slope: Vec3 = [0, 0, 0])", doc: "Floor above the ground, in rows as for `set_cells`; a space is a hole. `corner.y` is the height of the ground that the house stands on, `rise` how far this floor is above it. Stairs are a level of their own between two storeys: `rise` is then that of the first cell, and `slope` the metres gained with each metre along x and z. `link` joins levels. `level` 1..40, the higher one above." },
+    GlobalDef { name: "crowd.link", sig: "(from: Vec3, from_level: Int, to: Vec3, to_level: Int)", doc: "Units may step between two cells side by side on two levels, both ways: from the floor onto stairs. One link for each cell." },
+    GlobalDef { name: "crowd.clear_floors", sig: "(corner: Vec3, size: Vec3)", doc: "Take away all floors above the ground in an area, and their links. Who is up there stands on the ground at the same spot." },
+    GlobalDef { name: "crowd.set_flat", sig: "(flat: Bool)", doc: "For games that keep places without the height of the land: `y` of all points then counts from the ground, 0 on it and the `rise` of a floor above it, both in what is given and in what comes back. `carry` alone stays with real heights. Part of saved games." },
+    GlobalDef { name: "crowd.levels", sig: "(ids: List) -> List", doc: "The level each unit is on: 0 the ground, others as laid with `lay_floor`." },
     GlobalDef { name: "crowd.height", sig: "(point: Vec3) -> Float", doc: "Height of the ground that units walk on; the point's own where none is known. A landscape gives it, see LAND.md." },
     GlobalDef { name: "crowd.set_cell", sig: "(point: Vec3, kind: Str)", doc: "Change the ground of one square metre." },
     GlobalDef { name: "crowd.get_cell", sig: "(point: Vec3) -> Str", doc: "Ground at a point; empty where none is loaded." },
@@ -48,9 +54,6 @@ pub static GLOBALS: &[GlobalDef] = &[
 fn list<T: Into<Value>>(it: impl IntoIterator<Item = T>) -> Value {
     it.into_iter().map(Into::into).collect::<Vec<Value>>().into()
 }
-fn place(u: &Agent) -> Vec3 {
-    Vec3::new(u.at.x as f32, u.height, u.at.y as f32)
-}
 fn kind(c: &str) -> Result<u8, String> {
     match c.as_bytes() {
         [k] if walkable(*k) || breakable(*k) || [SOLID, WATER].contains(k) => Ok(*k),
@@ -59,6 +62,14 @@ fn kind(c: &str) -> Result<u8, String> {
 }
 
 impl Crowd {
+    fn place(&self, u: &Agent) -> Vec3 {
+        let p = u.spot();
+        Vec3::new(p.x as f32, if self.grid.flat { self.grid.rise(u.at) } else { u.height }, p.y as f32)
+    }
+    /// Metres that one floor is above another; 0 for two places on the ground.
+    fn between(&self, a: DVec2, b: DVec2) -> f32 {
+        self.grid.rise(a) - self.grid.rise(b)
+    }
     fn agent(&mut self, func: &str, id: &Value) -> Result<&mut Agent, String> {
         let id = id.as_i64();
         self.agents.get_mut(id).ok_or_else(|| format!("{func}: there is no unit {id}"))
@@ -68,7 +79,7 @@ impl Crowd {
     }
     fn see(&mut self) {
         if !self.far_fresh {
-            self.far.build(&self.agents, 8.0);
+            self.far.build(&self.agents, 8.0, true);
             self.far_fresh = true;
         }
     }
@@ -78,6 +89,8 @@ impl Crowd {
         let a = bind(func, def.sig, args)?;
         let v = |i: usize| a[i].as_vec3();
         let flat = |p: Vec3| p.xz().as_dvec2();
+        // A place on whatever floor its height belongs to.
+        let spot = |g: &crate::Grid, p: Vec3| g.place(flat(p), p.y, g.flat);
         let finite = |i: usize| if v(i).is_finite() { Ok(v(i)) } else { Err(format!("{func}: the position is not a number")) };
         match func {
             "crowd.add" => {
@@ -87,7 +100,7 @@ impl Crowd {
                     return Err(format!("{func}: radius must be above 0 and at most {MAX_RADIUS}, got {radius}"));
                 }
                 self.far_fresh = false;
-                let at = flat(p);
+                let at = spot(&self.grid, p);
                 let mut u = Agent::new(at, Self::team(func, &a[1])?, a[2].as_f32().max(0.0));
                 u.height = self.grid.height(at).unwrap_or(p.y);
                 (u.height_before, u.radius, u.look, u.color) = (u.height, radius, a[4].as_i64(), a[5].as_vec4());
@@ -100,8 +113,8 @@ impl Crowd {
             }
             "crowd.clear" => *self = Crowd::new(),
             "crowd.move_to" => {
-                let target = flat(finite(1)?);
-                let anchor = Cell::at(if a[3].as_bool() { flat(v(2)) } else { target });
+                let target = spot(&self.grid, finite(1)?);
+                let anchor = Cell::at(if a[3].as_bool() { spot(&self.grid, v(2)) } else { target });
                 let anchor = self.grid.open(anchor).unwrap_or(anchor);
                 let u = self.agent(func, &a[0])?;
                 u.go(target, anchor, a[5].as_f32());
@@ -126,14 +139,15 @@ impl Crowd {
             "crowd.face" => {
                 let to = flat(v(1));
                 let u = self.agent(func, &a[0])?;
-                let d = (to - u.at).as_vec2();
+                let d = (to - u.spot()).as_vec2();
                 crate::agents::turn(u, d, 1.0 / 60.0);
             }
             "crowd.place" => {
                 let p = finite(1)?;
-                let height = self.grid.height(flat(p)).unwrap_or(p.y);
+                let at = spot(&self.grid, p);
+                let height = self.grid.height(at).unwrap_or(p.y);
                 let u = self.agent(func, &a[0])?;
-                (u.at, u.before, u.height, u.height_before, u.velocity, u.way) = (flat(p), flat(p), height, height, Vec2::ZERO, DVec2::NAN);
+                (u.at, u.before, u.height, u.height_before, u.velocity, u.way) = (at, at, height, height, Vec2::ZERO, DVec2::NAN);
                 u.state &= !state::THROWN;
                 let id = u.id;
                 self.agents.flights.retain(|f| f.id != id);
@@ -141,19 +155,21 @@ impl Crowd {
             }
             "crowd.carry" => {
                 let p = finite(1)?;
+                let at = self.grid.place(flat(p), p.y, false);
                 let u = self.agent(func, &a[0])?;
-                (u.at, u.height, u.yaw, u.velocity, u.way) = (flat(p), p.y, a[2].as_f32(), Vec2::ZERO, DVec2::NAN);
+                u.before = on_level(u.before, level(at));
+                (u.at, u.height, u.yaw, u.velocity, u.way) = (at, p.y, a[2].as_f32(), Vec2::ZERO, DVec2::NAN);
                 self.far_fresh = false;
             }
             "crowd.throw" => {
-                let v = finite(1)?;
+                let (v, up) = (finite(1)?, a[2].as_f32().max(0.0));
                 let u = self.agent(func, &a[0])?;
                 (u.state, u.velocity, u.way) = (u.state | state::THROWN, Vec2::ZERO, DVec2::NAN);
                 let id = u.id;
                 match self.agents.flights.iter_mut().find(|f| f.id == id) {
                     // Two blasts at once throw farther than one.
                     Some(f) => (f.velocity, f.rise) = (f.velocity + v.xz(), f.rise + v.y),
-                    None => self.agents.flights.push(Flight { id, velocity: v.xz(), rise: v.y, up: 0.0, up_before: 0.0 }),
+                    None => self.agents.flights.push(Flight { id, velocity: v.xz(), rise: v.y, up, up_before: up }),
                 }
             }
             "crowd.set_speed" => self.agent(func, &a[0])?.speed = a[1].as_f32().max(0.0),
@@ -194,19 +210,21 @@ impl Crowd {
                 self.agent(func, &a[0])?.set_pose(a[1].as_f32(), a[2].as_bool(), tick);
             }
             "crowd.position" => {
-                let u = self.agent(func, &a[0])?;
-                return Ok(place(u).into());
+                let id = self.agent(func, &a[0])?.id;
+                return Ok(self.place(self.agents.get(id).unwrap()).into());
             }
-            "crowd.positions" => return self.each(func, &a[0], |u| place(u).into()),
+            "crowd.positions" => return self.each(func, &a[0], |u| self.place(u).into()),
+            "crowd.levels" => return self.each(func, &a[0], |u| (level(u.at) as i64).into()),
             "crowd.states" => return self.each(func, &a[0], |u| u.state.into()),
             "crowd.wall_of" => {
                 let c = self.agent(func, &a[0])?.wall.center();
-                return Ok(Vec3::new(c.x as f32, self.grid.height(c).unwrap_or(0.0), c.y as f32).into());
+                let y = if self.grid.flat { self.grid.rise(c) } else { self.grid.height(c).unwrap_or(0.0) };
+                return Ok(Vec3::new(on_level(c, 0).x as f32, y, c.y as f32).into());
             }
             "crowd.nearest" => {
                 self.see();
                 let (teams, r, sight) = (a[1].as_i64() as u32, a[2].as_f32().clamp(0.0, 1000.0), a[3].as_bool());
-                let mut found: Vec<(f32, u32, Vec2)> = vec![];
+                let mut found: Vec<(f32, u32, DVec2)> = vec![];
                 let mut out = Vec::with_capacity(a[0].as_list().len());
                 for id in a[0].as_list() {
                     let Some(u) = self.agents.get(id.as_i64()) else {
@@ -214,16 +232,21 @@ impl Crowd {
                         continue;
                     };
                     found.clear();
-                    self.far.around(u.at, r, |s, d, d2, _, team| {
-                        if teams >> team & 1 == 1 && self.agents.slots[s as usize].as_ref().is_some_and(|o| o.id != u.id) {
-                            found.push((d2, s, d));
+                    self.far.around(u.spot(), r, |s, d, d2, _, team| {
+                        if teams >> team & 1 == 0 {
+                            return;
                         }
+                        let Some(o) = self.agents.slots[s as usize].as_ref().filter(|o| o.id != u.id) else { return };
+                        // On one level the walls are asked along the way from one to the other, as rounded as it was found.
+                        let one = level(o.at) == level(u.at);
+                        let up = if one { 0.0 } else { self.between(o.at, u.at) };
+                        found.push((d2 + up * up, s, if one { u.at + d.as_dvec2() } else { o.at }));
                     });
                     // The first try nearly always succeeds, so sorting all of them would be waste.
                     let mut hit = None;
                     while let Some(i) = (0..found.len()).min_by(|a, b| found[*a].0.total_cmp(&found[*b].0).then(found[*a].1.cmp(&found[*b].1))) {
                         let f = found.swap_remove(i);
-                        if !sight || self.grid.line(u.at, u.at + f.2.as_dvec2(), blocks_sight) {
+                        if !sight || self.grid.sight(u.at, f.2) {
                             hit = Some(f);
                             break;
                         }
@@ -236,25 +259,32 @@ impl Crowd {
                 self.see();
                 let teams = a[2].as_i64() as u32;
                 let mut found: Vec<(f32, Id)> = vec![];
-                self.far.around(flat(v(0)), a[1].as_f32().clamp(0.0, 1000.0), |s, _, d2, _, team| {
+                let (at, r) = (spot(&self.grid, v(0)), a[1].as_f32().clamp(0.0, 1000.0));
+                self.far.around(flat(v(0)), r, |s, _, d2, _, team| {
                     if teams >> team & 1 == 1 {
-                        found.push((d2, self.agents.slots[s as usize].as_ref().unwrap().id));
+                        let o = self.agents.slots[s as usize].as_ref().unwrap();
+                        let up = if level(o.at) == level(at) { 0.0 } else { self.between(o.at, at) };
+                        if d2 + up * up <= r * r {
+                            found.push((d2 + up * up, o.id));
+                        }
                     }
                 });
                 found.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
                 return Ok(list(found.into_iter().take(a[3].as_i64().max(0) as usize).map(|f| f.1)));
             }
-            "crowd.sight" => return Ok(self.grid.line(flat(v(0)), flat(v(1)), blocks_sight).into()),
+            "crowd.sight" => return Ok(self.grid.sight(spot(&self.grid, v(0)), spot(&self.grid, v(1))).into()),
             "crowd.distance" => {
-                let (from, to) = (self.grid.open(Cell::at(flat(v(0)))), self.grid.open(Cell::at(flat(v(1)))));
+                let (from, to) = (self.grid.open(Cell::at(spot(&self.grid, v(0)))), self.grid.open(Cell::at(spot(&self.grid, v(1)))));
                 let (Some(from), Some(to)) = (from, to) else { return Ok((-1.0f32).into()) };
                 return Ok(self.fields.distance(&self.grid, from, to, if a[2].as_bool() { way::BREAKS } else { way::PLAIN }).unwrap_or(-1.0).into());
             }
             "crowd.open_point" => {
-                let c = Cell::at(flat(v(0)));
+                let at = spot(&self.grid, v(0));
+                let c = Cell::at(at);
                 let o = self.grid.open(c).ok_or_else(|| format!("{func}: nothing within 24 m of {} can be walked on", v(0)))?;
-                let p = if o == c { flat(v(0)) } else { o.center() };
-                return Ok(Vec3::new(p.x as f32, self.grid.height(p).unwrap_or(v(0).y), p.y as f32).into());
+                let p = if o == c { at } else { o.center() };
+                let y = if self.grid.flat { self.grid.rise(p) } else { self.grid.height(p).unwrap_or(v(0).y) };
+                return Ok(Vec3::new(on_level(p, 0).x as f32, y, p.y as f32).into());
             }
             "crowd.set_cells" => {
                 let c = Cell::at(flat(v(0)) + 0.001);
@@ -264,10 +294,50 @@ impl Crowd {
                     }
                 }
             }
-            "crowd.height" => return Ok(self.grid.height(flat(v(0))).unwrap_or(v(0).y).into()),
-            "crowd.set_cell" => self.grid.set(Cell::at(flat(v(0))), kind(a[1].as_str())?),
+            "crowd.lay_floor" => {
+                let (corner, l, rise, slope) = (finite(0)?, a[2].as_i64(), a[3].as_f32(), v(4).xz());
+                if !(1..=LEVELS as i64).contains(&l) {
+                    return Err(format!("{func}: level must be 1..{LEVELS}, got {l}"));
+                }
+                let c = Cell::at(flat(corner) + 0.001).on_level(l as i32);
+                for (z, row) in a[1].as_list().iter().enumerate() {
+                    for (x, k) in row.as_str().char_indices().filter(|(_, k)| *k != ' ') {
+                        let (dx, dz) = (x as i32, z as i32);
+                        let rise = rise + slope.dot(Vec2::new(dx as f32, dz as f32));
+                        self.grid.lay(Cell::new(c.x + dx, c.z + dz), kind(k.encode_utf8(&mut [0; 4]))?, Floor { base: corner.y, rise, slope });
+                    }
+                }
+            }
+            "crowd.link" => {
+                let (la, lb) = (a[1].as_i64(), a[3].as_i64());
+                if la == lb || !(0..=LEVELS as i64).contains(&la) || !(0..=LEVELS as i64).contains(&lb) {
+                    return Err(format!("{func}: needs two different levels in 0..{LEVELS}, got {la} and {lb}"));
+                }
+                let (from, to) = (Cell::at(flat(finite(0)?)), Cell::at(flat(finite(2)?)));
+                if (from.x - to.x).abs() + (from.z - to.z).abs() != 1 {
+                    return Err(format!("{func}: the two cells must lie side by side"));
+                }
+                self.grid.link(from.on_level(la as i32), to.on_level(lb as i32));
+            }
+            "crowd.clear_floors" => {
+                let (from, to) = (Cell::at(flat(v(0)) + 0.001), Cell::at(flat(v(0)) + flat(v(1)) - 0.001));
+                let to = Cell::new(to.x + 1, to.z + 1);
+                self.grid.clear_floors(from, to);
+                for u in self.agents.slots.iter_mut().flatten() {
+                    let c = Cell::at(u.spot());
+                    if level(u.at) != 0 && c.x >= from.x && c.z >= from.z && c.x < to.x && c.z < to.z {
+                        (u.at, u.before) = (u.spot(), on_level(u.before, 0));
+                        u.height = self.grid.height(u.at).unwrap_or(u.height);
+                        (u.height_before, u.way) = (u.height, DVec2::NAN);
+                    }
+                }
+                self.far_fresh = false;
+            }
+            "crowd.set_flat" => self.grid.flat = a[0].as_bool(),
+            "crowd.height" => return Ok(self.grid.height(spot(&self.grid, v(0))).unwrap_or(v(0).y).into()),
+            "crowd.set_cell" => self.grid.set(Cell::at(spot(&self.grid, v(0))), kind(a[1].as_str())?),
             "crowd.get_cell" => {
-                let k = self.grid.get(Cell::at(flat(v(0))));
+                let k = self.grid.get(Cell::at(spot(&self.grid, v(0))));
                 return Ok(if k == 0 { String::new() } else { (k as char).to_string() }.as_str().into());
             }
             "crowd.unload_cells" => self.grid.unload(Cell::at(flat(v(0))), Cell::at(flat(v(0)) + flat(v(1)))),

@@ -159,6 +159,8 @@ pub enum InputEvent {
     Waiting,
     /// The connection to the other players changed.
     Link(Box<crate::net::Link>),
+    /// Something changed in the voice chat.
+    Voice(Box<crate::net::Voice>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,10 +201,15 @@ pub struct Input {
     pub beat: u64,
     #[serde(default, skip_serializing_if = "is_plain")]
     pub link: crate::net::Link,
+    #[serde(default, skip_serializing_if = "is_silent")]
+    pub voice: crate::net::Voice,
     /// Events of this tick, for `_Input` and the UI.
     pub events: Vec<InputEvent>,
 }
 
+fn is_silent(v: &crate::net::Voice) -> bool {
+    *v == Default::default()
+}
 fn is_plain(l: &crate::net::Link) -> bool {
     *l == Default::default()
 }
@@ -314,6 +321,7 @@ impl Input {
             },
             InputEvent::Text { .. } | InputEvent::Service { .. } => {}
             InputEvent::Link(l) => self.link = (**l).clone(),
+            InputEvent::Voice(v) => self.voice = (**v).clone(),
             InputEvent::Order(_) | InputEvent::Waiting => {}
             InputEvent::Screen { width, height } => self.screen = Some((width.max(1.0), height.max(1.0))),
             InputEvent::Action { action, strength } => {

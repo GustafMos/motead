@@ -14,6 +14,12 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
 
 - **Ground** is one kind per square metre, loaded and unloaded in blocks of 32 m. A landscape
   also gives it heights (`LAND.md`); units then follow the ground.
+- **Storeys**: a house can have floors above the ground that units walk on. `LayFloor` puts rows of cells at a level
+  and a rise above the ground, `Link` joins two levels between cells side by side (from a floor onto stairs), and
+  `ClearFloors` takes them away, so a game lays them only when somebody enters a house. Stairs are a level of their
+  own between two storeys, with a `slope`, so that nobody steps onto them from the side. Paths, bodies and sight work
+  on every level; floors hide people, windows do not. In a game that keeps places without the height of the land,
+  `SetFlat(true)` makes `y` count from the ground, so `Position` and `MoveTo` say which floor is meant.
 - **Paths**: one search per goal, shared by all units with the same `anchor`. Give a group one anchor.
 - **Walls**: units ordered with `breaks` path through walls and stop at them (`States` has bit 8,
   `WallOf` says where). Gates let through units with `SetOpens`.
@@ -25,7 +31,8 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
   With a `model` the units are rigged characters, see below.
   For more kinds of bodies than there are free bits keep some bits for a number: a node with
   `look_mask = 127 << 50` draws only units whose number in these bits is the one in its `look`.
-- **Blasts**: `Throw` sends a unit through the air until it lies still.
+- **Blasts**: `Throw` sends a unit through the air until it lies still; with `up` it falls from that height, out of
+  a window for example.
 - **Bodies**: `SetGhost` keeps a unit where it is and lets others walk over it.
 - **Boats and carts**: `Carry` takes a unit along at a height of its own, drawn smoothly. Make it a ghost first; `Place` puts it back on the ground.
 

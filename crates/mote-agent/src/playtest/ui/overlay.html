@@ -21,6 +21,29 @@
   <span class="k">F5</span><span>retry</span>
 </div>
 
+<button id="microphone" class="rec" data-if="rec && !form">
+  <span class="dot {{rec.mic ? '' : 'quiet'}}"></span>
+  <span>{{rec.mic ? 'Recording' : 'Recording, microphone off'}}</span>
+  <span class="bars" data-if="rec.mic"><i class="{{rec.level > 0 ? 'on' : ''}}"></i><i class="{{rec.level > 1 ? 'on' : ''}}"></i><i class="{{rec.level > 2 ? 'on' : ''}}"></i></span>
+  <span class="dim small">F10</span>
+</button>
+
+<div class="shade" data-if="form">
+  <div class="form">
+    <b>Before you go</b>
+    <div class="dim">How good was it?</div>
+    <div class="rates"><button id="rate-{{r.n}}" class="{{r.on}}" data-for="r in form.rates">{{r.n}}</button></div>
+    <div class="question" data-for="q in form.questions">
+      <div class="dim">{{q.q}}</div>
+      <input id="answer-{{q.i}}" type="text" placeholder="You may also just say it">
+    </div>
+    <div class="ends">
+      <button id="skip" class="plain">Skip</button>
+      <button id="leave" class="send">Done</button>
+    </div>
+  </div>
+</div>
+
 <div class="note" data-if="noting">
   <div class="dim">Mark {{noting}}: what about this moment?</div>
   <input id="note" type="text" placeholder="One line; Enter saves it, Esc leaves it out">

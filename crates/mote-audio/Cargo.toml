@@ -14,5 +14,9 @@ symphonia = { version = "0.5", default-features = false, features = ["ogg", "vor
 libm = "0.2"
 cpal = { version = "0.18", optional = true }
 
+# Voice chat. Not for browsers, which cannot play together either.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+kodecs-opus = "0.3"
+
 [features]
 device = ["dep:cpal"]

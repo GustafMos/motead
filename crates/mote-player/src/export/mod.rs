@@ -43,6 +43,8 @@ pub struct ExportOptions {
     /// For developers, never for players. Web: keep `window.mote` for agents. Windows, macOS and Linux: the project as open
     /// files, with the chat, the agent server and hot reload of `mote play`, on computers without the engine and the SDK.
     pub dev: bool,
+    /// With `dev`: every start of the release is a recorded test.
+    pub recorded: bool,
     /// Windows, macOS and Linux: a release for testers. It shows its speed and errors, and writes reports
     /// (docs/MEASURING.md); otherwise it is one for players.
     pub test: bool,
