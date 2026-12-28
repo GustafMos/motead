@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use crate::field::Fields;
-use crate::grid::{breakable, passes, way, Cell, Grid};
+use crate::grid::{breakable, on_level, passes, way, Cell, Grid};
 use mote_core::glam::{DVec2, Vec2, Vec4};
 use serde::{Deserialize, Serialize};
 
@@ -35,7 +35,8 @@ pub mod state {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Agent {
     pub id: Id,
-    /// 64-bit, so that walking is as exact 30 km from the middle of the world as in it.
+    /// 64-bit, so that walking is as exact 30 km from the middle of the world as in it. In the grid, where storeys of
+    /// houses lie side by side: [`Agent::spot`] is the place in the world.
     pub at: DVec2,
     pub height: f32,
     pub height_before: f32,
@@ -117,6 +118,10 @@ impl Agent {
             phase: 0.0, look: 1, color: Vec4::ONE, pose: 0.0, pose_at: 0, added: 0, seed: 0.0, scale: 1.0,
         }
     }
+    /// Where the unit is in the world, whatever level it is on.
+    pub fn spot(&self) -> DVec2 {
+        on_level(self.at, 0)
+    }
     /// Walk to a place by the path that everyone with this anchor shares.
     pub fn go(&mut self, target: DVec2, anchor: Cell, near: f32) {
         (self.goal, self.target, self.anchor, self.near) = (Goal::Go, target, anchor, near.max(0.05));
@@ -127,6 +132,13 @@ impl Agent {
             // Someone who lies there from the start does not fall first.
             self.pose_at = if tick == self.added { 0 } else { tick };
             self.pose = pose;
+        }
+    }
+    /// Go on on another level, at the same spot of the world.
+    fn climb(&mut self, to: i32) {
+        if Cell::at(self.at).level() != to {
+            (self.at, self.before) = (on_level(self.at, to), on_level(self.before, to));
+            (self.way, self.nearest, self.stuck) = (DVec2::NAN, f32::MAX, 0);
         }
     }
     fn way(&self) -> u8 {
@@ -192,13 +204,15 @@ impl Hash {
     fn square(&self, p: DVec2) -> (i32, i32) {
         ((p.x / self.size as f64).floor() as i32, (p.y / self.size as f64).floor() as i32)
     }
-    pub fn build(&mut self, agents: &Agents, size: f32) {
+    /// `through`: all levels of a house together, for what goes by the distance in the world.
+    pub fn build(&mut self, agents: &Agents, size: f32, through: bool) {
+        let place = |a: &Agent| if through { a.spot() } else { a.at };
         self.size = size;
         self.mask = (agents.len().max(16) * 2).next_power_of_two() as u32 - 1;
         self.starts.clear();
         self.starts.resize(self.mask as usize + 2, 0);
         for a in agents.iter() {
-            let (x, z) = self.square(a.at);
+            let (x, z) = self.square(place(a));
             let k = self.key(x, z);
             self.starts[k + 1] += 1;
         }
@@ -210,9 +224,9 @@ impl Hash {
         self.items.resize(agents.len(), Default::default());
         for (s, a) in agents.slots.iter().enumerate() {
             let Some(a) = a else { continue };
-            let (x, z) = self.square(a.at);
+            let (x, z) = self.square(place(a));
             let k = self.key(x, z);
-            self.items[next[k] as usize] = (s as u32, a.at, if a.ghost { -1.0 } else { a.radius }, a.team);
+            self.items[next[k] as usize] = (s as u32, place(a), if a.ghost { -1.0 } else { a.radius }, a.team);
             next[k] += 1;
         }
     }
@@ -263,7 +277,8 @@ fn fly(agents: &mut Agents, grid: &Grid, dt: f32) {
     flights.retain_mut(|f| {
         let Some(a) = agents.get_mut(f.id) else { return false };
         (a.before, a.height_before, a.yaw_before, f.up_before) = (a.at, a.height, a.yaw, f.up);
-        let (at, _) = keep_out(grid, a.at, a.at + (f.velocity * dt).as_dvec2(), a.radius, a.opens as u8 * way::OPENS);
+        let (at, _, to) = keep_out(grid, a.at, a.at + (f.velocity * dt).as_dvec2(), a.radius, a.opens as u8 * way::OPENS, |_| true);
+        a.climb(to);
         let went = (at - a.at).as_vec2() / dt;
         if went.length_squared() < f.velocity.length_squared() * 0.5 {
             f.velocity = went * 0.3;
@@ -379,7 +394,7 @@ pub fn tick(agents: &mut Agents, grid: &Grid, fields: &mut Fields, near: &mut Ha
     }
 
     // Get past each other.
-    near.build(agents, 1.5);
+    near.build(agents, 1.5, false);
     let mut moved: Vec<Option<Moved>> = Vec::with_capacity(agents.slots.len());
     for (s, a) in agents.slots.iter().enumerate() {
         let Some(a) = a else {
@@ -438,7 +453,8 @@ pub fn tick(agents: &mut Agents, grid: &Grid, fields: &mut Fields, near: &mut Ha
     // Stay out of closed ground.
     for (s, m) in moved.into_iter().enumerate() {
         let (Some(m), Some(a)) = (m, agents.slots[s].as_mut()) else { continue };
-        let (at, wall) = keep_out(grid, a.at, m.at, a.radius, a.opens as u8 * way::OPENS);
+        let (at, wall, to) = keep_out(grid, a.at, m.at, a.radius, a.opens as u8 * way::OPENS, |n| wants[s] != Vec2::ZERO && Cell::at(a.way) == n);
+        a.climb(to);
         let step = (at - a.at).as_vec2();
         a.state &= !state::AT_WALL;
         if let Some(w) = wall {
@@ -501,13 +517,18 @@ fn off_walls(grid: &Grid, at: DVec2, clear: f32, way: u8) -> Vec2 {
     (low + high).as_vec2()
 }
 
-/// Push a circle out of cells that cannot be walked on. Also gives the breakable one it touched.
-fn keep_out(grid: &Grid, from: DVec2, to: DVec2, radius: f32, way: u8) -> (DVec2, Option<Cell>) {
+/// Push a circle out of cells that cannot be walked on. Also gives the breakable one it touched, and the level it is on then.
+/// `goes`: it means to step onto the cell beside it where another level begins; others stop there.
+fn keep_out(grid: &Grid, from: DVec2, to: DVec2, radius: f32, way: u8, goes: impl Fn(Cell) -> bool) -> (DVec2, Option<Cell>, i32) {
     let free = |k| passes(k, way);
     let mut p = to;
     let mut wall = None;
-    // No tunnelling: a middle may not enter a closed cell from an open one.
-    if !free(grid.get(Cell::at(p))) && free(grid.get(Cell::at(from))) {
+    // From the last cell of one level to the first of the next. Otherwise no tunnelling: a middle may not enter a closed cell
+    // from an open one.
+    let (start, end) = (Cell::at(from), Cell::at(p));
+    if start != end && grid.leads(start, end) && goes(end) {
+        p = on_level(p, grid.linked(start).map_or(0, |b| b.level()));
+    } else if !free(grid.get(Cell::at(p))) && free(grid.get(Cell::at(from))) {
         let hit = Cell::at(p);
         if breakable(grid.get(hit)) {
             wall = Some(hit);
@@ -516,12 +537,13 @@ fn keep_out(grid: &Grid, from: DVec2, to: DVec2, radius: f32, way: u8) -> (DVec2
         p = if free(grid.get(Cell::at(x))) { x } else if free(grid.get(Cell::at(z))) { z } else { from };
     }
     let c = Cell::at(p);
+    let next = grid.linked(c).map(|b| b.on_level(c.level()));
     let r = radius.min(0.49) as f64;
     for z in -1..=1 {
         for x in -1..=1 {
             let n = Cell::new(c.x + x, c.z + z);
             let k = grid.get(n);
-            if free(k) || x == 0 && z == 0 {
+            if free(k) || x == 0 && z == 0 || next == Some(n) {
                 continue;
             }
             let corner = DVec2::new(n.x as f64, n.z as f64);
@@ -532,10 +554,12 @@ fn keep_out(grid: &Grid, from: DVec2, to: DVec2, radius: f32, way: u8) -> (DVec2
                     wall = Some(n);
                 }
                 if l > 1e-4 {
-                    p += d / l * (r - l);
+                    // Whoever has just come off the stairs is still close to where they were let through: aside, but not at a leap.
+                    let most = if grid.is_mouth(n) { 0.03 } else { 1.0 };
+                    p += d / l * (r - l).min(most);
                 }
             }
         }
     }
-    (p, wall)
+    (p, wall, c.level())
 }
