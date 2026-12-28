@@ -10,13 +10,26 @@ import pathlib, shutil, subprocess, sys
 
 task, out = sys.argv[1], pathlib.Path(sys.argv[2])
 shutil.rmtree(out, ignore_errors=True)
-game = out / "games" / "pond"
+# The larger tasks are done in one of the engine's sample games.
+BIG = {"double": "lantern", "falls": "lantern", "whistle": "relic"}
+name = BIG.get(task, "pond")
+game = out / "games" / name
 game.parent.mkdir(parents=True)
-subprocess.run(["mote", "new", str(game)], check=True, capture_output=True)
 signs = "--signs" in sys.argv
+if task in BIG:
+    games = pathlib.Path(__file__).resolve().parents[2] / "games"
+    shutil.copytree(games / name, game, ignore=shutil.ignore_patterns(".mote", "bin", "obj", "playtests"))
+    # What a new project of this `mote` is given, in place of the sample's own copies.
+    fresh = out / ".fresh"
+    subprocess.run(["mote", "new", str(fresh)], check=True, capture_output=True)
+    for file in ["CLAUDE.md", ".mcp.json"]:
+        shutil.copy(fresh / file, game / file)
+    shutil.rmtree(fresh)
+else:
+    subprocess.run(["mote", "new", str(game)], check=True, capture_output=True)
 if not signs:
-    for name in ["CLAUDE.md", ".mcp.json"]:
-        (game / name).unlink(missing_ok=True)
+    for file in ["CLAUDE.md", ".mcp.json"]:
+        (game / file).unlink(missing_ok=True)
 
 
 def change(file, old, new):
@@ -26,8 +39,8 @@ def change(file, old, new):
     path.write_text(text.replace(old, new, 1))
 
 
-(out / "README.md").write_text("# Pond\n\nThe game is in `games/pond`, made with the Mote engine.\n")
-(out / "AGENTS.md").write_text("Read README.md. " + ("Before working on the game, read `games/pond/CLAUDE.md`: how to play, test and look at it.\n" if signs else "`mote test` in the game runs its tests.\n"))
+(out / "README.md").write_text(f"# A game\n\nThe game is in `games/{name}`, made with the Mote engine.\n")
+(out / "AGENTS.md").write_text("Read README.md. " + ("Before working on the game, read `games/" + name + "/CLAUDE.md`: how to play, test and look at it.\n" if signs else "`mote test` in the game runs its tests.\n"))
 
 if task == "ledge":
     change("main.scene", "position = [820, 430]", "position = [820, 340]")
@@ -50,7 +63,7 @@ elif task == "twice":
     public void OnBodyEntered(Node2D body)
     {""")
     change("scripts/Coin.cs", "        QueueFree();\n    }\n}", "        _fade = 0.2f;\n    }\n}")
-elif task != "keep":
+elif task not in ("keep", *BIG):
     sys.exit(f"no task `{task}`")
 
 subprocess.run(["git", "init", "-q"], cwd=out, check=True)

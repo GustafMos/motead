@@ -6,15 +6,16 @@ import pathlib, shutil, subprocess, sys, tempfile
 
 task, out = sys.argv[1], pathlib.Path(sys.argv[2])
 work = pathlib.Path(tempfile.mkdtemp())
-game = work / "pond"
-shutil.copytree(out / "games" / "pond", game, ignore=shutil.ignore_patterns("tests", ".mote", "bin", "obj"))
+source = next((out / "games").iterdir())
+game = work / source.name
+shutil.copytree(source, game, ignore=shutil.ignore_patterns("tests", ".mote", "bin", "obj"))
 (game / "tests").mkdir()
 
 
 def test(text):
     (game / "tests" / "check.test").write_text(text)
     run = subprocess.run(["mote", "test"], cwd=game, capture_output=True, text=True, timeout=600)
-    return run.returncode == 0, run.stdout[-1500:]
+    return run.returncode == 0, (run.stdout + run.stderr)[-1500:]
 
 
 def done(ok, why=""):
@@ -50,6 +51,62 @@ play right 30
 play wait 30
 expect count("coins") == 1
 expect ui("#score").text == "2 / 3"
+"""))
+elif task == "double":
+    start = """scene levels/level1.scene
+call Level.Peace()
+play wait 40
+track y = Player.position.y
+"""
+    done(*test(f"""test "once more in the air"
+{start}play jump 20; wait 3; jump 24; wait 80
+expect y.start - y.min > 140
+
+test "not twice"
+{start}play jump 20; wait 3; jump 24; wait 3; jump 24; wait 90
+expect y.start - y.min < 230
+
+test "again after landing"
+{start}play jump 20; wait 3; jump 24; wait 100
+track z = Player.position.y
+play jump 20; wait 3; jump 24; wait 80
+expect z.start - z.min > 140
+"""))
+elif task == "falls":
+    done(*test("""test "falls are counted over deaths"
+play wait 5
+play click #new; wait 1
+until scene == "levels/level1.scene" max 120
+play wait 30
+call Level.Die("x")
+play wait 300
+until scene == "levels/level1.scene" && !Player.Dead max 600
+expect ui("#falls").text == "1"
+play wait 30
+call Level.Die("x")
+play wait 300
+until scene == "levels/level1.scene" && !Player.Dead max 600
+expect ui("#falls").text == "2"
+"""))
+elif task == "whistle":
+    start = """until Game.State == "Title" max 30
+play click #play
+set Player.position = [-14, 5.5, 20]
+set Guardians/West.rotation_degrees = [0, 90, 0]
+"""
+    done(*test(f"""test "a near statue comes to look"
+{start}set Guardians/West.position = [-24, 5.4, 20]
+play wait 3
+expect Guardians/West.State == "Patrol"
+play key:F 2
+until Guardians/West.State == "Curious" max 60
+expect distance(Guardians/West._goal, [-14, 5.5, 20]) < 3
+
+test "a far one does not hear it"
+{start}set Guardians/West.position = [-40, 5.4, 20]
+play wait 3
+play key:F 2; wait 20
+expect Guardians/West.State == "Patrol"
 """))
 elif task == "keep":
     # Collect one coin, close the game, open it again.

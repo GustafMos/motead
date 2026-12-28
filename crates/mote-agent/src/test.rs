@@ -343,6 +343,14 @@ fn one(s: &mut Session, root: &Path, t: &Test, update: bool) -> Result<Vec<Strin
         Ok(()) => Ok(r.notes),
         Err(mut e) => {
             e += &format!("\n  at tick {}", r.s.game.world.tick);
+            // The run itself, so that nobody has to play it again by hand to get there.
+            if let Ok(replay) = r.s.game.export_replay() {
+                let file = format!(".mote/tests/{}.replay", slug(&t.name));
+                let path = root.join(&file);
+                if std::fs::create_dir_all(path.parent().unwrap()).and_then(|()| std::fs::write(&path, serde_json::to_string(&replay).unwrap())).is_ok() {
+                    e += &format!("; go there: `mote do replay load {file}`, then rewind, inspect or eval");
+                }
+            }
             if let Ok(i) = r.s.picture(SHOT_WIDTH, &View::default()) {
                 e += &format!("; picture: {}", write(root, &slug(&t.name), &i).unwrap_or_else(|e| e));
             }
