@@ -10,6 +10,8 @@ pub enum Job {
     Replay(String, Box<mote_runtime::Replay>),
     /// Save a picture, and hand back a small one for Claude.
     Picture { id: u64, file: String, image: Image },
+    /// Save a picture and nothing else.
+    Keep(String, Image),
 }
 
 /// Largest width of saved pictures, and of those sent to Claude.
@@ -70,6 +72,9 @@ impl Store {
                 self.files.insert(file, big);
                 self.done.push((id, small));
             }
+            Job::Keep(file, image) => {
+                self.files.insert(file, encode_png(&shrink(&image, SAVED)).unwrap_or_default());
+            }
         }
     }
     pub fn pictures(&mut self) -> Vec<(u64, Vec<u8>)> {
@@ -114,6 +119,7 @@ impl Store {
                             let _ = tx.send(Ok((id, small)));
                             write(&to.join(file), &big)
                         }
+                        Job::Keep(file, image) => write(&to.join(file), &encode_png(&shrink(&image, SAVED)).unwrap_or_default()),
                     };
                     if let Err(e) = r {
                         let _ = tx.send(Err(format!("{}: {e}", to.display())));

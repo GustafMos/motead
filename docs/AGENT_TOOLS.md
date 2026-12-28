@@ -736,11 +736,14 @@ A person plays in a window and talks with you: read and answer messages, take no
 
 ### playtest_report
 
-`op`: `report`. Read the notes of earlier playtests, to build on them.
+`op`: `report`. Read the notes of earlier playtests, to build on them. A recorded test answers with a short summary first: what the player said and did, their answers at the end and pictures from random moments.
 
 | parameter | type | |
 |---|---|---|
 | `session` | string | Name of a session's folder, or `last`; without it, all sessions are listed. |
+| `from` | string | Recorded tests: every line from this moment, as `1:20`. |
+| `to` | string | Up to this moment; a minute after `from` if left out. |
+| `at` | string | Recorded tests: the tick of this moment and how to see the game as it was. |
 
 ```json
 {"session": "last"}

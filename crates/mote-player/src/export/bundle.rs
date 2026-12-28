@@ -127,6 +127,9 @@ fn open(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), String> {
         let to = there.join(name);
         std::fs::create_dir_all(to.parent().unwrap_or(&there)).and_then(|()| std::fs::File::create(&to)).map_err(|e| format!("{}: {e}", to.display())).and_then(|mut f| data.write(&mut f))?;
     }
+    if job.options.recorded {
+        write(&there.join(".mote/recorded"), "")?;
+    }
     if has_scripts {
         let rid = if target == "windows" { "win-x64".into() } else { project::host_rid() };
         bring_dotnet(job, &rid, true)?;
