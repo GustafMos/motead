@@ -253,6 +253,24 @@ impl Play {
         self.session.game.world.quit_requested || self.scripted.as_ref().is_some_and(|(s, r)| r.ticks >= s.replay.ticks)
     }
 
+    /// The player wants to leave. False: a recorded test has its questions first, and the game stays.
+    pub fn may_leave(&mut self) -> bool {
+        #[cfg(feature = "tools")]
+        if crate::tools::playtest(&mut self.session, |p, s| p.closing(s)).unwrap_or(false) {
+            self.session.game.world.quit_requested = false;
+            return false;
+        }
+        true
+    }
+    /// Those questions are done with.
+    pub fn has_left(&self) -> bool {
+        #[cfg(feature = "tools")]
+        if self.session.playtest.as_ref().is_some_and(|p| p.left()) {
+            return true;
+        }
+        false
+    }
+
     // ------------------------------------------------------------ time
 
     /// Run what is due after `seconds` and draw. Without `draw`, as for a minimised window, the

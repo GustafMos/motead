@@ -1607,6 +1607,7 @@ impl World {
 
     /// Replace the main scene at the end of this tick.
     pub fn change_scene(&mut self, path: &str) -> Result<(), String> {
+        crate::busy::expect_load();
         self.load_scene(path)?;
         self.pending_scene = Some(path.into());
         Ok(())

@@ -27,6 +27,10 @@ no file of it. The names of its functions and the layout of its messages come fr
 [steamworks-rs](https://github.com/Noxime/steamworks-rs) (MIT or Apache-2.0), whose code is not used. Mote is not
 made or endorsed by Valve.
 
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) by the ggml authors (MIT) with the
+[Whisper](https://github.com/openai/whisper) models by OpenAI (MIT) writes down what was said in a recorded test. It is a program of its
+own on the developer's computer; `mote transcribe --get` fetches it from its authors.
+
 ## Methods, written anew here
 
 - [WaveFunctionCollapse](https://github.com/mxgmn/WaveFunctionCollapse) by Maxim Gumin (2016): the idea behind

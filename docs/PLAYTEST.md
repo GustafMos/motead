@@ -37,6 +37,39 @@ the game while it runs. Everything is noted in `playtests/<date>/`.
   `claude auth login`, which opens the browser. The message waits and goes out by itself afterwards. Closing the window ends it, after up to 20 seconds in
   which it writes the summary.
 
+## A recorded test
+
+`mote play --record` writes a test down from the first moment, without anyone opening the chat. `mote export windows --dev
+--recorded` makes a developer's release whose every start is one. It says so on the screen all the time, and F10 switches
+the microphone off and on (`--no-mic` leaves it off; the choice is remembered). Nothing is sent anywhere.
+
+Everything is on one clock, the seconds since the start:
+
+| File in `playtests/<date>/` | |
+|---|---|
+| `summary.md` | **Read this first.** The answers at the end, what was said, what happened, what was done, the pictures. |
+| `actions.jsonl` | Every key, button and click with the action's name and what was clicked, every five seconds the values of `talk.md` and `GetDebugText` when they changed, what the game printed. |
+| `voice-1.wav`, `voice.json` | The voice, 16 kHz, and when each file began. `voice-1.json` holds the words once written down. |
+| `shots/at-*.png` | Pictures at moments that nobody chose, every 20 to 60 seconds, at most 200. |
+| `feedback.json` | Asked when the player leaves: a number from 1 to 5 and three questions, or those of the lines `ask: <question>` in `talk.md`. |
+| `notes.md`, `replay.json` | As in every playtest, see below. |
+
+F2 to F5 stay the game's until the player opens the chat with F1.
+
+**Words from the voice.** [whisper.cpp](https://github.com/ggml-org/whisper.cpp) does it on the developer's own
+computer. `mote transcribe --get` fetches its model (550 MB) and on Windows the program, into `~/.mote/speech`; on a Mac
+`brew install whisper-cpp` brings the program. A developer's release does the same when started with `--mote-speech`.
+Once both are there, a test starts the work by itself when the game closes; `mote transcribe [test or folder]` does it
+otherwise. `MOTE_SPEECH_LANGUAGE` names a language, else it is recognised. Mixed languages in one test come out worse.
+
+**For agents.** `playtest` op=report gives the summary; `from` and `to` show every line of those seconds; `at` gives the
+tick of a moment and how to open the game exactly as it was then, which needs no picture. Look through the pictures for
+what seems unintended, write it into `findings.md`, and change nothing because of it before the developer has seen it.
+Opening a moment plays the game again up to there, which takes long for a heavy game and a long test.
+
+A game says what matters in it with the lines `show:` of `talk.md`, a method `GetDebugText` (see
+[MEASURING.md](MEASURING.md)) and `GD.Print`.
+
 ## What is written
 
 | File | |
