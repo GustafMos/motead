@@ -72,6 +72,17 @@ impl Field {
     }
 
     fn spread(&mut self, g: &Grid, at: Cell) {
+        if let Some(n) = g.linked(at) {
+            if let Some(c) = cost(g.get(n), self.way) {
+                let d = self.now + c;
+                let old = self.cell(n);
+                if d < *old {
+                    *old = d;
+                    self.ring[d as usize % RING].push(n);
+                    self.waiting += 1;
+                }
+            }
+        }
         let i = at.inside();
         let (x, z) = (i as i32 % TILE, i as i32 / TILE);
         if x > 0 && z > 0 && x < TILE - 1 && z < TILE - 1 {
@@ -190,6 +201,13 @@ impl Fields {
                 if v < d && (i < 4 || free(*x, 0) && free(0, *z)) {
                     (d, next) = (v, n);
                 }
+            }
+            if let Some(n) = g.linked(c).filter(|n| f.get(*n) < d) {
+                // On to another level: walk towards the spot beside this cell, where it begins.
+                if ahead == 0 {
+                    best = n.on_level(c.level()).center();
+                }
+                break;
             }
             if next == c {
                 break;

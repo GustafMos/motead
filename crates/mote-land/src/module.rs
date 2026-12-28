@@ -269,7 +269,7 @@ impl Lands {
     fn stream(&mut self, crowd: &mut Crowd, tick: u64) {
         let reach = self.folk.reach as f64;
         // Those who stand together need the same ground.
-        let spots: BTreeSet<(i32, i32)> = self.folk.around.iter().filter_map(|u| crowd.agents.get(*u)).map(|a| ((a.at.x / 16.0).round() as i32, (a.at.y / 16.0).round() as i32)).collect();
+        let spots: BTreeSet<(i32, i32)> = self.folk.around.iter().filter_map(|u| crowd.agents.get(*u)).map(|a| a.spot()).map(|p| ((p.x / 16.0).round() as i32, (p.y / 16.0).round() as i32)).collect();
         // Where water froze or thawed, one chunk after the other.
         if let Some(c) = self.stale.pop_first() {
             self.load_chunk(crowd, c);

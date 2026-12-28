@@ -24,7 +24,7 @@ const PATIENCE: f64 = 20.0;
 #[cfg(not(target_arch = "wasm32"))]
 fn guide(root: &std::path::Path) -> (String, Vec<String>) {
     let text = std::fs::read_to_string(root.join("talk.md")).unwrap_or_default();
-    let (show, rest): (Vec<&str>, Vec<&str>) = text.lines().partition(|l| l.starts_with("show:"));
+    let (show, rest): (Vec<&str>, Vec<&str>) = text.lines().filter(|l| !l.starts_with("ask:")).partition(|l| l.starts_with("show:"));
     (rest.join("\n").trim().into(), show.iter().map(|l| l[5..].trim().into()).collect())
 }
 
@@ -38,6 +38,45 @@ fn shown(s: &mut Session) -> Vec<String> {
         let v = Expr::parse(&t).and_then(|e| e.eval(&mut Cx::new(&mut s.game)));
         format!("{t} = {}", v.map_or_else(|e| format!("? ({e})"), |v| crate::show::value(&s.game.world, &v)))
     }).collect()
+}
+
+/// What a recorded test asks at the end: the lines `ask: <question>` of `talk.md`, or three of its own.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn questions(s: &Session) -> Vec<String> {
+    let text = s.game.root().and_then(|r| std::fs::read_to_string(r.join("talk.md")).ok()).unwrap_or_default();
+    let own: Vec<String> = text.lines().filter_map(|l| l.strip_prefix("ask:")).map(|q| q.trim().to_string()).filter(|q| !q.is_empty()).take(5).collect();
+    if own.is_empty() {
+        ["What was the best moment?", "What annoyed or confused you?", "What do you wish for?"].map(String::from).to_vec()
+    } else {
+        own
+    }
+}
+
+/// The game at this moment in one line, for recorded tests: where, the player, what `talk.md` shows and what
+/// the game's own `GetDebugText` says.
+pub(super) fn values(s: &mut Session) -> String {
+    let mut o = vec![];
+    let w = &s.game.world;
+    o.push(format!("scene {}{}", w.current_scene, if w.paused { " (paused)" } else { "" }));
+    if let Some((p, at)) = super::watch::Watch::default().who(w).and_then(|p| Some((p, position(w, p)?))) {
+        o.push(format!("{} at {}", crate::show::name(w, p), point(w, at)));
+    }
+    o.extend(shown(s));
+    let w = &mut s.game.world;
+    for id in w.node(w.root).children.clone() {
+        let Some(host) = w.host() else { break };
+        if w.get_node(id).is_some_and(|n| n.script_attached) && host.has_method(w, id, "GetDebugText") {
+            if let Ok(v) = w.call(id, "GetDebugText", &[]) {
+                o.extend(v.as_str().lines().map(str::to_string));
+            }
+        }
+    }
+    let mut o = o.join("; ");
+    if o.len() > 600 {
+        o.truncate(o.floor_char_boundary(600));
+        o.push('…');
+    }
+    o
 }
 
 impl Playtest {

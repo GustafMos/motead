@@ -17,6 +17,10 @@ public static partial class Audio
     public static string GetDevice() { using var c = new Call("audio.get_device"u8, 0); return c.Str(); }
     /// <summary>The sound devices of this computer, each with id and name, for a settings page. It looks again in the background with every call, so the first list may be empty and what was plugged in shows a moment later. Empty when the game plays without a device.</summary>
     public static List<Variant> GetDevices() { using var c = new Call("audio.get_devices"u8, 0); return c.Run().ToList<Variant>(); }
+    /// <summary>The microphone that was chosen; empty is the one that the system uses.</summary>
+    public static string GetMicrophone() { using var c = new Call("audio.get_microphone"u8, 0); return c.Str(); }
+    /// <summary>Names of the microphones, as far as known: asks the system in the background, so ask again a moment later. It differs between computers.</summary>
+    public static List<string> GetMicrophones() { using var c = new Call("audio.get_microphones"u8, 0); return c.Run().ToList<string>(); }
     /// <summary>Play a sound without a node. <c>sound</c> is a sound file, a synth preset name such as "coin", a synth map, or a JSON file with one.</summary>
     public static void PlayOnce(Variant sound, double volumeDb = 0, double pitch = 1, string bus = "Master") { using var c = new Call("audio.play_once"u8, 4); c.Add(sound); c.Add(volumeDb); c.Add(pitch); c.Add(bus); c.Run(); }
     /// <summary>Muffle a bus, as under water or behind a pause menu; 0 is off, 800 is strong.</summary>
@@ -29,6 +33,8 @@ public static partial class Audio
     public static void SetBusVolume(string bus, double volumeDb) { using var c = new Call("audio.set_bus_volume"u8, 2); c.Add(bus); c.Add(volumeDb); c.Run(); }
     /// <summary>Play through a sound device from <c>audio.get_devices</c>; empty for the one the system uses. While it is unplugged the system's is heard, and it is taken again once it is back. The game keeps the choice, for example with <c>user_data.set</c>, and sets it at the start.</summary>
     public static void SetDevice(string id = "") { using var c = new Call("audio.set_device"u8, 1); c.Add(id); c.Run(); }
+    /// <summary>Use the microphone of this name; empty is the one that the system uses. While the chosen one is missing, the system's is used.</summary>
+    public static void SetMicrophone(string name = "") { using var c = new Call("audio.set_microphone"u8, 1); c.Add(name); c.Run(); }
 }
 
 /// <summary>Functions of <c>collapse</c>.</summary>
@@ -53,6 +59,8 @@ public static partial class Crowd
     public static void Chase(int id, int target, double reach = 0.5, bool breaks = false) { using var c = new Call("crowd.chase"u8, 4); c.Add(id); c.Add(target); c.Add(reach); c.Add(breaks); c.Run(); }
     /// <summary>Remove all units and all ground.</summary>
     public static void Clear() { using var c = new Call("crowd.clear"u8, 0); c.Run(); }
+    /// <summary>Take away all floors above the ground in an area, and their links. Who is up there stands on the ground at the same spot.</summary>
+    public static void ClearFloors(Vector3 corner, Vector3 size) { using var c = new Call("crowd.clear_floors"u8, 2); c.Add(corner); c.Add(size); c.Run(); }
     /// <summary>Number of units of some teams.</summary>
     public static int Count(int teams = -1) { using var c = new Call("crowd.count"u8, 1); c.Add(teams); return c.Int(); }
     /// <summary>Length of the walk between two points, or -1 when there is no way.</summary>
@@ -63,6 +71,12 @@ public static partial class Crowd
     public static string GetCell(Vector3 point) { using var c = new Call("crowd.get_cell"u8, 1); c.Add(point); return c.Str(); }
     /// <summary>Height of the ground that units walk on; the point's own where none is known. A landscape gives it, see LAND.md.</summary>
     public static float Height(Vector3 point) { using var c = new Call("crowd.height"u8, 1); c.Add(point); return c.Float(); }
+    /// <summary>Floor above the ground, in rows as for <c>set_cells</c>; a space is a hole. <c>corner.y</c> is the height of the ground that the house stands on, <c>rise</c> how far this floor is above it. Stairs are a level of their own between two storeys: <c>rise</c> is then that of the first cell, and <c>slope</c> the metres gained with each metre along x and z. <c>link</c> joins levels. <c>level</c> 1..40, the higher one above.</summary>
+    public static void LayFloor(Vector3 corner, List<string> rows, int level, double rise, Vector3? slope = null) { using var c = new Call("crowd.lay_floor"u8, 5); c.Add(corner); c.Add(Variant.FromList(rows)); c.Add(level); c.Add(rise); c.Add(slope ?? new Vector3(0f, 0f, 0f)); c.Run(); }
+    /// <summary>The level each unit is on: 0 the ground, others as laid with <c>lay_floor</c>.</summary>
+    public static List<Variant> Levels(List<int> ids) { using var c = new Call("crowd.levels"u8, 1); c.Add(Variant.FromList(ids)); return c.Run().ToList<Variant>(); }
+    /// <summary>Units may step between two cells side by side on two levels, both ways: from the floor onto stairs. One link for each cell.</summary>
+    public static void Link(Vector3 from, int fromLevel, Vector3 to, int toLevel) { using var c = new Call("crowd.link"u8, 4); c.Add(from); c.Add(fromLevel); c.Add(to); c.Add(toLevel); c.Run(); }
     /// <summary>Walk to a place. Units that go to places close together should get the same <c>anchor</c> with <c>shared</c>, so they use one path. <c>breaks</c> plans through walls and fences; the unit then stops at them, see <c>states</c>.</summary>
     public static void MoveTo(int id, Vector3 target, Vector3? anchor = null, bool shared = false, bool breaks = false, double near = 0.25) { using var c = new Call("crowd.move_to"u8, 6); c.Add(id); c.Add(target); c.Add(anchor ?? new Vector3(0f, 0f, 0f)); c.Add(shared); c.Add(breaks); c.Add(near); c.Run(); }
     /// <summary>Units around a point, nearest first.</summary>
@@ -83,6 +97,8 @@ public static partial class Crowd
     public static void SetCell(Vector3 point, string kind) { using var c = new Call("crowd.set_cell"u8, 2); c.Add(point); c.Add(kind); c.Run(); }
     /// <summary>Describe ground: each text is a row along +x, each character one square metre. <c>0</c> to <c>9</c> can be walked on, 0 is best. <c>#</c> solid, <c>~</c> water, <c>w</c> breakable wall, <c>g</c> gate: a wall that opens for units with <c>set_opens</c>, <c>f</c> breakable fence that can be seen over, space leaves the cell as it is.</summary>
     public static void SetCells(Vector3 corner, List<string> rows) { using var c = new Call("crowd.set_cells"u8, 2); c.Add(corner); c.Add(Variant.FromList(rows)); c.Run(); }
+    /// <summary>For games that keep places without the height of the land: <c>y</c> of all points then counts from the ground, 0 on it and the <c>rise</c> of a floor above it, both in what is given and in what comes back. <c>carry</c> alone stays with real heights. Part of saved games.</summary>
+    public static void SetFlat(bool flat) { using var c = new Call("crowd.set_flat"u8, 1); c.Add(flat); c.Run(); }
     /// <summary>A ghost stays where it is and nobody walks around it, such as a body on the ground.</summary>
     public static void SetGhost(int id, bool ghost) { using var c = new Call("crowd.set_ghost"u8, 2); c.Add(id); c.Add(ghost); c.Run(); }
     /// <summary>Change how a unit is drawn. <c>look</c> 0 hides it. <c>pose</c> chooses the move of a <c>CrowdInstance3D</c> with a model, and reaches the shader. A pose set in the tick when the unit was added counts as old: who is added lying does not fall first.</summary>
@@ -105,8 +121,8 @@ public static partial class Crowd
     public static List<int> States(List<int> ids) { using var c = new Call("crowd.states"u8, 1); c.Add(Variant.FromList(ids)); return c.Run().ToList<int>(); }
     /// <summary>Drop the order and stand still.</summary>
     public static void Stop(int id) { using var c = new Call("crowd.stop"u8, 1); c.Add(id); c.Run(); }
-    /// <summary>Throw a unit, also a ghost, through the air, by a blast for example. Walls stop it. Until it lies still it follows no orders and <c>states</c> has bit 16.</summary>
-    public static void Throw(int id, Vector3 velocity) { using var c = new Call("crowd.throw"u8, 2); c.Add(id); c.Add(velocity); c.Run(); }
+    /// <summary>Throw a unit, also a ghost, through the air, by a blast for example, or let it fall from <c>up</c> metres above where it is. Walls stop it. Until it lies still it follows no orders and <c>states</c> has bit 16.</summary>
+    public static void Throw(int id, Vector3 velocity, double up = 0) { using var c = new Call("crowd.throw"u8, 3); c.Add(id); c.Add(velocity); c.Add(up); c.Run(); }
     /// <summary>Forget the ground of an area, in blocks of 32 m. Units there stay where they are.</summary>
     public static void UnloadCells(Vector3 corner, Vector3 size) { using var c = new Call("crowd.unload_cells"u8, 2); c.Add(corner); c.Add(size); c.Run(); }
     /// <summary>Middle of the wall cell that stops the unit.</summary>
@@ -418,4 +434,21 @@ public static partial class UserData
     public static Variant Get(string key, Variant? fallback = null) { using var c = new Call("user_data.get"u8, 2); c.Add(key); c.Add(fallback ?? default); return c.Run(); }
     /// <summary>Keep a value after the game is closed, whichever saved game is loaded. Null removes it.</summary>
     public static void Set(string key, Variant value) { using var c = new Call("user_data.set"u8, 2); c.Add(key); c.Add(value); c.Run(); }
+}
+
+/// <summary>Functions of <c>voice_chat</c>.</summary>
+public static partial class VoiceChat
+{
+    /// <summary>Do not hear this player any more, on this computer.</summary>
+    public static void SetMute(int seat, bool mute = true) { using var c = new Call("voice_chat.set_mute"u8, 2); c.Add(seat); c.Add(mute); c.Run(); }
+    /// <summary>Take part in the voice chat of a shared game, or not. Others are heard through <c>bus</c>. While it is off, the microphone stays closed and nobody is heard.</summary>
+    public static void SetOn(bool on, string bus = "Master") { using var c = new Call("voice_chat.set_on"u8, 2); c.Add(on); c.Add(bus); c.Run(); }
+    /// <summary>Volume of one player's voice on this computer.</summary>
+    public static void SetVolume(int seat, double volumeDb) { using var c = new Call("voice_chat.set_volume"u8, 2); c.Add(seat); c.Add(volumeDb); c.Run(); }
+    /// <summary>State of the voice chat: on, talking (others can hear this player now), level (0..10), speaking (seats heard now), with (seats of the others who have it on), text (what is wrong with the microphone). It differs between computers.</summary>
+    public static Dictionary<string, Variant> State() { using var c = new Call("voice_chat.state"u8, 0); return c.Map(); }
+    /// <summary>Let the others hear this player, for example while a key is down. With <c>only_sound</c> quiet moments are not sent, for a microphone that is always open.</summary>
+    public static void Talk(bool open, bool onlySound = false) { using var c = new Call("voice_chat.talk"u8, 2); c.Add(open); c.Add(onlySound); c.Run(); }
+    /// <summary>Listen to the microphone without anybody else hearing it, so that <c>level</c> in <c>voice_chat.state</c> shows whether it works. With <c>hear</c> the player hears how they sound to others.</summary>
+    public static void TryMicrophone(bool on, bool hear = false) { using var c = new Call("voice_chat.try_microphone"u8, 2); c.Add(on); c.Add(hear); c.Run(); }
 }

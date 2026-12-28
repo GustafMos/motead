@@ -74,7 +74,32 @@ pub fn delivered(project: &std::path::Path) -> Option<mote_agent::playtest::Play
     if !edited.is_empty() {
         println!("edited before this release: {}", edited.join(", "));
     }
-    Some(mote_agent::playtest::PlaytestOptions { quiet: true, ..Default::default() })
+    let record = project.join(".mote/recorded").is_file();
+    Some(mote_agent::playtest::PlaytestOptions { quiet: true, record, ..Default::default() })
+}
+
+/// The program was started to fetch speech recognition and write down the voices of the recorded tests.
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+pub fn speech() -> std::process::ExitCode {
+    use mote_agent::playtest::speech;
+    let done = speech::get().and_then(|said| {
+        println!("{said}");
+        let project = &mote_script::project::Delivered::here().ok_or("this is no developer's release")?.project;
+        let settings = mote_core::Settings::parse(&std::fs::read_to_string(project.join("mote.toml")).map_err(|e| e.to_string())?)?;
+        let tests = crate::release::keep(&settings).join("playtests");
+        for t in std::fs::read_dir(&tests).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.join("voice.json").is_file()) {
+            println!("{}", t.display());
+            speech::transcribe(&t)?;
+        }
+        Ok(())
+    });
+    match done {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }
 
 /// The program was started to be the C# compiler.
@@ -149,7 +174,7 @@ impl Play {
             // By version, because a changed file is a change of the one it came from.
             self.tools.keeper = Some(Keeper::start(root, crate::release::keep(settings).join("changed").join(&settings.version)));
         }
-        if let Some(o) = options.as_ref().filter(|o| o.quiet) {
+        if let Some(o) = options.as_ref().filter(|o| o.quiet && !o.record) {
             self.session.chat = Some(o.clone());
         } else if let Some(o) = options {
             self.session.playtest = Some(Box::new(Playtest::new(&mut self.session, o)?));
