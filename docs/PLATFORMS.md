@@ -73,6 +73,9 @@ behind. F11 and Alt+Enter switch full screen, and so does a game with `Engine.Sw
 start remembers it. `fullscreen = true` under `[window]` begins with it. A window opens at the design size,
 enlarged by whole steps for pixel art. Losing the focus releases all keys; a minimised game goes on without drawing.
 
+`title` under `[window]` names a build apart from the others, such as `title = "My Game v2"`: the window, the program's
+details on Windows and the app on macOS show it. Saved games and playing together keep going by `name`.
+
 After a crash there are `crash-<time>-<n>.txt` (message, last log lines, stack) and `crash-<time>-<n>.replay.json`,
 which plays the session up to that moment, in `<project>/.mote/crashes` or for releases in
 `%LOCALAPPDATA%\<id>\crashes`, `~/Library/Application Support/<id>/crashes`, `~/.local/share/<id>/crashes`.
