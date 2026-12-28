@@ -191,16 +191,18 @@ impl Left {
         Abandoned { from: self.from, replay: Replay { files: (*self.files).clone(), ..self.replay } }
     }
 
-    /// Ticks with something recorded; what a course costs grows with them.
-    fn recorded(&self) -> usize {
-        self.replay.inputs.len() + self.replay.edits.len() + self.replay.hashes.len()
+    /// Roughly the memory a course holds beside the shared files.
+    fn bytes(&self) -> usize {
+        let r = &self.replay;
+        // An event or an edit with its place in the map is about a hundred bytes.
+        (r.inputs.len() + r.edits.len()) * 100 + r.hashes.len() * 48 + r.begin.save.len() + r.begin.user.len() + r.begin.moment.len()
     }
 }
 
-/// Most courses kept until somebody takes them, and most recorded ticks in all of them together, about a
-/// hundred megabytes. A window in which saved games are loaded again and again would otherwise grow without end.
+/// Most courses kept until somebody takes them, and most memory for all of them together. A window in which
+/// saved games are loaded again and again would otherwise grow without end.
 const LEFT: usize = 100;
-const LEFT_TICKS: usize = 1_000_000;
+const LEFT_BYTES: usize = 128 << 20;
 
 /// A moment together with everything that led there, see [`crate::Game::course`].
 #[derive(Clone)]
@@ -244,9 +246,9 @@ impl Timeline {
         if self.end > tick && self.kept != Some(tick) {
             let replay = self.replay_without_files(self.end);
             self.abandoned.push(Left { from: tick, replay, files: self.base.clone() });
-            let mut ticks: usize = self.abandoned.iter().map(Left::recorded).sum();
-            while self.abandoned.len() > 1 && (self.abandoned.len() > LEFT || ticks > LEFT_TICKS) {
-                ticks -= self.abandoned.remove(0).recorded();
+            let mut bytes: usize = self.abandoned.iter().map(Left::bytes).sum();
+            while self.abandoned.len() > 1 && (self.abandoned.len() > LEFT || bytes > LEFT_BYTES) {
+                bytes -= self.abandoned.remove(0).bytes();
             }
         }
         self.kept = Some(tick);
@@ -406,7 +408,7 @@ mod memory {
             t.end = t.first + 1;
         }
         assert!(t.abandoned.len() <= LEFT, "{} courses", t.abandoned.len());
-        assert!(t.abandoned.iter().map(Left::recorded).sum::<usize>() <= LEFT_TICKS);
+        assert!(t.abandoned.iter().map(Left::bytes).sum::<usize>() <= LEFT_BYTES);
         assert!(t.abandoned.iter().all(|a| Rc::ptr_eq(&a.files, &base)), "a course copied the files");
         assert_eq!(t.abandoned.pop().unwrap().into_abandoned().replay.files, *base);
     }
