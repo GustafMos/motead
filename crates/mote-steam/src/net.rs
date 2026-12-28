@@ -8,7 +8,7 @@
 use crate::client::{c, from_buffer, Client};
 use crate::raw::{i32_at, identity, u32_at, u64_at, user_of, Bytes, WIDE};
 use mote_net::{HostOptions, Lane, Peer, Wire, WireEvent};
-use mote_net::wire::{MOST_BULK, MOST_NOW};
+use mote_net::wire::{MOST_BULK, MOST_LOOSE, MOST_NOW};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::c_char;
@@ -219,8 +219,8 @@ impl Client {
     /// Lane 0 goes first: lower numbers do, also in Valve's open source of this, although one page of the
     /// documentation says otherwise.
     fn net_lanes(&mut self, conn: u32) {
-        // SAFETY: two numbers for two lanes.
-        unsafe { (self.raw.lanes)(self.on.sockets, conn, 2, [0, 1].as_ptr(), [1, 1].as_ptr()) };
+        // SAFETY: three numbers for three lanes.
+        unsafe { (self.raw.lanes)(self.on.sockets, conn, 3, [0, 1, 0].as_ptr(), [1, 1, 1].as_ptr()) };
     }
 
     fn net_accept(&mut self, conn: u32) {
@@ -301,6 +301,8 @@ impl Client {
                 self.net.links.get_mut(&conn).unwrap().pieces.extend(whole.chunks(PIECE).map(<[u8]>::to_vec));
                 self.net_pump(conn);
             }
+            // Losing one is no trouble.
+            Lane::Loose if data.len() <= MOST_LOOSE => _ = self.net_out(conn, 2, &data),
             _ => self.problem(format!("a message of {} bytes is too long for {lane:?}", data.len())),
         }
     }
@@ -320,8 +322,8 @@ impl Client {
                 std::ptr::copy_nonoverlapping(data.as_ptr(), to, data.len());
             }
             (m.add(12) as *mut u32).write(conn);
-            // Reliable; without waiting for more to send along.
-            (m.add(196) as *mut i32).write(if lane == 0 { 9 } else { 8 });
+            // Reliable is 8. 1 does not wait for more to send along, and 4 drops what cannot go out at once.
+            (m.add(196) as *mut i32).write([9, 8, 5][lane as usize]);
             (m.add(208) as *mut u16).write(lane);
             let mut result = 0i64;
             (self.raw.send)(self.on.sockets, 1, &m, &mut result);
@@ -383,6 +385,12 @@ impl Client {
             let ok = data.len() <= MOST_NOW;
             self.net.events.push(WireEvent::Message { peer, lane: Lane::Now, data });
             return ok;
+        }
+        if lane == 2 {
+            if data.len() <= MOST_LOOSE {
+                self.net.events.push(WireEvent::Message { peer, lane: Lane::Loose, data });
+            }
+            return true;
         }
         let (len, mut have) = match l.long.take() {
             Some((len, mut have)) => {

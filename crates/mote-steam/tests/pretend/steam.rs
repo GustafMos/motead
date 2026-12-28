@@ -27,9 +27,9 @@ struct Conn {
     state: i32,
     accepted: bool,
     /// By lane.
-    out: [VecDeque<Vec<u8>>; 2],
+    out: [VecDeque<Vec<u8>>; 3],
     /// Bytes of the first message of each lane that have gone.
-    gone: [usize; 2],
+    gone: [usize; 3],
     arrived: VecDeque<(u16, Vec<u8>)>,
     lanes: bool,
 }
@@ -183,7 +183,7 @@ impl Steam {
         for n in self.conns.keys().copied().collect::<Vec<_>>() {
             let mut room = PER_FRAME;
             while let Some((lane, m, c)) = self.conns.get_mut(&n).filter(|c| c.state == 3).and_then(|c| {
-                let lane = (0..2).find(|l| !c.out[*l].is_empty())?;
+                let lane = [0, 2, 1].into_iter().find(|l: &usize| !c.out[*l].is_empty())?;
                 let left = c.out[lane][0].len() - c.gone[lane];
                 if left > room {
                     c.gone[lane] += room;
@@ -482,8 +482,8 @@ api! {
         true
     }
     0x70 SteamAPI_ISteamNetworkingSockets_ConfigureConnectionLanes(s, n: u32, lanes: c_int, first: *const c_int, share: *const u16) -> c_int {
-        assert_eq!(lanes, 2);
-        unsafe { assert!(*first < *first.add(1) && *share > 0) };
+        assert_eq!(lanes, 3);
+        unsafe { assert!(*first < *first.add(1) && *first.add(2) < *first.add(1) && *share > 0) };
         s.conns.get_mut(&n).unwrap().lanes = true;
         1
     }
@@ -501,7 +501,7 @@ api! {
         let m = unsafe { *list };
         let (data, conn, flags, lane) = unsafe { (read(m), (m.add(12) as *const u32).read(), (m.add(196) as *const i32).read(), (m.add(208) as *const u16).read()) };
         SteamAPI_SteamNetworkingMessage_t_Release(m);
-        assert!(flags & 8 != 0 && data.len() <= 524288);
+        assert!((flags & 8 != 0) != (lane == 2) && data.len() <= 524288);
         let c = s.conns.get_mut(&conn).unwrap();
         assert!(c.lanes, "lanes are used before they are made");
         c.out[lane as usize].push_back(data);

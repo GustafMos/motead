@@ -4,16 +4,21 @@
 /// Another computer, numbered by the wire for as long as the connection lasts. Never used again for another.
 pub type Peer = u64;
 
-/// Two independent streams to each peer. Both deliver everything, whole and in order, or the connection ends.
+/// Ways to each peer that do not wait for each other. The first two deliver everything, whole and in order, or the
+/// connection ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lane {
     /// Orders and turns: small (mostly below 1 KB, at most [`MOST_NOW`]), many per second, sent without delay.
     Now,
     /// The state of a whole game: a few of up to [`MOST_BULK`]. It must not hold up `Now`.
     Bulk,
+    /// Voices: at most [`MOST_LOOSE`]. Sent once, at once, and may come late, twice, out of order or never.
+    Loose,
 }
 
 pub const MOST_NOW: usize = 256 << 10;
+/// Fits into one packet on any network.
+pub const MOST_LOOSE: usize = 1000;
 pub const MOST_BULK: usize = 64 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
