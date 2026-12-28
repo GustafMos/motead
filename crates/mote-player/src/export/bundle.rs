@@ -75,7 +75,9 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
             job.notes.push("the program is not signed, so Windows warns when it was downloaded; sign it with signtool and your certificate".into());
         }
         "macos" => {
-            let contents = out.join(format!("{name}.app/Contents"));
+            // Finder shows the folder's name, not the one inside.
+            let app = out.join(format!("{}.app", super::slug(job.settings.title())));
+            let contents = app.join("Contents");
             program(&exe, &contents.join("MacOS").join(&name))?;
             packs(&contents.join("Resources"))?;
             write(&contents.join("Resources/icon.icns"), icns(&icon)?)?;
@@ -84,7 +86,7 @@ pub fn desktop(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), Str
                 write(&contents.join("Frameworks/scripts.dylib"), read(&l)?)?;
             }
             steam(job, target, &contents.join("Frameworks"))?;
-            sign(job, &out.join(format!("{name}.app")));
+            sign(job, &app);
         }
         _ => {
             program(&exe, &out.join(&name))?;
@@ -192,7 +194,7 @@ fn brand(exe: &[u8], job: &Job, icon: &image::RgbaImage) -> Result<Vec<u8>, Stri
     let mut parts = s.version.split(['.', '-', '+']).map(|p| p.parse::<u16>().unwrap_or(0));
     let mut part = || parts.next().unwrap_or(0) as u32;
     let version = editpe::types::VersionU32 { major: part() << 16 | part(), minor: part() << 16 | part() };
-    let strings = [("ProductName", s.name.clone()), ("FileDescription", s.name.clone()), ("ProductVersion", s.version.clone()), ("FileVersion", s.version.clone()), ("OriginalFilename", format!("{}.exe", job.slug)), ("InternalName", s.id.clone())];
+    let strings = [("ProductName", s.title().to_string()), ("FileDescription", s.title().to_string()), ("ProductVersion", s.version.clone()), ("FileVersion", s.version.clone()), ("OriginalFilename", format!("{}.exe", job.slug)), ("InternalName", s.id.clone())];
     let info = editpe::VersionInfo {
         info: editpe::types::FixedFileInfo {
             file_version: version,
@@ -227,7 +229,7 @@ fn plist(job: &Job) -> String {
     // Apple accepts up to three numbers here.
     let version: Vec<&str> = s.version.split(['-', '+']).next().unwrap_or("0").split('.').take(3).collect();
     let rows = [
-        ("CFBundleExecutable", esc(&job.slug)), ("CFBundleIdentifier", esc(&s.id)), ("CFBundleName", esc(&s.name)), ("CFBundleDisplayName", esc(&s.name)),
+        ("CFBundleExecutable", esc(&job.slug)), ("CFBundleIdentifier", esc(&s.id)), ("CFBundleName", esc(s.title())), ("CFBundleDisplayName", esc(s.title())),
         ("CFBundleShortVersionString", esc(&version.join("."))), ("CFBundleVersion", esc(&version.join("."))), ("CFBundlePackageType", "APPL".into()),
         ("CFBundleInfoDictionaryVersion", "6.0".into()), ("CFBundleIconFile", "icon".into()), ("LSMinimumSystemVersion", "12.0".into()), ("LSApplicationCategoryType", "public.app-category.games".into()),
         // macOS shows this when a game looks for others in the same house.

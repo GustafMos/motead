@@ -206,7 +206,7 @@ impl App {
         // What the player chose last time, then what the project says.
         let fullscreen = self.options.fullscreen.or_else(|| remembered(&s.id)).unwrap_or(s.window.fullscreen);
         let attributes = Window::default_attributes()
-            .with_title(&s.name)
+            .with_title(s.title())
             .with_resizable(s.window.resizable)
             .with_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)))
             .with_inner_size(size);
@@ -268,7 +268,7 @@ impl App {
             recenter: false,
             typing: false,
             cursor: "default",
-            title: s.name.clone(),
+            title: s.title().to_string(),
             problem: None,
             painter: Default::default(),
             loading,
@@ -599,9 +599,9 @@ impl View {
                 let _ = c.set_text(text);
             }
         }
-        let name = &self.play.session.game.world.settings.name;
-        if *name != self.title {
-            self.title = name.clone();
+        let title = self.play.session.game.world.settings.title();
+        if title != self.title {
+            self.title = title.to_string();
             self.window.set_title(&self.title);
         }
     }
