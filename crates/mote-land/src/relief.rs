@@ -546,11 +546,19 @@ impl Relief {
         for h in heads {
             let mut points = vec![];
             let mut i = h;
+            let mut run = 0.0;
             loop {
                 let p = self.at(i);
                 // Off the grid, so that it does not show.
                 let off = DVec2::new(noise(self.seed ^ 61, p.x / 410.0, p.y / 410.0) as f64, noise(self.seed ^ 62, p.x / 410.0, p.y / 410.0) as f64) * 38.0;
-                points.push(RiverPoint { at: p + off, level: level[i], half: (1.3 * self.area[i].sqrt()).clamp(2.0, 45.0), rush: 0.3 });
+                let mut half = (1.3 * self.area[i].sqrt()).clamp(2.0, 45.0);
+                if r.river_head > 0.0 {
+                    if let Some(last) = points.last() {
+                        run += (last as &RiverPoint).at.distance(p + off) as f32;
+                    }
+                    half = lerp(2.0, half, smoothstep(0.0, r.river_head, run));
+                }
+                points.push(RiverPoint { at: p + off, level: level[i], half, rush: 0.3 });
                 if done[i] || down[i] == u32::MAX || outlet(i) {
                     break;
                 }
