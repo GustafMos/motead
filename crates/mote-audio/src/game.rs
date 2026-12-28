@@ -25,6 +25,9 @@ static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "audio.set_bus_mute", sig: "(bus: Str, mute: Bool = true)", doc: "Silence a bus without changing its volume." },
     GlobalDef { name: "audio.set_bus_low_pass", sig: "(bus: Str, hertz: Float)", doc: "Muffle a bus, as under water or behind a pause menu; 0 is off, 800 is strong." },
     GlobalDef { name: "audio.set_bus_reverb", sig: "(bus: Str, amount: Float)", doc: "Room sound of a bus, 0..1." },
+    GlobalDef { name: "audio.get_devices", sig: "() -> List", doc: "The sound devices of this computer, each with id and name, for a settings page. It looks again in the background with every call, so the first list may be empty and what was plugged in shows a moment later. Empty when the game plays without a device." },
+    GlobalDef { name: "audio.get_device", sig: "() -> Str", doc: "The id of the chosen sound device, also while it is unplugged. Empty: the one the system uses." },
+    GlobalDef { name: "audio.set_device", sig: "(id: Str = \"\")", doc: "Play through a sound device from `audio.get_devices`; empty for the one the system uses. While it is unplugged the system's is heard, and it is taken again once it is back. The game keeps the choice, for example with `user_data.set`, and sets it at the start." },
 ];
 
 /// A one-shot sound keeps ringing after its node is gone if this many seconds or less are left.
@@ -187,6 +190,8 @@ pub struct Audio {
     monitor: Option<Monitor>,
     #[cfg(feature = "device")]
     device: Option<crate::device::Device>,
+    /// The id of the device somebody chose. It belongs to this computer, not to the game.
+    wanted: String,
     history: VecDeque<SoundEvent>,
 }
 
@@ -201,7 +206,7 @@ impl Audio {
     /// the device is tried again from time to time. Returns the device name.
     #[cfg(feature = "device")]
     pub fn open_device(&mut self) -> Result<String, String> {
-        let (device, result) = crate::device::Device::open();
+        let (device, result) = crate::device::Device::open(&self.wanted);
         self.device = Some(device);
         result
     }
@@ -900,6 +905,26 @@ impl Module for Audio {
     fn global(&mut self, w: &mut World, func: &str, args: Args) -> CallResult {
         let def = GLOBALS.iter().find(|g| g.name == func).ok_or("unknown global")?;
         let a = sig::bind(func, def.sig, args)?;
+        match func {
+            "audio.get_devices" => {
+                #[cfg(feature = "device")]
+                if self.device.is_some() {
+                    let one = |(id, name): (String, String)| Value::from_json(&serde_json::json!({"id": id, "name": name}));
+                    return Ok(crate::device::devices().into_iter().map(one).collect::<Vec<_>>().into());
+                }
+                return Ok(Vec::<Value>::new().into());
+            }
+            "audio.get_device" => return Ok(self.wanted.as_str().into()),
+            "audio.set_device" => {
+                self.wanted = a[0].as_str().into();
+                #[cfg(feature = "device")]
+                if let Some(d) = &mut self.device {
+                    d.choose(&self.wanted);
+                }
+                return Ok(Value::Nil);
+            }
+            _ => {}
+        }
         if func == "audio.play_once" {
             self.play_once(w, &a[0], a[1].as_f64(), a[2].as_f64(), a[3].as_str())?;
             return Ok(Value::Nil);
