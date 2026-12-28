@@ -63,6 +63,7 @@ internal static class NodeTypes
         "OmniLight3D",
         "SpotLight3D",
         "WorldEnvironment",
+        "Shroud3D",
         "CollisionObject3D",
         "StaticBody3D",
         "AnimatableBody3D",
@@ -76,7 +77,7 @@ internal static class NodeTypes
         "AudioStreamPlayer3D",
         "UILayer",
     };
-    public static readonly short[] Bases = { -1, 0, 0, 0, 0, 4, 0, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 17, 17, 4, 4, 4, 4, 4, 24, 25, 24, 24, 24, 4, 4, 4, 4, 4, 0, 35, 35, 37, 38, 38, 37, 37, 35, 37, 37, 37, 38, 35, 35, 35, 50, 50, 50, 0, 35, 55, 56, 55, 55, 55, 35, 35, 35, 35, 35, 0 };
+    public static readonly short[] Bases = { -1, 0, 0, 0, 0, 4, 0, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 17, 17, 4, 4, 4, 4, 4, 24, 25, 24, 24, 24, 4, 4, 4, 4, 4, 0, 35, 35, 37, 38, 38, 37, 37, 35, 37, 37, 37, 38, 35, 35, 35, 50, 50, 50, 0, 35, 35, 56, 57, 56, 56, 56, 35, 35, 35, 35, 35, 0 };
 
     /// <summary>Methods that each type adds to its base.</summary>
     public static readonly string[][] Methods =
@@ -130,6 +131,7 @@ internal static class NodeTypes
         new string[] { "restart" },
         new string[] { "restart" },
         new string[] { "shake", "unproject_position", "project_ray_origin", "project_ray_normal" },
+        new string[] {  },
         new string[] {  },
         new string[] {  },
         new string[] {  },
@@ -207,18 +209,19 @@ internal static class NodeTypes
         52 => new OmniLight3D(),
         53 => new SpotLight3D(),
         54 => new WorldEnvironment(),
-        55 => new CollisionObject3D(),
-        56 => new StaticBody3D(),
-        57 => new AnimatableBody3D(),
-        58 => new RigidBody3D(),
-        59 => new CharacterBody3D(),
-        60 => new Area3D(),
-        61 => new CollisionShape3D(),
-        62 => new RayCast3D(),
-        63 => new Joint3D(),
-        64 => new NavigationAgent3D(),
-        65 => new AudioStreamPlayer3D(),
-        66 => new UILayer(),
+        55 => new Shroud3D(),
+        56 => new CollisionObject3D(),
+        57 => new StaticBody3D(),
+        58 => new AnimatableBody3D(),
+        59 => new RigidBody3D(),
+        60 => new CharacterBody3D(),
+        61 => new Area3D(),
+        62 => new CollisionShape3D(),
+        63 => new RayCast3D(),
+        64 => new Joint3D(),
+        65 => new NavigationAgent3D(),
+        66 => new AudioStreamPlayer3D(),
+        67 => new UILayer(),
         _ => new Node(),
     };
 }

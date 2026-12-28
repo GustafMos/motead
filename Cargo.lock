@@ -3170,6 +3170,7 @@ dependencies = [
  "mote-crowd",
  "mote-model",
  "mote-physics",
+ "mote-shroud",
  "mote-text",
  "mote-ui",
  "pollster",
@@ -3196,6 +3197,7 @@ dependencies = [
  "mote-physics",
  "mote-render",
  "mote-script",
+ "mote-shroud",
  "mote-steam",
  "mote-text",
  "mote-ui",
@@ -3224,6 +3226,16 @@ dependencies = [
  "mote-runtime",
  "mote-script",
  "serde_json",
+]
+
+[[package]]
+name = "mote-shroud"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "mote-core",
+ "mote-crowd",
+ "serde",
 ]
 
 [[package]]

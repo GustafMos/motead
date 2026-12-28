@@ -5,6 +5,7 @@ members = [
     "crates/mote-crowd",
     "crates/mote-land",
     "crates/mote-collapse",
+    "crates/mote-shroud",
     "crates/mote-text",
     "crates/mote-ui",
     "crates/mote-model",

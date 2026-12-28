@@ -28,6 +28,10 @@ struct Globals {
     cascade_info: array<vec4<f32>, 3>,  // end distance, size of a texel in metres
     reveal: array<vec4<f32>, 16>,       // places that should stay in sight, with a radius
     open: array<vec4<f32>, 4>,          // how far each of them is open
+    shroud: vec4<f32>,         // where the map of a Shroud3D begins, one over its size, strength (0: there is none)
+    shroud_dark: vec4<f32>,    // color of what nobody knows, light left on what is out of sight
+    shroud_past: vec4<f32>,    // light of what is remembered, color left in it
+    shroud_more: vec4<f32>,    // color left on what is out of sight, metres that the borders fray, height of the node, lights
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var joint_tex: texture_2d<f32>;
@@ -36,6 +40,17 @@ struct Globals {
 @group(0) @binding(3) var noise_grid: texture_2d<f32>;
 @group(0) @binding(4) var noise_layers: texture_2d<f32>;
 @group(0) @binding(5) var noise_smp: sampler;
+@group(0) @binding(6) var shroud_tex: texture_2d<f32>;  // in sight, seen before, remembered
+@group(0) @binding(7) var shroud_smp: sampler;
+
+/// What the side whose view is shown knows of a place, 0 to 1 each. Without a `Shroud3D` everything is in sight.
+struct Known {
+    sight: f32,
+    seen: f32,
+    memory: f32,
+}
+/// For the pixel that is being drawn, see `known`.
+var<private> shown: Known;
 
 @group(2) @binding(0) var light_tex: texture_2d<f32>;
 @group(2) @binding(1) var grid_tex: texture_2d<f32>;
@@ -437,6 +452,98 @@ fn plane_fbm_at(c: vec2<f32>, l: vec2<f32>) -> f32 {
 /// Several layers of noise, 0..1.
 fn fbm3(p: vec3<f32>) -> f32 {
     return noise3(p) * 0.533 + noise3(p * 2.03 + 17.1) * 0.267 + noise3(p * 4.01 + 5.3) * 0.133 + noise3(p * 8.05 + 9.7) * 0.067;
+}
+
+/// What is known of a place in the world. Borders are wide and cloudy and drift slowly.
+fn known(at: vec3<f32>) -> Known {
+    if g.shroud.w <= 0.0 { return Known(1.0, 1.0, 0.0); }
+    let p = at.xz - g.origin.xz - g.shroud.xy;
+    // The cells are coarse: a few of them around the place, turned, so that no grid shows.
+    let r = 1.0 + g.shroud_more.y;
+    let a = shroud_cells(p + vec2<f32>(0.8, 0.6) * r);
+    let b = shroud_cells(p + vec2<f32>(-0.6, 0.8) * r);
+    let c = shroud_cells(p + vec2<f32>(-0.8, -0.6) * r);
+    let d = shroud_cells(p + vec2<f32>(0.6, -0.8) * r);
+    let least = min(min(a, b), min(c, d));
+    if least.r > 0.999 { return Known(1.0, 1.0, least.b); }
+    let k = (a + b + c + d) * 0.17 + shroud_cells(p) * 0.32;
+    let t = g.camera.w;
+    let q = vec3<f32>(at.x, at.y * 0.6 - t * 0.12, at.z);
+    let cloud = noise3(q * 0.055 + 90.0) * 0.5 + noise3(q * 0.15 + 3.0) * 0.33 + noise3(q * 0.42 + 30.0) * 0.17;
+    // Everything pales into the dark over many metres, here sooner than there, like ink in water.
+    let v = smoothstep(vec3<f32>(0.0), vec3<f32>(1.0), clamp(k * 1.5 - 0.5 * cloud * (2.0 - k), vec3<f32>(0.0), vec3<f32>(1.0)));
+    let w = mix(vec3<f32>(1.0, 1.0, v.z), v, vec3<f32>(g.shroud.w, g.shroud.w, 1.0));
+    return Known(w.x, max(w.x, w.y), w.z);
+}
+fn shroud_cells(p: vec2<f32>) -> vec3<f32> { return textureSampleLevel(shroud_tex, shroud_smp, p * g.shroud.z, 0.0).rgb; }
+/// How much the pixel that is being drawn shows a memory and not what is there now, 0 to 1. A `surface` leaves out by it what
+/// came later, such as dirt, holes and wrecks.
+fn dreamt() -> f32 {
+    return (1.0 - max(shown.sight, shown.seen)) * smoothstep(0.0, 0.25, shown.memory);
+}
+/// What lies over places that nobody knows: soft billows in the color of `unknown_color`, pale on top and deep between.
+/// They breathe and sway and never travel, so that they are not taken for the smoke of a fire. They hang in the line of
+/// sight and not on what is below them, so nothing shows through, no roof and no street. The fourth number is how thick
+/// they are there.
+fn unknown(at: vec3<f32>) -> vec4<f32> {
+    let eye = g.camera.xyz + g.origin.xyz;
+    let ray = at - eye;
+    let t = g.camera.w;
+    let far = clamp((g.shroud_more.z + 14.0 - eye.y) / min(ray.y, -0.02 * length(ray.xz) - 0.001), 0.0, 60.0);
+    let p = eye.xz + ray.xz * far;
+    let q = p + vec2<f32>(sin(t * 0.11 + p.y * 0.013), cos(t * 0.083 + p.x * 0.011)) * 5.0;
+    let soft = noise3(vec3<f32>(q.x * 0.012, t * 0.03, q.y * 0.012)) * 0.6 + noise3(vec3<f32>(q.x * 0.029 + 5.0, t * 0.045, q.y * 0.029)) * 0.3 + noise3(vec3<f32>(q.x * 0.071 + 11.0, t * 0.05, q.y * 0.071)) * 0.1;
+    let thick = smoothstep(0.22, 0.78, soft);
+    let dark = g.shroud_dark.rgb;
+    // On top the color pales, as mist does under an evening sky.
+    let pale = mix(dark, vec3<f32>(dot(dark, vec3<f32>(0.2, 0.6, 0.2))), 0.25);
+    var c = mix(dark * 1.45, pale * 3.3, thick * thick) * (0.93 + 0.07 * sin(t * 0.35 + soft * 9.0));
+    // Here and there a breath of rose, as far as there is color at all.
+    let rose = smoothstep(0.45, 0.85, noise3(vec3<f32>(q.x * 0.008 + 70.0, t * 0.02, q.y * 0.008)));
+    c += max(dark.b - dark.r, 0.0) * vec3<f32>(0.5, 0.1, 0.09) * rose * thick;
+    let lights = g.shroud_more.w;
+    if lights > 0.0 {
+        // A night sky: the billows deepen to indigo, slow veils cross them, and small lights come and go.
+        let veil = noise3(vec3<f32>(q.x * 0.006 + 40.0, t * 0.02, q.y * 0.022 + soft * 1.4));
+        let ribbon = exp(-pow((veil - 0.55) * 7.0, 2.0));
+        var night = c * vec3<f32>(0.8, 0.72, 0.95) + dark * vec3<f32>(1.2, 2.6, 2.4) * ribbon;
+        let cell = floor(p * 0.22);
+        let h = hash3(vec3<f32>(cell.x, 5.0, cell.y));
+        if h > 0.86 {
+            let star = vec2<f32>(hash3(vec3<f32>(cell.x, 9.0, cell.y)), hash3(vec3<f32>(cell.y, 2.0, cell.x))) * 0.6 + 0.2;
+            let d = length(fract(p * 0.22) - star);
+            let twinkle = pow(0.5 + 0.5 * sin(t * (0.5 + h) + h * 60.0), 3.0);
+            night += vec3<f32>(0.55, 0.68, 1.0) * max(dark.b, 0.006) * 14.0 * exp(-d * d * 300.0) * (0.25 + 0.75 * twinkle);
+        }
+        c = mix(c, night, lights);
+    }
+    return vec4<f32>(c, thick);
+}
+/// Lays the shroud over a light value `c` of a surface with this color and normal.
+fn shrouded(c: vec3<f32>, albedo: vec3<f32>, n: vec3<f32>, at: vec3<f32>) -> vec3<f32> {
+    if shown.sight >= 0.999 { return c; }
+    let weights = vec3<f32>(0.3, 0.55, 0.15);
+    // Where it was seen before, nothing of the clouds is left.
+    var clouds = vec4<f32>(0.0);
+    if shown.seen < 0.999 { clouds = unknown(at); }
+    var o = clouds.rgb;
+    if shown.memory > 0.0 && shown.seen < 0.999 {
+        // An afternoon long ago: soft light from one side, no hard shadows, pale colors.
+        let light = 0.5 + 0.22 * n.y + 0.5 * max(dot(n, vec3<f32>(-0.55, 0.62, 0.56)), 0.0);
+        // Like an old photograph: nothing in it is quite black or white, and here and there it has bleached.
+        let print = pow(max(mix(vec3<f32>(dot(albedo, weights)), albedo, g.shroud_past.w), vec3<f32>(0.0)), vec3<f32>(0.72));
+        let bleached = smoothstep(0.35, 0.8, noise3(vec3<f32>(at.x * 0.045, at.y * 0.05, at.z * 0.045)));
+        let faded = mix(0.05 + 0.75 * print, 0.17 + 0.5 * print, bleached);
+        let breath = 0.9 + 0.2 * noise3(vec3<f32>(at.x * 0.09, g.camera.w * 0.07, at.z * 0.09));
+        // The same clouds go over it as a thin pale mist, thicker where the memory ends.
+        let mist = clouds.a * mix(0.75, 0.26, smoothstep(0.3, 1.0, shown.memory));
+        o = mix(o, mix(faded * light * breath, vec3<f32>(0.28, 0.34, 0.46), mist) * g.shroud_past.rgb, shown.memory);
+    }
+    if shown.seen > 0.0 {
+        let grey = mix(vec3<f32>(dot(c, weights)) * vec3<f32>(0.94, 1.0, 1.08), c, g.shroud_more.x) * g.shroud_dark.w;
+        o = mix(o, grey, shown.seen);
+    }
+    return mix(o, c, shown.sight);
 }
 
 /// Distance from the camera plane in metres to the nearest solid thing at a place of the picture,
