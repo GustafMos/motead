@@ -276,7 +276,7 @@ fn open(data: &[u8]) -> Result<(SaveInfo, Vec<u8>), String> {
 /// Arguments of the `save.*` and `user_data.*` functions are checked before this.
 pub(crate) fn call_global(w: &mut World, func: &str, a: &[Value]) -> Result<Value, String> {
     let slot = || a[0].as_str().to_string();
-    if func.starts_with("save.") && func != "save.list" {
+    if func.starts_with("save.") && !matches!(func, "save.list" | "save.problem") {
         check_slot(a[0].as_str())?;
     }
     Ok(match func {
@@ -292,6 +292,7 @@ pub(crate) fn call_global(w: &mut World, func: &str, a: &[Value]) -> Result<Valu
             if has_node(&a[2]) {
                 return Err("save.write: `data` is for menus and cannot hold nodes; everything in the game is saved anyway".into());
             }
+            w.save_problem.clear();
             w.requests.push(SaveRequest::Write { slot: slot(), title: a[1].as_str().into(), data: a[2].as_map().cloned().unwrap_or_default() });
             Value::Nil
         }
@@ -307,6 +308,7 @@ pub(crate) fn call_global(w: &mut World, func: &str, a: &[Value]) -> Result<Valu
             w.requests.push(SaveRequest::Delete { slot: slot() });
             Value::Nil
         }
+        "save.problem" => w.save_problem.as_str().into(),
         "save.exists" => w.user.saves.contains_key(a[0].as_str()).into(),
         "save.list" => {
             let mut l: Vec<_> = w.user.saves.iter().collect();

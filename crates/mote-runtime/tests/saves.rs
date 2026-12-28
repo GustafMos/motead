@@ -228,6 +228,29 @@ fn autosave_damage_and_bad_names() {
     assert!(!dir.join("saves/try.save").exists() && !file.exists());
 }
 
+#[test]
+fn the_game_hears_that_it_was_not_saved() {
+    let dir = project("saves_problem");
+    // A file where the folder should be, as good as a full disk.
+    std::fs::write(dir.join("saves"), "").unwrap();
+    let store = Storage(Rc::new(FileStore::new(dir.join("saves"))));
+    let mut g = Game::open(&dir, Options { store, date: || 1000, ..Default::default() }).unwrap();
+    let mut ask = |g: &mut Game, func: &str| g.edit(Edit::Global { func: func.into(), args: vec![] }).unwrap();
+    ask(&mut g, "save.write");
+    for _ in 0..200 {
+        g.step(vec![]);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        if !g.world.save_problem.is_empty() {
+            break;
+        }
+    }
+    assert!(ask(&mut g, "save.problem").to_string().contains("was not saved"), "{}", g.world.save_problem);
+    std::fs::remove_file(dir.join("saves")).unwrap();
+    ask(&mut g, "save.write");
+    g.close();
+    assert_eq!(g.world.save_problem, "");
+}
+
 /// `saves/first.save` was written when the format was made. When this fails, players lose their
 /// games: raise `FORMAT` or `Module::format`, and keep reading what is there.
 #[test]
