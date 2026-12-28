@@ -40,7 +40,8 @@ the computers may differ. A cell is 2 m wide, what was seen is kept for each 4 m
 
 One `Shroud3D` in the scene, moved along with the place the camera looks at: it shows 640 m around itself, and beyond that everything is unknown.
 `side` says whose view it is, `strength` 0 lifts it, for example while somebody looks to the horizon. `fray` is how wide the
-borders are; they waver like ink in water. Put its height where the ground is, the clouds hang over it.
+borders are; they waver like ink in water. `lights` turns the unknown into a night sky, with slow veils and small
+lights; a game can raise it at dusk. Put its height where the ground is, the clouds hang over it.
 
 A world that has changed since somebody knew it:
 

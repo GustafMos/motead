@@ -536,6 +536,7 @@ pub struct Shroud {
     pub memory: Vec3,
     pub memory_saturation: f32,
     pub fray: f32,
+    pub lights: f32,
     /// Height of the node.
     pub high: f32,
 }
@@ -556,6 +557,7 @@ impl Shroud {
             memory: color(Shroud3D::memory_color) * n.f32(Shroud3D::memory_light),
             memory_saturation: n.f32(Shroud3D::memory_saturation),
             fray: n.f32(Shroud3D::fray),
+            lights: n.f32(Shroud3D::lights).clamp(0.0, 1.0),
             high: n.v(Node3D::position).as_vec3().y,
         })
     }

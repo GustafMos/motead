@@ -942,7 +942,7 @@ impl Pass3d {
             open: std::array::from_fn(|i| std::array::from_fn(|k| c.open[i * 4 + k])),
             shroud: s.shroud.as_ref().map_or([[0.0; 4]; 4], |x| {
                 let at = x.map.corner - c.origin;
-                [[at.x, at.z, 1.0 / (x.map.cell * x.map.size as f32), x.strength], rgb(e.untonemap(x.unknown), x.seen_light), rgb(x.memory, x.memory_saturation), [x.seen_saturation, x.fray, x.high, 0.0]]
+                [[at.x, at.z, 1.0 / (x.map.cell * x.map.size as f32), x.strength], rgb(e.untonemap(x.unknown), x.seen_light), rgb(x.memory, x.memory_saturation), [x.seen_saturation, x.fray, x.high, x.lights]]
             }),
         }
     }

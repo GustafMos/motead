@@ -881,6 +881,7 @@ Shroud3D: Node3D {
         "How bright that light is." memory_light: Float = 0.8, Range(0.0, 100.0);
         "Color that things keep in it." memory_saturation: Float = 0.5, Range(0.0, 1.0);
         "The borders between all of these fade over about twice so many metres." fray: Float = 5.0, Range(0.0, 50.0);
+        "Slow veils and small twinkling lights in the unknown, as for a night sky; 0 has none." lights: Float = 0.0, Range(0.0, 1.0);
     }
 }
 

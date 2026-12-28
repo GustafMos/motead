@@ -1509,6 +1509,8 @@ public partial class Shroud3D : Node3D
     public float MemorySaturation { get => Prop.Float(this, 20); set => Prop.Set(this, 20, value); }
     /// <summary>The borders between all of these fade over about twice so many metres. Range 0..50. Default 5.</summary>
     public float Fray { get => Prop.Float(this, 21); set => Prop.Set(this, 21, value); }
+    /// <summary>Slow veils and small twinkling lights in the unknown, as for a night sky; 0 has none. Range 0..1. Default 0.</summary>
+    public float Lights { get => Prop.Float(this, 22); set => Prop.Set(this, 22, value); }
 }
 
 /// <summary>Base of 3D physics objects. Give it <c>CollisionShape3D</c> children.</summary>

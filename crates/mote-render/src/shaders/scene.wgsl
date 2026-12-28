@@ -31,7 +31,7 @@ struct Globals {
     shroud: vec4<f32>,         // where the map of a Shroud3D begins, one over its size, strength (0: there is none)
     shroud_dark: vec4<f32>,    // color of what nobody knows, light left on what is out of sight
     shroud_past: vec4<f32>,    // light of what is remembered, color left in it
-    shroud_more: vec4<f32>,    // color left on what is out of sight, metres that the borders fray, height of the node
+    shroud_more: vec4<f32>,    // color left on what is out of sight, metres that the borders fray, height of the node, lights
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var joint_tex: texture_2d<f32>;
@@ -501,6 +501,22 @@ fn unknown(at: vec3<f32>) -> vec4<f32> {
     // Here and there a breath of rose, as far as there is color at all.
     let rose = smoothstep(0.45, 0.85, noise3(vec3<f32>(q.x * 0.008 + 70.0, t * 0.02, q.y * 0.008)));
     c += max(dark.b - dark.r, 0.0) * vec3<f32>(0.5, 0.1, 0.09) * rose * thick;
+    let lights = g.shroud_more.w;
+    if lights > 0.0 {
+        // A night sky: the billows deepen to indigo, slow veils cross them, and small lights come and go.
+        let veil = noise3(vec3<f32>(q.x * 0.006 + 40.0, t * 0.02, q.y * 0.022 + soft * 1.4));
+        let ribbon = exp(-pow((veil - 0.55) * 7.0, 2.0));
+        var night = c * vec3<f32>(0.8, 0.72, 0.95) + dark * vec3<f32>(1.2, 2.6, 2.4) * ribbon;
+        let cell = floor(p * 0.22);
+        let h = hash3(vec3<f32>(cell.x, 5.0, cell.y));
+        if h > 0.86 {
+            let star = vec2<f32>(hash3(vec3<f32>(cell.x, 9.0, cell.y)), hash3(vec3<f32>(cell.y, 2.0, cell.x))) * 0.6 + 0.2;
+            let d = length(fract(p * 0.22) - star);
+            let twinkle = pow(0.5 + 0.5 * sin(t * (0.5 + h) + h * 60.0), 3.0);
+            night += vec3<f32>(0.55, 0.68, 1.0) * max(dark.b, 0.006) * 14.0 * exp(-d * d * 300.0) * (0.25 + 0.75 * twinkle);
+        }
+        c = mix(c, night, lights);
+    }
     return vec4<f32>(c, thick);
 }
 /// Lays the shroud over a light value `c` of a surface with this color and normal.
