@@ -164,3 +164,16 @@ fn still_water_carries_when_frozen_and_rapids_never() {
     assert!(open > 1000, "{open} points in rapids");
     assert!(ice > 300, "{ice} cells of ice");
 }
+
+#[test]
+fn with_river_head_a_river_begins_as_a_brook() {
+    let widths = |head: &str| {
+        let r = Recipe::parse(&RECIPE.replace("\"river_from\": 6,", &format!("\"river_from\": 6, {head}"))).unwrap();
+        let l = Land::new(r, 5);
+        // Where each inland river begins.
+        l.relief.rivers.iter().filter(|w| w.points[0].rush < 0.9).map(|w| w.points[0].half).collect::<Vec<_>>()
+    };
+    assert!(widths("").iter().any(|h| *h > 2.5));
+    let grown = widths("\"river_head\": 3000,");
+    assert!(!grown.is_empty() && grown.iter().all(|h| (h - 2.0).abs() < 0.1), "{grown:?}");
+}
