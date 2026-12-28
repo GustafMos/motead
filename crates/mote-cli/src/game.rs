@@ -15,6 +15,8 @@ pub const HELP: &str = "\
 GAMES (in a project folder, or with --project <dir>)
   mote new <dir> [--template 2d|3d|ui|empty]   start a project
   mote play [scene] [--playtest] [--no-chat] [--mute] [--size WxH]   play in a window; F1 talks to Claude
+  mote play --record [--no-mic]      a recorded test: actions, voice, pictures at random moments, questions at the end
+  mote transcribe [test] [--get]     the voice of a recorded test into words; --get fetches the speech model
   mote do <command> [values]   run one command in the game; `mote do` lists them
   mote check [--json]          find mistakes in all files
   mote test [filter] [--update]   run tests/*.test
@@ -71,6 +73,7 @@ pub fn main(args: &[String]) -> Option<ExitCode> {
         "test" => root().and_then(|r| test(&r, rest)),
         "shot" => root().and_then(|r| shot(&r, rest)),
         "replay" => root().and_then(|r| replay(&r, rest)),
+        "transcribe" => transcribe(root().ok(), rest),
         "film" => root().and_then(|r| film(&r, rest)),
         "api" => api(rest),
         "mcp" => serve_mcp(project.or(rest.first().map(PathBuf::from)).unwrap_or(".".into())),
@@ -392,6 +395,27 @@ fn film(root: &Path, a: &[String]) -> Res {
     Ok(())
 }
 
+/// Works on a folder that a player sent, too, without their project.
+fn transcribe(root: Option<PathBuf>, a: &[String]) -> Res {
+    use mote_agent::playtest::speech;
+    let mut name = "last";
+    for w in a {
+        match w.as_str() {
+            "--get" => {
+                println!("{}", speech::get()?);
+                if a.len() == 1 {
+                    return Ok(());
+                }
+            }
+            f if f.starts_with('-') => return Err(format!("unknown option `{f}`; there is --get")),
+            n => name = n,
+        }
+    }
+    let dir = speech::session(root.as_deref(), name)?;
+    println!("{}", speech::transcribe(&dir)?);
+    Ok(())
+}
+
 /// Works outside of projects too, because packs are there for all of them.
 fn packs(root: Option<PathBuf>, a: &[String]) -> Res {
     mote_packs::make_user_folder()?;
@@ -659,20 +683,28 @@ fn new(a: &[String]) -> Res {
 fn play(root: &Path, a: &[String]) -> Res {
     let mut o = mote_player::PlayOptions::default();
     let mut chat = true;
+    let (mut record, mut mic) = (false, true);
     let mut it = a.iter();
     while let Some(w) = it.next() {
         match w.as_str() {
             "--no-chat" => chat = false,
             "--playtest" => o.playtest = Some(Default::default()),
             "--mute" => o.mute = true,
+            "--record" => record = true,
+            "--no-mic" => mic = false,
             "--fullscreen" => o.fullscreen = Some(true),
             "--size" => {
                 let v = it.next().and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 o.size = Some(v.ok_or("write it as `--size 1280x720`")?);
             }
-            f if f.starts_with('-') => return Err(format!("unknown option `{f}`; there are --playtest --no-chat --mute --fullscreen --size WxH")),
+            f if f.starts_with('-') => return Err(format!("unknown option `{f}`; there are --record --no-mic --playtest --no-chat --mute --fullscreen --size WxH")),
             s => o.scene = Some(s.into()),
         }
+    }
+    if record {
+        let p = o.playtest.get_or_insert_with(|| mote_agent::playtest::PlaytestOptions { quiet: true, ..Default::default() });
+        (p.record, p.mic) = (true, mic);
+        println!("This test is recorded into playtests/: your actions{}.", if mic { " and your voice (F10 switches the microphone)" } else { "" });
     }
     if chat && o.playtest.is_none() {
         o.playtest = mote_agent::playtest::PlaytestOptions::chat(root);

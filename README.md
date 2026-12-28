@@ -62,6 +62,8 @@ what you want. Any other agent that speaks MCP can use the same tools, and every
   back and tries again. Try it yourself: `mote do step "right 60; jump 4"`, then `mote shot`. All commands: [docs/AGENT_TOOLS.md](docs/AGENT_TOOLS.md).
 - **You talk while you play**: in `mote play`, press F1 and write what you would like to be different. Claude changes the game
   while it runs and keeps notes about the test. This needs [Claude Code](https://claude.com/claude-code), signed in. [docs/PLAYTEST.md](docs/PLAYTEST.md)
+- `mote play --record` writes a test down: every action, the player's voice, pictures at random moments and answers at
+  the end, with a short summary for agents.
 - **You change things by hand**: press F6 in `mote play`, then click, drag and paint. It is written into the scene files at
   once. [docs/SCENE_EDIT.md](docs/SCENE_EDIT.md)
 - **RSMPS** makes shaders, textures and models for a game. [docs/OTHER_PROGRAMS.md](docs/OTHER_PROGRAMS.md)

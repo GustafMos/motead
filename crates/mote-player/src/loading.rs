@@ -1,8 +1,9 @@
 //! The picture for the times in which the game cannot draw: while it starts, begins a new world or reads a saved one.
 //!
 //! It is a scene of its own, `loading.scene` in the project or a plain one of the engine, without scripts. It runs on a
-//! thread of its own with a second renderer for the same window, so it keeps moving whatever the game does. It comes by
-//! itself when the game gives no sign for [`SILENCE`], and goes when the game is quick again.
+//! thread of its own with a second renderer for the same window, so it keeps moving whatever the game does. It comes when
+//! the game announced a load ([`mote_core::busy`]) and then gives no sign for [`SILENCE`], and goes when the game is
+//! quick again. A slow picture in play, without an announcement, stays a slow picture.
 //!
 //! The `data` of its interfaces gets `doing` (what is done now, may be empty), `done` and `all` (how many steps, 0 where
 //! nobody can tell), `part` (0 to 100), `seconds` since it came, and `note`, one text after the other from its own
@@ -32,6 +33,8 @@ const FRAMES: u64 = 8;
 /// Frames in a row, each shorter than [`QUICK`], after which the game is seen again.
 const CALM: u64 = 3;
 const QUICK: f64 = 0.1;
+/// So long after an announced load, silence belongs to it.
+const EXPECTED: u64 = 10_000;
 /// Seconds to read a note.
 const NOTE: u64 = 9;
 
@@ -160,13 +163,19 @@ fn run(guest: Guest, files: impl FnOnce() -> Option<Rc<dyn AssetSource>>, s: &Sh
     // Since when it is seen, the game's frames until then, and since when it draws again.
     let mut since = Some((s.now(), 0, None));
     let mut last = Instant::now();
+    // The last announcement, and until when it counts.
+    let (mut loads, mut until) = (mote_core::busy::loads(), 0);
     while !s.stop.load(Relaxed) {
         let (now, beat) = (s.now(), s.beat.load(Relaxed));
         let quiet = now.saturating_sub(beat) > s.patience.load(Relaxed);
         let beats = s.beats.load(Relaxed);
         let hidden = s.hidden.load(Relaxed);
+        let announced = mote_core::busy::loads();
+        if announced != loads {
+            (loads, until) = (announced, now + EXPECTED);
+        }
         let Some((came, before, behind)) = &mut since else {
-            if quiet && !hidden {
+            if quiet && !hidden && now < until {
                 since = Some((now, beats, None));
                 s.calm.store(0, Relaxed);
                 s.shown.store(true, Relaxed);
@@ -256,7 +265,6 @@ impl Recipes {
         all.dedup();
         l.tell("", 0, all.len());
         r.prepare(&g.world, &all, &|done, all| l.tell("", done, all));
-        l.tell("", 0, 0);
     }
     /// Write down what is new, every few seconds.
     pub fn keep(&mut self, r: &Renderer, seconds: f64) {

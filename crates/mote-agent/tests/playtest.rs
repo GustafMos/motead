@@ -630,3 +630,80 @@ fn pictures() {
         d.finish();
     }
 }
+
+/// A recorded test: what the player does, the game's values, the voice and pictures at moments that nobody
+/// chose, on one clock; questions at the end; and a short page that an agent reads first.
+#[test]
+fn a_recorded_test_is_written_down_and_summed_up() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    std::fs::create_dir_all(dir).unwrap();
+    // Two seconds of a tone stand in for the microphone.
+    let samples: Vec<u8> = (0..32_000i32).flat_map(|i| (((i % 80) - 40) as i16 * 200).to_le_bytes()).collect();
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + samples.len() as u32).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data");
+    wav.extend((samples.len() as u32).to_le_bytes());
+    wav.extend(samples);
+    std::fs::write(dir.join("said.wav"), wav).unwrap();
+    std::env::set_var("MOTE_MICROPHONE", dir.join("said.wav"));
+
+    let change = |dir: &Path| {
+        std::fs::remove_file(dir.join("Player.cs")).unwrap();
+        let t = std::fs::read_to_string(dir.join("main.scene")).unwrap().replace("    script = \"Player\"\n", "");
+        std::fs::write(dir.join("main.scene"), t).unwrap();
+        std::fs::write(dir.join("talk.md"), "A game about a gap.\nshow: Player.position\nask: Was the jump fair?\n").unwrap();
+    };
+    let mut d = Desk::new("recorded", (640, 360), change, PlaytestOptions { claude: false, quiet: true, record: true, pictures: 0.6, ..Default::default() });
+    let start = Instant::now();
+    let run = |d: &mut Desk, seconds: f64| {
+        let until = start.elapsed().as_secs_f64() + seconds;
+        while start.elapsed().as_secs_f64() < until {
+            d.frame(&[]);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    d.frame(&[key("D", true)]);
+    run(&mut d, 1.0);
+    d.frame(&[key("D", false)]);
+    d.press("Space");
+    // The game has these keys until the player opens the chat.
+    assert!(!d.with(|p, s| p.event(s, &key("F5", true))));
+    d.click(30.0, 30.0);
+    run(&mut d, 1.0);
+    d.shot("recording");
+
+    assert!(d.with(|p, s| p.closing(s)), "questions first");
+    d.frames(3);
+    assert!(d.s.held && !d.with(|p, _| p.left()));
+    d.shot("questions");
+    for part in ["Yes, ", "but late."] {
+        d.frame(&[InputEvent::Text { text: part.into() }]);
+    }
+    d.press("Enter");
+    d.press("Escape");
+    assert!(d.with(|p, _| p.left()));
+    std::env::remove_var("MOTE_MICROPHONE");
+    let dir = d.finish().join("playtests/now");
+
+    let actions = std::fs::read_to_string(dir.join("actions.jsonl")).unwrap();
+    assert!(actions.contains("right (key:D)") && actions.contains("jump (key:Space)"), "{actions}");
+    assert!(actions.contains("\"k\":\"state\"") && actions.contains("Player.position = "), "{actions}");
+    assert!(actions.contains("\"k\":\"picture\"") && actions.contains("\"k\":\"mic\""), "{actions}");
+    let pictures: Vec<_> = std::fs::read_dir(dir.join("shots")).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("at-")).collect();
+    assert!(!pictures.is_empty());
+    assert!(std::fs::metadata(dir.join("voice-1.wav")).unwrap().len() > 30_000);
+    assert!(dir.join("replay.json").is_file());
+
+    // What whisper would have written.
+    std::fs::write(dir.join("voice-1.json"), r#"{"transcription":[{"offsets":{"from":500,"to":900},"text":" This gap is too wide."},{"offsets":{"from":900,"to":1000},"text":" [Music]"}]}"#).unwrap();
+    let page = mote_agent::playtest::digest::write(&dir);
+    for want in ["# Test of Gap", "Was the jump fair? Yes, but late.", "This gap is too wide.", "× right (key:D)", "Pictures at random moments", "Change nothing"] {
+        assert!(page.contains(want), "{want}\n{page}");
+    }
+    assert!(!page.contains("[Music]"));
+    assert!(page.len() < 6000, "{} is no short page", page.len());
+    let window = mote_agent::playtest::digest::window(&dir, 0.0, 60.0);
+    assert!(window.contains("said This gap is too wide.") && window.contains("do right (key:D) for "), "{window}");
+    assert!(mote_agent::playtest::digest::at(&dir, 1.0).contains("rewind to="));
+    println!("{page}\n---\n{window}");
+}

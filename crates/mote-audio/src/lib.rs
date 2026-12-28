@@ -17,6 +17,8 @@ mod game;
 pub mod mixer;
 pub mod music;
 mod presets;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod record;
 pub mod synth;
 pub mod voice;
 

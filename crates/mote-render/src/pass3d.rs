@@ -1,10 +1,12 @@
 //! Draws a [`Scene3d`]: shadow atlas, optional ambient occlusion, then all surfaces, sky and
 //! transparent things into a buffer of light values. `post.rs` turns that into the picture.
 
+use crate::background::Background;
 use crate::gpu::{color_attachment, color_pass, entry, DataTexture, Gpu, Stream, Target, DEPTH, SCREEN};
 use crate::meshes::{MaterialId, MeshId, Meshes};
+use crate::noise::Noise;
 use crate::scene3d::{REVEALS, Camera, Draw, Env, Frustum, MeshInst, Scene3d, SpriteInst};
-use crate::shader::{engine_module, ShaderId};
+use crate::shader::{engine_module, ShaderId, DEFAULT};
 use crate::textures::Textures;
 use mote_core::glam::camera::rh::{proj::directx, view::look_to_mat4};
 use mote_core::glam::{Mat4, Vec2, Vec3, Vec4};
@@ -148,6 +150,8 @@ pub struct Stats3d {
 
 pub struct Pass3d {
     pipelines: HashMap<Key, wgpu::RenderPipeline>,
+    /// Where pipelines are made that nobody prepared; None while the picture waits for them.
+    background: Option<Background<Key, wgpu::RenderPipeline>>,
     sprite_pipelines: HashMap<(Pass, bool, u32), wgpu::RenderPipeline>,
     sky_pipelines: HashMap<u32, wgpu::RenderPipeline>,
     layouts: [wgpu::BindGroupLayout; 2],
@@ -166,6 +170,7 @@ pub struct Pass3d {
     lamps: DataTexture,
     grid: DataTexture,
     joints: DataTexture,
+    noise: Noise,
     shadow_atlas: Target,
     shadow_sampler: wgpu::Sampler,
     env_sampler: wgpu::Sampler,
@@ -260,7 +265,7 @@ impl Pass3d {
     pub fn new(gpu: &Gpu, meshes: &Meshes) -> Pass3d {
         let d = &gpu.device;
         let layouts = [
-            gpu.layout(&[entry::uniform(0, true), entry::data(1), entry::data(2)]),
+            gpu.layout(&[entry::uniform(0, true), entry::data(1), entry::data(2), entry::everywhere(entry::texture(3)), entry::everywhere(entry::texture(4)), entry::everywhere(entry::sampler(5, false))]),
             gpu.layout(&[entry::data(0), entry::data(1), entry::everywhere(entry::depth(2)), entry::everywhere(entry::sampler(3, true)), entry::texture(4), entry::everywhere(entry::texture(5)), entry::everywhere(entry::sampler(6, false)), entry::texture(7)]),
         ];
         let pl = |l: &[Option<&wgpu::BindGroupLayout>]| d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: l, ..Default::default() });
@@ -274,6 +279,7 @@ impl Pass3d {
         let env_sampler = d.create_sampler(&wgpu::SamplerDescriptor { address_mode_u: wgpu::AddressMode::Repeat, mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::MipmapFilterMode::Linear, ..Default::default() });
         Pass3d {
             pipelines: HashMap::new(),
+            background: None,
             sprite_pipelines: HashMap::new(),
             sky_pipelines: HashMap::new(),
             pipeline_layouts,
@@ -290,6 +296,7 @@ impl Pass3d {
             lamps: DataTexture::new(gpu),
             grid: DataTexture::new(gpu),
             joints: DataTexture::new(gpu),
+            noise: Noise::new(gpu),
             shadow_atlas: gpu.target("shadows", (1, 1), DEPTH, 1),
             shadow_sampler,
             sky: Sky::new(gpu),
@@ -308,7 +315,8 @@ impl Pass3d {
         &self.targets.as_ref().expect("drawn before").color
     }
 
-    fn pipeline(&mut self, gpu: &Gpu, meshes: &Meshes, (material, skinned, mirrored): (MaterialId, bool, bool), pass: Pass, samples: u32) -> wgpu::RenderPipeline {
+    /// None: not made yet, and nothing can stand in for it.
+    fn pipeline(&mut self, gpu: &Gpu, meshes: &Meshes, (material, skinned, mirrored): (MaterialId, bool, bool), pass: Pass, samples: u32) -> Option<wgpu::RenderPipeline> {
         let m = meshes.material(material);
         let holes = m.transparency == Transparency::Mask;
         let how = How {
@@ -317,11 +325,40 @@ impl Pass3d {
         };
         let key = Key { shader: m.shader, version: meshes.shaders.version(m.shader), how };
         if let Some(p) = self.pipelines.get(&key) {
-            return p.clone();
+            return Some(p.clone());
         }
-        let p = mesh_pipeline(gpu, &self.pipeline_layouts, meshes.shaders.module(m.shader), how);
-        self.pipelines.insert(key, p.clone());
-        p
+        // The pick pass is asked for once, when something must be picked, so it is waited for.
+        let Some(background) = self.background.as_mut().filter(|_| m.shader != DEFAULT && pass != Pass::Id) else {
+            let p = mesh_pipeline(gpu, &self.pipeline_layouts, meshes.shaders.module(m.shader), how);
+            self.pipelines.insert(key, p.clone());
+            return Some(p);
+        };
+        background.ask(key, || {
+            let (gpu, layouts, module) = (gpu.share(), self.pipeline_layouts.clone(), meshes.shaders.module(m.shader).clone());
+            Box::new(move || mesh_pipeline(&gpu, &layouts, &module, how))
+        });
+        // Plain shading would turn mist, glass or water into solid slabs.
+        if how.blend || matches!(pass, Pass::Veil | Pass::VeilDepth) {
+            return None;
+        }
+        let plain = Key { shader: DEFAULT, version: meshes.shaders.version(DEFAULT), how };
+        Some(self.pipelines.entry(plain).or_insert_with(|| mesh_pipeline(gpu, &self.pipeline_layouts, meshes.shaders.module(DEFAULT), how)).clone())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_background(&mut self, on: bool) {
+        if on != self.background.is_some() {
+            self.background = if on { Background::new() } else { None };
+        }
+    }
+    pub fn waiting(&self) -> usize {
+        self.background.as_ref().map_or(0, Background::waiting)
+    }
+    /// Take what was made since the last picture.
+    fn gather(&mut self) {
+        if let Some(b) = &mut self.background {
+            self.pipelines.extend(b.ready());
+        }
     }
 
     /// What was drawn so far, for [`Pass3d::prepare`] the next time.
@@ -404,6 +441,7 @@ impl Pass3d {
     /// Render everything into [`Pass3d::color`]. `ssao` turns normals and depth into occlusion.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(&mut self, gpu: &Gpu, e: &mut wgpu::CommandEncoder, tex: &Textures, meshes: &Meshes, s: &mut Scene3d, size: (u32, u32), samples: u32, (shadow_resolution, cascades, reach): (u32, usize, f32), mut ssao: impl FnMut(&mut wgpu::CommandEncoder, &Target, &Camera, f32) -> wgpu::TextureView) -> Stats3d {
+        self.gather();
         let f = Frustum::new(s.cam.view_proj);
         let see_through = |d: &Draw| matches!(meshes.material(d.material).transparency, Transparency::Blend | Transparency::Add);
         let reads_depth = gpu.hdr == wgpu::TextureFormat::Rgba16Float && s.draws.iter().any(|d| meshes.shaders.reads_depth(meshes.material(d.material).shader) && see_through(d) && f.sees(d.center, d.radius))
@@ -478,7 +516,7 @@ impl Pass3d {
         } else {
             self.calls(gpu, meshes, s, &order, Pass::Veil, samples, &mut insts, None, |d| meshes.shaders.veils(meshes.material(d.material).shader) && f.sees(d.center, d.radius) && hides(d.center, d.radius))
         };
-        let veil_depth: Vec<Call> = veil.iter().map(|c| Call { pipeline: self.pipeline(gpu, meshes, (c.material, c.skinned, c.mirrored), Pass::VeilDepth, samples), ..c.clone() }).collect();
+        let veil_depth: Vec<Call> = veil.iter().filter_map(|c| Some(Call { pipeline: self.pipeline(gpu, meshes, (c.material, c.skinned, c.mirrored), Pass::VeilDepth, samples)?, ..c.clone() })).collect();
         // See-through things behind the veil come before it.
         let behind = places.iter().map(|(to, _)| (*to - s.cam.pos).dot(s.cam.forward)).fold(f32::MAX, f32::min) - 4.0;
         let mut late: Vec<(f32, Late)> = vec![];
@@ -535,7 +573,7 @@ impl Pass3d {
         }
         self.joints.write(gpu, &mut s.joints);
         let size1 = std::num::NonZeroU64::new(size_of::<Globals>() as u64);
-        let frame_with = |solid: &wgpu::TextureView| gpu.bind(&self.layouts[0], &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.globals.buffer, offset: 0, size: size1 }), wgpu::BindingResource::TextureView(&self.joints.view), wgpu::BindingResource::TextureView(solid)]);
+        let frame_with = |solid: &wgpu::TextureView| gpu.bind(&self.layouts[0], &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.globals.buffer, offset: 0, size: size1 }), wgpu::BindingResource::TextureView(&self.joints.view), wgpu::BindingResource::TextureView(solid), wgpu::BindingResource::TextureView(&self.noise.grid.view), wgpu::BindingResource::TextureView(&self.noise.layers.view), wgpu::BindingResource::Sampler(&self.noise.sampler)]);
         let frame = frame_with(&self.nothing.view);
         let frame_late = self.targets.as_ref().and_then(|t| t.prepass.as_ref()).map_or_else(|| frame.clone(), |p| frame_with(&p.0.view));
 
@@ -681,7 +719,7 @@ impl Pass3d {
 
     /// The same things in another pass.
     fn again(&mut self, gpu: &Gpu, meshes: &Meshes, calls: &[Call], pass: Pass) -> Vec<Call> {
-        calls.iter().map(|c| Call { pipeline: self.pipeline(gpu, meshes, (c.material, c.skinned, c.mirrored), pass, 1), wire: false, ..c.clone() }).collect()
+        calls.iter().filter_map(|c| Some(Call { pipeline: self.pipeline(gpu, meshes, (c.material, c.skinned, c.mirrored), pass, 1)?, wire: false, ..c.clone() })).collect()
     }
 
     /// Append the instances of all draws that pass `keep`, merging equal neighbours.
@@ -703,7 +741,14 @@ impl Pass3d {
             let part = simple.as_ref().unwrap_or(&d.part);
             match (last, out.last_mut()) {
                 (Some(l), Some(c)) if (l.mesh, &c.part, l.material, l.skinned, l.mirrored) == (d.mesh, part, d.material, d.skinned, d.mirrored) => (c.range.end, c.depth) = (end, c.depth.min(d.depth)),
-                _ => out.push(Call { pipeline: self.pipeline(gpu, meshes, (d.material, d.skinned, d.mirrored), pass, samples), mesh: d.mesh, part: part.clone(), material: d.material, skinned: d.skinned, mirrored: d.mirrored, range: n..end, wire: pass == Pass::Wire, depth: d.depth }),
+                _ => {
+                    // The next one asks again, and must not join the call before this one.
+                    let Some(pipeline) = self.pipeline(gpu, meshes, (d.material, d.skinned, d.mirrored), pass, samples) else {
+                        last = None;
+                        continue;
+                    };
+                    out.push(Call { pipeline, mesh: d.mesh, part: part.clone(), material: d.material, skinned: d.skinned, mirrored: d.mirrored, range: n..end, wire: pass == Pass::Wire, depth: d.depth });
+                }
             }
             last = Some(d);
         }

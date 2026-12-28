@@ -339,6 +339,7 @@ impl Game {
     pub fn load(&mut self, slot: &str) -> Result<Vec<String>, String> {
         mote_core::saves::check_slot(slot)?;
         let data = self.options.store.0.read(slot)?;
+        mote_core::busy::expect_load();
         let report = self.begin_with(&Begin { user: pack(&self.world.user.to_value()), save: base64(&data), ..Default::default() }).map_err(|e| format!("{slot}: {e}"))?;
         self.world.log(Level::Info, "save", NodeId::NONE, format!("loaded `{slot}`{}", if report.is_empty() { String::new() } else { format!(", adapted: {}", report.join("; ")) }));
         Ok(report)

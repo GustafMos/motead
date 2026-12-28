@@ -529,6 +529,27 @@ fn surface_shaders_and_displacement() {
     near(&i, 199, 90, [0, 255, 0], 1);
 }
 
+/// In a window somebody plays in, a shader that nobody prepared must not hold up the picture.
+#[test]
+fn pipelines_can_be_made_beside_the_game() {
+    let mut g = game("", "[Node3D] Root\n  [WorldEnvironment] E\n    environment = {\"tonemap\": \"none\"}\n  [Camera3D] C\n    position = [0, 0, 3]\n  [MeshInstance3D] M\n    mesh = \"quad\"\n    material = {\"unshaded\": true, \"shader\": \"m.wgsl\"}\n");
+    g.files.0.borrow_mut().insert("m.wgsl".into(), b"fn surface(in: SurfaceIn, base: Surface) -> Surface {\n    var s = base;\n    s.albedo = vec3<f32>(0.0, 1.0, 0.0);\n    return s;\n}\n"[..].into());
+    g.r.set_background(true);
+    // Plain until it is there.
+    near(&g.draw(), 160, 90, [255, 255, 255], 1);
+    let mut i = g.draw();
+    for _ in 0..1000 {
+        if g.r.pipelines_waiting() == 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        i = g.draw();
+    }
+    assert_eq!(g.r.pipelines_waiting(), 0);
+    near(&i, 160, 90, [0, 255, 0], 1);
+    assert_eq!(g.problems(), Vec::<String>::new());
+}
+
 /// A blended surface knows how far away the solid thing behind it is, also at an angle, without
 /// ambient occlusion and with it, and far from the middle of the world.
 #[test]
