@@ -63,7 +63,22 @@ Everything about one node: properties with the scene file line that sets each, s
 
 ## query
 
-Ask about the running game: what can be done with a node (`can`), evaluate an expression, or find nodes.
+Ask about the running game: what it is now in words (`state`), what can be done with a node (`can`), evaluate an expression, or find nodes.
+
+### state
+
+`op`: `state`. What the game is now, in words: every scripted node and body with where it is and its script's fields, groups, user data and the text on screen. Ask this before taking a picture; pictures are for how it looks.
+
+| parameter | type | |
+|---|---|---|
+| `node` | string | Only this node and what is below it. |
+| `all` | bool | Also private script fields, which start with `_`. |
+| `json` | bool | Everything as JSON, nothing counted or cut. |
+| `max` | int | Most lines of nodes; default 60. |
+
+```json
+{}
+```
 
 ### can
 

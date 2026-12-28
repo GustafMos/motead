@@ -197,7 +197,7 @@ fn finish(s: &Session, img: Image, caption: String, mut text: String, file: Opti
     if let Some(f) = file {
         let root = s.game.root().ok_or("a packed game has no folder")?;
         if !mote_runtime::assets::is_inside(&f) || !f.ends_with(".png") {
-            return Err(format!("`file` must be a .png path inside the project, got `{f}`"));
+            return Err(format!("`file` must be a .png path inside the project, such as `.mote/look.png`, got `{f}`"));
         }
         let path = root.join(&f);
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
@@ -479,7 +479,7 @@ fn seen(s: &mut Session) -> Result<Vec<Thing>, String> {
 }
 
 /// Visible UI elements that carry text, a value or can be used.
-fn ui_lines(s: &mut Session, short: bool) -> Vec<(String, Vec4)> {
+pub(crate) fn ui_lines(s: &mut Session, short: bool) -> Vec<(String, Vec4)> {
     fn walk(e: &Json, short: bool, out: &mut Vec<(String, Vec4)>) {
         if e["visible"] == false {
             return;

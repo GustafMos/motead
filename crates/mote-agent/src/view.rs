@@ -662,6 +662,145 @@ fn can(s: &mut Session, a: &Args) -> Result<Reply, String> {
     Ok(out.into())
 }
 
+/// Most lines of nodes that say the same, before the rest is counted.
+const SAME: usize = 3;
+
+/// A scripted node or a body, as the game has it now.
+struct Now {
+    name: String,
+    class: String,
+    at: Option<Value>,
+    speed: Option<Value>,
+    floor: Option<bool>,
+    hidden: bool,
+    fields: Vec<(String, Value)>,
+}
+
+fn state(s: &mut Session, a: &Args) -> Result<Reply, String> {
+    let under = match a.str("node") {
+        Some(n) => resolve(&s.game.world, n)?,
+        None => s.game.world.root,
+    };
+    let (all, json) = (a.on("all"), a.on("json"));
+    let ui = crate::shot::ui_lines(s, false);
+    let mut floors = BTreeMap::new();
+    let bodies: Vec<(NodeId, String)> = s.game.world.subtree(under).into_iter().filter(|id| s.game.world.node(*id).node_type().name().starts_with("CharacterBody")).map(|id| (id, s.game.world.path_of(id))).collect();
+    for (id, path) in bodies {
+        if let Ok(v) = Expr::parse(&format!("{path}.is_on_floor()")).and_then(|e| e.eval(&mut Cx::new(&mut s.game))) {
+            floors.insert(id, v.as_bool());
+        }
+    }
+
+    let w = &s.game.world;
+    let host = w.host();
+    let classes = host.as_ref().map(|h| h.classes()).unwrap_or_default();
+    let mut nodes = vec![];
+    let mut groups: BTreeMap<String, usize> = BTreeMap::new();
+    for id in w.subtree(under) {
+        let n = w.node(id);
+        for g in n.v(nodes::Node::groups).as_list() {
+            *groups.entry(g.as_str().to_string()).or_default() += 1;
+        }
+        let kind = n.node_type().name();
+        let body = kind.starts_with("CharacterBody") || kind.starts_with("RigidBody");
+        if !n.script_attached && !body {
+            continue;
+        }
+        let class = n.str(nodes::Node::script).to_string();
+        let mut fields: Vec<(String, Value)> = match &host {
+            Some(h) if n.script_attached => h.state(w, id).into_iter().filter(|(k, v)| (all || !k.starts_with('_')) && *v != Value::Nil).collect(),
+            _ => vec![],
+        };
+        // What the game changes by itself before what was set up in the scene.
+        let exports: BTreeSet<String> = classes.iter().find(|c| c.name == class).map(|c| c.exports.iter().map(|e| e.name.replace('_', "").to_lowercase()).collect()).unwrap_or_default();
+        fields.sort_by_key(|(k, _)| exports.contains(&k.replace('_', "").to_lowercase()));
+        let velocity = if kind.starts_with("RigidBody") { "linear_velocity" } else { "velocity" };
+        nodes.push(Now {
+            name: show::name(w, id),
+            class: if class.is_empty() { kind.to_string() } else { class },
+            at: screen::place(w, id),
+            speed: body.then(|| w.get(id, velocity)).flatten(),
+            floor: floors.get(&id).copied(),
+            hidden: !w.visible_in_tree(id),
+            fields,
+        });
+    }
+    let pressed: Vec<&str> = w.input.active_actions().map(|(a, _)| a).collect();
+    let ui: Vec<String> = ui.into_iter().map(|u| u.0).collect();
+
+    if json {
+        let list: Vec<serde_json::Value> = nodes.iter().map(|n| {
+            let fields: serde_json::Map<String, serde_json::Value> = n.fields.iter().map(|(k, v)| (k.clone(), v.to_json())).collect();
+            serde_json::json!({"node": n.name, "class": n.class, "position": n.at.as_ref().map(Value::to_json), "velocity": n.speed.as_ref().map(Value::to_json), "on_floor": n.floor, "hidden": n.hidden, "fields": fields})
+        }).collect();
+        let saved: serde_json::Map<String, serde_json::Value> = w.user.data.iter().map(|(k, v)| (k.to_string(), v.to_json())).collect();
+        return Ok(serde_json::json!({"tick": w.tick, "scene": &*w.current_scene, "paused": w.paused, "pressed": pressed, "nodes": list, "groups": groups, "user_data": saved, "ui": ui}).to_string().into());
+    }
+
+    let max = a.count("max", 60);
+    let mut out = format!("tick {} ({} s) | {}{}", w.tick, show::num(w.time), w.current_scene, if w.paused { " | paused by the game" } else { "" });
+    if !pressed.is_empty() {
+        out += &format!(" | pressed: {}", pressed.join(" "));
+    }
+    // Nodes of one class that say the same, apart from where they are, are counted after a few.
+    let says = |n: &Now| format!("{} {} {:?}", n.class, n.hidden, n.fields);
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let total: BTreeMap<String, usize> = nodes.iter().fold(BTreeMap::new(), |mut m, n| {
+        *m.entry(says(n)).or_default() += 1;
+        m
+    });
+    let mut lines = vec![];
+    for n in &nodes {
+        let key = says(n);
+        let count = seen.entry(key.clone()).or_default();
+        *count += 1;
+        if total[&key] > SAME + 1 && *count > SAME {
+            if *count == total[&key] {
+                lines.push(format!("... {} more {} say the same as {}: `find script={}`", *count - SAME, n.class, n.name, n.class));
+            }
+            continue;
+        }
+        let mut t = if n.name == n.class { n.name.clone() } else { format!("{} ({})", n.name, n.class) };
+        if let Some(p) = &n.at {
+            t += &format!(" at {}", show::value(w, p));
+        }
+        if let Some(v) = n.speed.as_ref().map(|v| show::value(w, v)).filter(|v| v != "[0, 0]" && v != "[0, 0, 0]") {
+            t += &format!(" moving {v}");
+        }
+        if n.floor == Some(false) {
+            t += " in the air";
+        }
+        if n.hidden {
+            t += " hidden";
+        }
+        let mut fields = String::new();
+        for (i, (k, v)) in n.fields.iter().enumerate() {
+            if fields.len() > 240 {
+                fields += &format!(", +{} more (`inspect {}`)", n.fields.len() - i, n.name);
+                break;
+            }
+            fields += &format!("{}{k}={}", if i == 0 { "" } else { ", " }, show::value(w, v));
+        }
+        if !fields.is_empty() {
+            t += &format!(" | {fields}");
+        }
+        lines.push(t);
+    }
+    if !lines.is_empty() {
+        out += &section("scripts and bodies", &show::lines(lines, max, "`node` narrows it, or raise `max`"));
+    }
+    if !groups.is_empty() {
+        out += &format!("\ngroups: {}", groups.iter().map(|(g, n)| format!("{g} {n}")).collect::<Vec<_>>().join(", "));
+    }
+    if !w.user.data.is_empty() {
+        out += &format!("\nuser_data: {}", w.user.data.iter().map(|(k, v)| format!("{k}={}", show::value(w, v))).collect::<Vec<_>>().join(", "));
+    }
+    if !ui.is_empty() {
+        out += &section("on screen", &show::lines(ui, 30, "`ui_tree` has all"));
+    }
+    Ok(out.into())
+}
+
 pub static COMMANDS: &[Command] = &[
     Command { name: "status", tool: "status", params: &[], doc: "", example: "{}", run: status },
     Command {
@@ -685,6 +824,19 @@ pub static COMMANDS: &[Command] = &[
         doc: "",
         example: r#"{"node": "Player"}"#,
         run: inspect,
+    },
+    Command {
+        name: "state",
+        tool: "query",
+        params: &[
+            p("node", "string", "Only this node and what is below it."),
+            p("all", "bool", "Also private script fields, which start with `_`."),
+            p("json", "bool", "Everything as JSON, nothing counted or cut."),
+            p("max", "int", "Most lines of nodes; default 60."),
+        ],
+        doc: "What the game is now, in words: every scripted node and body with where it is and its script's fields, groups, user data and the text on screen. Ask this before taking a picture; pictures are for how it looks.",
+        example: r#"{}"#,
+        run: state,
     },
     Command {
         name: "can",

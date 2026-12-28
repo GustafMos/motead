@@ -193,6 +193,14 @@ fn a_node_says_what_can_be_done_with_it_and_failed_tests_keep_the_moment() {
 }
 
 #[test]
+fn the_state_of_a_game_reads_in_words() {
+    let mut f = game("state");
+    f.ok("step", json!({"input": "right 20"}));
+    has(&f.ok("state", json!({})), &["tick 20", "Player at [", "moving [", "groups: coins 3", "on screen"]);
+    has(&f.ok("state", json!({"node": "Player", "json": true})), &["\"node\":\"Player\"", "\"on_floor\":", "\"tick\":20"]);
+}
+
+#[test]
 fn recordings_play_again_exactly() {
     let mut f = game("replay");
     f.ok("step", json!({"input": "right 90; right+jump 10; left 30"}));
