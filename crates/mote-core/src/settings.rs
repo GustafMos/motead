@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
-    /// Shown in the window title; also the name of the exported program.
+    /// Name of the game: the window title unless `window.title` is set, and the name of the exported program.
     pub name: String,
     /// Version of the game, for exports.
     pub version: String,
@@ -55,6 +55,9 @@ pub struct Settings {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Window {
+    /// What people read on the window and on the exported program, such as `My Game 2`, to tell builds apart. Empty:
+    /// `name`, which saved games and playing together keep using.
+    pub title: String,
     /// Design size. The UI and 2D view use these pixels whatever the real window size is.
     pub width: u32,
     /// Design height.
@@ -265,9 +268,16 @@ impl Default for Settings {
         }
     }
 }
+impl Settings {
+    /// The name people read: `window.title`, or else `name`.
+    pub fn title(&self) -> &str {
+        if self.window.title.is_empty() { &self.name } else { &self.window.title }
+    }
+}
+
 impl Default for Window {
     fn default() -> Self {
-        Window { width: 1280, height: 720, resizable: true, fullscreen: false, vsync: true, stretch: "keep".into(), min_scale: 0.0, icon: String::new() }
+        Window { title: String::new(), width: 1280, height: 720, resizable: true, fullscreen: false, vsync: true, stretch: "keep".into(), min_scale: 0.0, icon: String::new() }
     }
 }
 impl Default for Physics {
