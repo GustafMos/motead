@@ -27,7 +27,7 @@ const MESH: &str = include_str!("../../mote-render/src/shaders/mesh.wgsl");
 const SHADERS: &[(&str, &str, &[&str])] = &[
     ("2D, `fn fragment(in: FragmentIn, color: vec4<f32>) -> vec4<f32>`", CANVAS, &["FragmentIn", "sample_texture", "noise2", "fbm2", "hash2", "sd_box", "sd_ellipse", "sd_triangle", "sd_star", "cover", "over"]),
     ("3D, `fn surface(in: SurfaceIn, base: Surface) -> Surface` and `fn displace(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32>`", MESH, &["SurfaceIn", "Surface", "sample_material"]),
-    ("3D, functions for both", SCENE3D, &["noise3", "fbm3", "hash3"]),
+    ("3D, functions for both", SCENE3D, &["noise3", "fbm3", "hash3", "plane_noise", "plane_fbm", "plane_noise_at", "plane_fbm_at"]),
 ];
 
 /// Structs and functions of the engine's shaders that a project shader may use, by name.

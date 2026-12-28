@@ -3,6 +3,7 @@
 
 use crate::gpu::{color_attachment, color_pass, entry, DataTexture, Gpu, Stream, Target, DEPTH, SCREEN};
 use crate::meshes::{MaterialId, MeshId, Meshes};
+use crate::noise::Noise;
 use crate::scene3d::{REVEALS, Camera, Draw, Env, Frustum, MeshInst, Scene3d, SpriteInst};
 use crate::shader::{engine_module, ShaderId};
 use crate::textures::Textures;
