@@ -233,7 +233,7 @@ fn plist(job: &Job) -> String {
         ("NSLocalNetworkUsageDescription", "To play with others in the same network.".into()),
     ];
     let mut rows = rows.to_vec();
-    if mote_core::assets::DirAssets(job.root.into()).scan().keys().any(|f| f.ends_with(".cs") && std::fs::read_to_string(job.root.join(f)).is_ok_and(|t| t.contains("VoiceChat."))) {
+    if mote_runtime::assets::DirAssets(job.root.into()).scan().keys().any(|f| f.ends_with(".cs") && std::fs::read_to_string(job.root.join(f)).is_ok_and(|t| t.contains("VoiceChat."))) {
         // Without this, macOS ends a program that opens the microphone.
         rows.push(("NSMicrophoneUsageDescription", "To talk with the people you play with.".into()));
     }
