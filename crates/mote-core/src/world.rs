@@ -1309,7 +1309,10 @@ impl World {
                 return r;
             }
         }
-        if self.unseen && func.starts_with("audio.") {
+        if self.unseen && func == "voice_chat.state" {
+            return Ok(crate::net::Voice::default().to_value());
+        }
+        if self.unseen && (func.starts_with("audio.") || func.starts_with("voice_chat.")) {
             return Ok(Value::Nil);
         }
         let names: Vec<_> = self.global_defs().iter().map(|g| g.name).collect();
@@ -1607,6 +1610,7 @@ impl World {
 
     /// Replace the main scene at the end of this tick.
     pub fn change_scene(&mut self, path: &str) -> Result<(), String> {
+        crate::busy::expect_load();
         self.load_scene(path)?;
         self.pending_scene = Some(path.into());
         Ok(())
@@ -1659,7 +1663,7 @@ impl World {
 
         let scripted = self.scripted_nodes();
         if let Some(h) = self.host.clone() {
-            for e in self.input.events.clone().into_iter().filter(|e| !matches!(e, InputEvent::Screen { .. } | InputEvent::Service { .. } | InputEvent::Order(_) | InputEvent::Waiting | InputEvent::Link(_))) {
+            for e in self.input.events.clone().into_iter().filter(|e| !matches!(e, InputEvent::Screen { .. } | InputEvent::Service { .. } | InputEvent::Order(_) | InputEvent::Waiting | InputEvent::Link(_) | InputEvent::Voice(_))) {
                 self.metered("scripts", |w| h.input(w, &scripted, &e));
             }
             self.metered("scripts", |w| h.callback(w, &scripted, Callback::PhysicsProcess, dt));

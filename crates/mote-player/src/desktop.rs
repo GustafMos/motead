@@ -243,6 +243,8 @@ impl App {
         let recipes = Recipes::new(&s, loading.is_some());
         if let Some(l) = &loading {
             recipes.prepare(&game, &mut renderer, l);
+            // What the lists did not know is made beside the game, never in front of the player.
+            renderer.set_background(true);
         }
         let dir = self.root.as_ref().filter(|r| delivered(r).is_none()).map_or_else(|| data_dir(&s.id).join("crashes"), |r| r.join(".mote/crashes"));
         crash::watch(&game, &renderer.adapter(), dir);
@@ -375,6 +377,7 @@ impl ApplicationHandler for App {
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
         let Some(v) = &mut self.view else { return };
         match e {
+            WindowEvent::CloseRequested if !v.play.may_leave() => {}
             WindowEvent::CloseRequested | WindowEvent::Destroyed => el.exit(),
             WindowEvent::RedrawRequested => v.frame(el),
             e => v.event(e),
@@ -630,7 +633,7 @@ impl View {
         }
         self.dress();
         self.display();
-        if self.play.quit() {
+        if self.play.has_left() || self.play.quit() && (self.play.is_scripted() || self.play.may_leave()) {
             self.save_report();
             el.exit();
         }

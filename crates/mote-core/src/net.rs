@@ -71,6 +71,34 @@ impl Link {
     }
 }
 
+/// What a computer knows about the voice chat. Never part of the shared game.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Voice {
+    /// This player has turned it on.
+    pub on: bool,
+    /// Others can hear this player right now.
+    pub talking: bool,
+    /// How loud the microphone is, 0..10. 0 while it is not listened to.
+    pub level: u8,
+    /// Seats of those who are heard now.
+    pub speaking: Vec<u8>,
+    /// Seats of the others who have voice chat on. Nobody else hears this player.
+    pub with: Vec<u8>,
+    /// What is wrong with the microphone, for the player.
+    pub text: String,
+}
+
+impl Voice {
+    pub fn to_value(&self) -> Value {
+        let seats = |l: &[u8]| Value::from(l.iter().map(|s| Value::from(*s as i64)).collect::<Vec<_>>());
+        BTreeMap::from([
+            ("on".to_string(), self.on.into()), ("talking".into(), self.talking.into()), ("level".into(), (self.level as i64).into()),
+            ("speaking".into(), seats(&self.speaking)), ("with".into(), seats(&self.with)), ("text".into(), self.text.as_str().into()),
+        ]).into()
+    }
+}
+
 /// Something a player wants to happen in the shared game: a method with the attribute `[Order]`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Order {

@@ -21,6 +21,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "tree.set_time_scale", sig: "(scale: Float)", doc: "Slow motion below 1, fast forward above." },
     GlobalDef { name: "tree.set_detail", sig: "(level: Int)", doc: "How much of the 3D picture is drawn: 0 everything, 4 the least; -1 (the default) as the computer allows." },
     GlobalDef { name: "tree.switch_fullscreen", sig: "()", doc: "From a window to the full screen or back, as F11 does. The next start remembers it. Without a window nothing happens." },
+    GlobalDef { name: "tree.expect_load", sig: "()", doc: "Say that the player is about to wait, for a new world or a long way: if pictures then stop coming, the loading screen covers it. Changing scenes and loading a saved game say so by themselves." },
     GlobalDef { name: "display.screens", sig: "() -> List", doc: "The screens of this computer from left to right, each with name, width, height, hertz and main. It looks again with every call, so what was plugged in shows a moment later. Empty without a window. Like everything of `display` it differs between computers: only for a settings page, never for the rules of a game." },
     GlobalDef { name: "display.get_screen", sig: "() -> Str", doc: "The name of the chosen screen, also while it is unplugged. Empty: where the system puts the window." },
     GlobalDef { name: "display.set_screen", sig: "(name: Str)", doc: "Move the window to a screen. The next start remembers it, as with everything of `display`. While it is unplugged the window is where the system puts it." },
@@ -496,6 +497,10 @@ pub(crate) fn call_global(w: &mut World, func: &str, args: Args) -> CallResult {
                 _ => d.max_fps = crate::display::limit(a[0].as_i64().clamp(0, 1000) as u32),
             }
             d.asked = true;
+            Value::Nil
+        }
+        "tree.expect_load" => {
+            crate::busy::expect_load();
             Value::Nil
         }
         "tree.quit" => {

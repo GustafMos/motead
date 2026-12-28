@@ -59,7 +59,19 @@ pub static COMMANDS: &[Command] = &[
         example: "{}",
         run: |s, a| with(s, |p, s| p.retry(s, a.int("mark").map(|i| i.max(0) as usize)).map(Reply::text)),
     },
-    Command { name: "playtest_report", tool: "playtest", params: &[p("session", "string", "Name of a session's folder, or `last`; without it, all sessions are listed.")], doc: "Read the notes of earlier playtests, to build on them.", example: r#"{"session": "last"}"#, run: report },
+    Command {
+        name: "playtest_report",
+        tool: "playtest",
+        params: &[
+            p("session", "string", "Name of a session's folder, or `last`; without it, all sessions are listed."),
+            p("from", "string", "Recorded tests: every line from this moment, as `1:20`."),
+            p("to", "string", "Up to this moment; a minute after `from` if left out."),
+            p("at", "string", "Recorded tests: the tick of this moment and how to see the game as it was."),
+        ],
+        doc: "Read the notes of earlier playtests, to build on them. A recorded test answers with a short summary first: what the player said and did, their answers at the end and pictures from random moments.",
+        example: r#"{"session": "last"}"#,
+        run: report,
+    },
 ];
 
 fn with(s: &mut Session, f: impl FnOnce(&mut Playtest, &mut Session) -> Result<Reply, String>) -> Result<Reply, String> {
@@ -96,6 +108,20 @@ fn report(s: &mut Session, a: &Args) -> Result<Reply, String> {
             return Err(format!("no session `{name}`. There are: {}", all.join(", ")));
         }
         let file = super::folder(&root).join(name);
+        if file.join("actions.jsonl").is_file() {
+            use super::digest;
+            let (from, to, at) = (a.text("from"), a.text("to"), a.text("at"));
+            return Ok(Reply::text(if !at.is_empty() {
+                digest::at(&file, digest::seconds(at)?)
+            } else if !from.is_empty() || !to.is_empty() {
+                let from = if from.is_empty() { 0.0 } else { digest::seconds(from)? };
+                digest::window(&file, from, if to.is_empty() { from + 60.0 } else { digest::seconds(to)? })
+            } else if s.playtest.as_ref().is_some_and(|p| p.store.dir == file) {
+                digest::summary(&file)
+            } else {
+                digest::write(&file)
+            }));
+        }
         // The present session is ahead of its file.
         let mut t = match &s.playtest {
             Some(p) if p.store.dir == file => p.page(),

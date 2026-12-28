@@ -129,6 +129,9 @@ fn open(job: &mut Job, target: &str, has_scripts: bool) -> Result<(), String> {
         let to = there.join(name);
         std::fs::create_dir_all(to.parent().unwrap_or(&there)).and_then(|()| std::fs::File::create(&to)).map_err(|e| format!("{}: {e}", to.display())).and_then(|mut f| data.write(&mut f))?;
     }
+    if job.options.recorded {
+        write(&there.join(".mote/recorded"), "")?;
+    }
     if has_scripts {
         let rid = if target == "windows" { "win-x64".into() } else { project::host_rid() };
         bring_dotnet(job, &rid, true)?;
@@ -232,6 +235,11 @@ fn plist(job: &Job) -> String {
         // macOS shows this when a game looks for others in the same house.
         ("NSLocalNetworkUsageDescription", "To play with others in the same network.".into()),
     ];
+    let mut rows = rows.to_vec();
+    if mote_runtime::assets::DirAssets(job.root.into()).scan().keys().any(|f| f.ends_with(".cs") && std::fs::read_to_string(job.root.join(f)).is_ok_and(|t| t.contains("VoiceChat."))) {
+        // Without this, macOS ends a program that opens the microphone.
+        rows.push(("NSMicrophoneUsageDescription", "To talk with the people you play with.".into()));
+    }
     let rows: String = rows.iter().map(|(k, v)| format!("  <key>{k}</key><string>{v}</string>\n")).collect();
     format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n{rows}  <key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n")
 }

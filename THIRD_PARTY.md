@@ -27,6 +27,10 @@ no file of it. The names of its functions and the layout of its messages come fr
 [steamworks-rs](https://github.com/Noxime/steamworks-rs) (MIT or Apache-2.0), whose code is not used. Mote is not
 made or endorsed by Valve.
 
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) by the ggml authors (MIT) with the
+[Whisper](https://github.com/openai/whisper) models by OpenAI (MIT) writes down what was said in a recorded test. It is a program of its
+own on the developer's computer; `mote transcribe --get` fetches it from its authors.
+
 ## Methods, written anew here
 
 - [WaveFunctionCollapse](https://github.com/mxgmn/WaveFunctionCollapse) by Maxim Gumin (2016): the idea behind
@@ -49,5 +53,9 @@ Cargo fetches these when the engine is built; they are not in this repository.
 
 [iroh](https://github.com/n0-computer/iroh) by n0 (MIT or Apache-2.0) connects players over the internet. Its public relays are used
 only by games that ask for `internet: true`, and only until they name their own ([docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)).
+
+[kodecs-opus](https://crates.io/crates/kodecs-opus) (BSD-3-Clause) packs voices for the voice chat. It is a port of
+[libopus](https://opus-codec.org) by Xiph.Org, Skype, Octasic and others to Rust. The patents on Opus are
+[licensed free of charge](https://opus-codec.org/license/) to everybody, also for commercial use.
 
 `symphonia` (MPL-2.0) is used unchanged; who changes its files has to publish those files.

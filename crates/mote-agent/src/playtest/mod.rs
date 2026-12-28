@@ -10,9 +10,15 @@ pub mod changes;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod claude;
 mod commands;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod digest;
 mod link;
 mod notes;
 pub(crate) mod overlay;
+#[cfg(not(target_arch = "wasm32"))]
+mod record;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod speech;
 mod store;
 mod talk;
 mod time;
@@ -54,11 +60,19 @@ pub struct PlaytestOptions {
     /// Nobody asked for a playtest yet: no greeting, `claude` starts only with the first message, and
     /// a session in which nothing was said, marked or changed leaves no notes.
     pub quiet: bool,
+    /// A recorded test from the first moment: every action, values and pictures at random moments on one
+    /// clock, and a few questions when the player leaves. See `record.rs`.
+    pub record: bool,
+    /// The recorded test has the player's voice too.
+    pub mic: bool,
+    /// Longest time between two of the pictures at random moments, in seconds; they come after a third of it at
+    /// the earliest.
+    pub pictures: f64,
 }
 
 impl Default for PlaytestOptions {
     fn default() -> Self {
-        PlaytestOptions { claude: true, program: None, model: "claude-opus-5-6".into(), name: String::new(), farewell: 20.0, quiet: false }
+        PlaytestOptions { claude: true, program: None, model: "claude-opus-5-6".into(), name: String::new(), farewell: 20.0, quiet: false, record: false, mic: true, pictures: 60.0 }
     }
 }
 
@@ -127,6 +141,8 @@ struct Target {
 enum Shot {
     Mark(usize),
     Message,
+    /// At a moment that nobody chose, into the named file.
+    Random(String),
 }
 
 struct Rewind {
@@ -162,6 +178,16 @@ pub struct Playtest {
 
     // What the overlay shows.
     open: bool,
+    /// The chat has been opened, so its other keys are the tools' too.
+    engaged: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    rec: Option<record::Recording>,
+    /// The questions at the end are on screen, and whether they are done with.
+    form: bool,
+    left: bool,
+    questions: Vec<String>,
+    answers: Vec<String>,
+    rating: u64,
     noting: Option<usize>,
     inspecting: bool,
     target: Option<Target>,
@@ -252,6 +278,14 @@ impl Playtest {
             asked: String::new(),
             t: 0.0,
             open: false,
+            engaged: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            rec: None,
+            form: false,
+            left: false,
+            questions: vec![],
+            answers: vec![],
+            rating: 0,
             noting: None,
             inspecting: false,
             target: None,
@@ -300,9 +334,18 @@ impl Playtest {
             o,
         };
         p.load_settings(s);
+        #[cfg(not(target_arch = "wasm32"))]
+        if p.o.record {
+            let off = s.game.root().and_then(|r| std::fs::read_to_string(r.join(".mote/playtest.json")).ok()).and_then(|t| serde_json::from_str::<Json>(&t).ok()).is_some_and(|j| j["mic_off"] == true);
+            p.rec = Some(record::Recording::new(s, p.o.mic && !off, p.o.pictures));
+            p.help_until = 0.0;
+            p.questions = talk::questions(s);
+            p.answers = vec![String::new(); p.questions.len()];
+            p.banner(if p.o.mic && !off { "This test is recorded: your actions and your voice. F10 turns the microphone off." } else { "This test is recorded: your actions, no voice. F10 turns the microphone on." }, 8.0);
+        }
         s.game.take_applied();
         s.game.take_abandoned();
-        p.store.put(Job::Append("session.jsonl".into(), json!({"game": settings.name, "version": settings.version, "started": p.notes.started, "tick": s.game.world.tick}).to_string() + "\n"));
+        p.store.put(Job::Append("session.jsonl".into(), json!({"game": settings.name, "version": settings.version, "started": p.notes.started, "tick": s.game.world.tick, "rate": s.game.world.settings.tick_rate}).to_string() + "\n"));
         Ok(p)
     }
 
@@ -316,7 +359,14 @@ impl Playtest {
     fn save_settings(&self, s: &Session) {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(r) = s.game.root() {
-            let _ = std::fs::create_dir_all(r.join(".mote")).and_then(|_| std::fs::write(r.join(".mote/playtest.json"), json!({"stay_paused": self.pausing}).to_string()));
+            // The choice about the microphone stays as it is outside a recorded test.
+            let file = r.join(".mote/playtest.json");
+            let mut j = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Json>(&t).ok()).unwrap_or_else(|| json!({}));
+            j["stay_paused"] = json!(self.pausing);
+            if let Some(rec) = &self.rec {
+                j["mic_off"] = json!(!rec.wants_mic);
+            }
+            let _ = std::fs::create_dir_all(r.join(".mote")).and_then(|_| std::fs::write(file, j.to_string()));
         }
         let _ = s;
     }
@@ -330,11 +380,12 @@ impl Playtest {
     }
     /// The overlay needs a visible, free mouse pointer, also when the game has captured it.
     pub fn wants_pointer(&self) -> bool {
-        self.open || self.inspecting || self.noting.is_some()
+        self.open || self.inspecting || self.noting.is_some() || self.form
     }
     /// A text field has focus: allow IME and send typed text.
     pub fn wants_text(&self) -> bool {
-        (self.open || self.noting.is_some()) && matches!(self.ui.focused().as_str(), "say" | "note")
+        let focused = self.ui.focused();
+        (self.open || self.noting.is_some()) && matches!(focused.as_str(), "say" | "note") || self.form && focused.starts_with("answer-")
     }
     /// Text copied in the overlay, for the system clipboard.
     pub fn take_copied(&mut self) -> Option<String> {
@@ -351,6 +402,10 @@ impl Playtest {
     /// Give every window event here first, in design pixels. True: the overlay used it.
     pub fn event(&mut self, s: &mut Session, e: &InputEvent) -> bool {
         let used = self.take_event(s, e);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (false, Some(rec)) = (used, &mut self.rec) {
+            rec.input(s, &mut self.store, e, self.mouse);
+        }
         // At once, so that no tick runs between a key and its effect.
         self.hold(s);
         used
@@ -362,8 +417,20 @@ impl Playtest {
         }
         self.track(e);
         let mine = self.wants_pointer();
+        #[cfg(not(target_arch = "wasm32"))]
+        let others = self.rec.is_some() && self.o.quiet && !self.engaged;
+        #[cfg(target_arch = "wasm32")]
+        let others = false;
         match e {
-            InputEvent::Key { key, pressed } if matches!(key.as_str(), "F1" | "F2" | "F3" | "F4" | "F5") => {
+            #[cfg(not(target_arch = "wasm32"))]
+            InputEvent::Key { key, pressed } if key == "F10" && self.rec.is_some() => {
+                if *pressed {
+                    self.switch_microphone(s);
+                }
+                return true;
+            }
+            // In a recorded test these are the game's until the player has opened the chat.
+            InputEvent::Key { key, pressed } if matches!(key.as_str(), "F1" | "F2" | "F3" | "F4" | "F5") && !self.form && (key == "F1" || !others) => {
                 self.hotkey(s, key, *pressed);
                 return true;
             }
@@ -385,7 +452,9 @@ impl Playtest {
         }
         match e {
             InputEvent::Key { key, pressed: true } if key == "Escape" => {
-                if self.noting.is_some() {
+                if self.form {
+                    self.answered(s, true);
+                } else if self.noting.is_some() {
                     self.end_note("");
                 } else if self.open {
                     self.close(s);
@@ -472,6 +541,8 @@ impl Playtest {
         let c = (s.game.options.clock)();
         self.t += dt;
         self.tick = s.game.world.tick;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.record(s);
         self.frame_time(s, dt);
         self.take_shots(s);
         for (id, small) in self.store.pictures() {
@@ -516,6 +587,64 @@ impl Playtest {
         self.cost.push_back(ms);
     }
 
+    /// The part of a recorded test that happens between frames.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn record(&mut self, s: &mut Session) {
+        let Some(rec) = &mut self.rec else { return };
+        // One clock for everything, the voice too.
+        self.t = rec.now();
+        rec.microphone(&mut self.store, self.t, s.game.world.tick);
+        if let Some(e) = rec.trouble.take() {
+            self.toast("bad", "", format!("No voice: {e}"), "", 8.0);
+        }
+        let Some(rec) = &mut self.rec else { return };
+        if rec.update(s, &mut self.store, self.t) && s.renderer.is_some() && self.shots.is_empty() {
+            let shot = rec.pictured(s, &mut self.store, self.t);
+            self.next_id += 1;
+            self.shots.push((self.next_id, shot));
+            // Reading the picture back is no stutter of the game's.
+            self.calm_from = self.t + 0.5;
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn switch_microphone(&mut self, s: &mut Session) {
+        let tick = s.game.world.tick;
+        let Some(rec) = &mut self.rec else { return };
+        rec.wants_mic = !rec.wants_mic;
+        rec.microphone(&mut self.store, rec.now(), tick);
+        let on = rec.wants_mic;
+        self.save_settings(s);
+        self.toast("", "", if on { "Microphone on: your voice is recorded" } else { "Microphone off" }, "F10", 3.0);
+    }
+
+    /// The player wants to leave. True: there are questions first, and the game stays until [`Playtest::left`].
+    /// A second try to leave does not ask again.
+    pub fn closing(&mut self, s: &mut Session) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.rec.is_some() && !self.form && !self.left {
+            (self.open, self.inspecting, self.noting, self.form) = (false, false, None, true);
+            self.toasts.clear();
+            self.ui.focus("answer-0");
+            self.hold(s);
+            return true;
+        }
+        let _ = s;
+        false
+    }
+    /// The questions are done with: the game may close.
+    pub fn left(&self) -> bool {
+        self.left
+    }
+
+    fn answered(&mut self, s: &mut Session, skipped: bool) {
+        let answers: Vec<Json> = self.questions.iter().zip(&self.answers).map(|(q, a)| json!({"q": q, "a": a.trim()})).collect();
+        let skipped = skipped && self.rating == 0 && self.answers.iter().all(|a| a.trim().is_empty());
+        let rating = (self.rating > 0).then_some(self.rating);
+        self.store.put(Job::Write("feedback.json".into(), json!({"t": self.t, "tick": s.game.world.tick, "skipped": skipped, "rating": rating, "answers": answers}).to_string().into_bytes()));
+        (self.form, self.left) = (false, true);
+    }
+
     /// For the last argument of `Game::draw`.
     /// The picture that is being drawn is one for the notes: no tool may be in it. Ask after [`Playtest::overlay`].
     pub fn wants_clean(&self) -> bool {
@@ -557,7 +686,16 @@ impl Playtest {
     pub fn finish(&mut self, s: &mut Session) {
         self.live_edits(s);
         #[cfg(not(target_arch = "wasm32"))]
-        if self.o.quiet && self.lines.is_empty() && self.changes.is_empty() && self.notes.marks.is_empty() {
+        if self.form {
+            // Left without the button: what was typed still counts.
+            self.answered(s, true);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(rec) = &mut self.rec {
+            rec.stop(&mut self.store, s.game.world.tick);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.o.record && self.o.quiet && self.lines.is_empty() && self.changes.is_empty() && self.notes.marks.is_empty() {
             self.store.close();
             let _ = std::fs::remove_dir_all(&self.store.dir);
             return;
@@ -574,11 +712,20 @@ impl Playtest {
         self.store.put(Job::Append("session.jsonl".into(), json!({"t": self.t, "kind": "end", "summary": self.notes.summary, "changes": self.changes.iter().map(ChangeSet::json).collect::<Vec<_>>(), "scenes": facts.scenes, "deaths": facts.deaths, "frames": facts.frames}).to_string() + "\n"));
         self.save_page();
         self.store.close();
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.rec.is_some() {
+            digest::write(&self.store.dir);
+            speech::behind(&self.store.dir);
+        }
     }
 
     // ------------------------------------------------------------ what is on screen
 
     fn shown(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.rec.is_some() {
+            return true;
+        }
         self.open || self.inspecting || self.noting.is_some() || !self.toasts.is_empty() || self.banner.is_some() || self.link.busy.is_some() || self.t < self.help_until
     }
 
@@ -614,8 +761,23 @@ impl Playtest {
             "banner": banner, "help": self.t < self.help_until && !self.open && self.noting.is_none() && !self.inspecting, "noting": self.noting, "inspect": inspect, "box": rect,
             "trouble": self.link.trouble, "signed_out": self.link.signed_out && self.link.trouble.is_some(), "together": s.game.before_a_change(), "attached": self.target.as_ref().map(|t| t.path.clone()), "pausing": self.pausing,
             "placeholder": if self.link.busy.is_some() { "Say more" } else { "Talk to Claude" },
+            "rec": self.recorded(), "form": self.form.then(|| json!({
+                "rates": (1..=5).map(|n| json!({"n": n, "on": if self.rating == n { "on" } else { "" }})).collect::<Vec<_>>(),
+                "questions": self.questions.iter().enumerate().map(|(i, q)| json!({"i": i, "q": q})).collect::<Vec<_>>(),
+            })),
             "dictate": if cfg!(windows) { "press Win+H and talk" } else if cfg!(target_os = "macos") { "press the microphone key, or Control twice" } else { "use the dictation of your system" },
         })
+    }
+
+    /// The sign that a recorded test is running, with a level of three steps for the microphone.
+    fn recorded(&self) -> Option<Json> {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.rec.as_ref().map(|r| {
+            let level = r.level();
+            json!({"mic": level.is_some(), "level": level.map_or(0, |l| if l > 0.2 { 3 } else if l > 0.05 { 2 } else if l > 0.01 { 1 } else { 0 })})
+        });
+        #[cfg(target_arch = "wasm32")]
+        None
     }
 
     fn toast(&mut self, kind: &'static str, from: &'static str, text: impl Into<String>, hint: &'static str, seconds: f64) {
@@ -648,6 +810,15 @@ impl Playtest {
                 self.pausing = v.as_bool();
                 self.save_settings(s);
             }
+            Act::Change(id, v) if id.starts_with("answer-") => {
+                if let Some(a) = id["answer-".len()..].parse::<usize>().ok().and_then(|i| self.answers.get_mut(i)) {
+                    *a = v.as_str().into();
+                }
+            }
+            Act::Click(id) if id.starts_with("rate-") => self.rating = id["rate-".len()..].parse().unwrap_or(0),
+            Act::Click(id) if id == "leave" || id == "skip" => self.answered(s, id == "skip"),
+            #[cfg(not(target_arch = "wasm32"))]
+            Act::Click(id) if id == "microphone" => self.switch_microphone(s),
             Act::Submit(id, text) if id == "say" => self.send(s, &text),
             Act::Submit(id, text) if id == "note" => self.end_note(&text),
             Act::Click(id) => match id.as_str() {
@@ -708,6 +879,11 @@ impl Playtest {
             let file = match why {
                 Shot::Mark(n) => format!("shots/mark-{n}.png"),
                 Shot::Message => format!("shots/message-{id}.png"),
+                Shot::Random(file) => {
+                    // Only for later reading, so no small copy is made or kept.
+                    self.store.put(Job::Keep(file, mote_render::Image { width: image.width, height: image.height, rgba: image.rgba.clone() }));
+                    continue;
+                }
             };
             if let Shot::Mark(n) = why {
                 if let Some(m) = self.notes.marks.iter_mut().find(|m| m.id == n) {
