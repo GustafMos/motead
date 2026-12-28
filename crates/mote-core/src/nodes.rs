@@ -630,6 +630,7 @@ GeometryInstance3D: Node3D {
         "Material, inline or a `.mat` file. See the `material` resource." material: Map = map(), Resource("material");
         "Cast shadows." cast_shadow: Bool = true;
         "Not drawn beyond this distance; 0 means always drawn." visibility_range_end: Float = 0.0;
+        "For places that a `Shroud3D` shows only as a memory: `both` is drawn there too, `now` is left out because it came later, such as rubble, and `once` is drawn nowhere else, such as a house as it stood before." era: Str = "both", Enum(&["both", "now", "once"]);
         "Above 1 keeps detail for longer when a model gets small, below 1 drops it sooner. See `render.model_error` in mote.toml." lod_bias: Float = 1.0;
     }
 }
@@ -865,6 +866,21 @@ SpotLight3D: Light3D {
 WorldEnvironment: Node {
     props {
         "Settings, inline or a `.env` file. See the `environment` resource." environment: Map = map(), Resource("environment");
+    }
+}
+
+"Fog of war: hides the land around itself that a side does not know, and dims what it does not see now. Scripts say who looks around with `shroud.look`, see SHROUD.md. The first one in the scene counts."
+Shroud3D: Node3D {
+    props {
+        "Whose view is shown." side: Int = 0;
+        "How much of it there is; 0 shows everything." strength: Float = 1.0, Range(0.0, 1.0);
+        "Color of the drifting clouds over what nobody knows." unknown_color: Color = rgba(0.16, 0.17, 0.195, 1.0);
+        "Light that is left on what was seen before and is not in sight." seen_light: Float = 0.5, Range(0.0, 2.0);
+        "Color that is left there." seen_saturation: Float = 0.45, Range(0.0, 1.0);
+        "Tint of what is only remembered. It has a light of its own, whatever the hour." memory_color: Color = rgba(1.0, 0.9, 0.74, 1.0);
+        "How bright that light is." memory_light: Float = 0.8, Range(0.0, 100.0);
+        "Color that things keep in it." memory_saturation: Float = 0.5, Range(0.0, 1.0);
+        "The borders between all of these fade over about twice so many metres." fray: Float = 5.0, Range(0.0, 50.0);
     }
 }
 

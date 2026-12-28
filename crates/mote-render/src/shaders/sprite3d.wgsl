@@ -121,6 +121,7 @@ fn fs_main(v: Out) -> @location(0) vec4<f32> {
     let c = picture(v);
     if c.a < 0.004 { discard; }
     var rgb = c.rgb * v.light;
+    shown = known(v.world + g.origin.xyz);
     var alpha = c.a;
     if (v.info.x & 16u) != 0u {
         let behind = scene_depth(v.pos.xy * g.viewport.zw) - view_depth(v.world);
@@ -137,8 +138,10 @@ fn fs_main(v: Out) -> @location(0) vec4<f32> {
         rgb = direct_light(s, v.world, s.n, v.pos.xy, view_depth(v.world)) + ambient_light(s, 0.95, 1.0);
     }
     if (v.info.x & 4u) != 0u {
-        return vec4<f32>(rgb * alpha * (1.0 - fog_amount(v.world)), 0.0);
+        return vec4<f32>(rgb * alpha * (1.0 - fog_amount(v.world)) * max(shown.sight, shown.seen * 0.4), 0.0);
     }
+    // Smoke and rain are of this moment: out of sight there is only little of them.
+    alpha *= max(shown.sight, shown.seen * 0.5);
     return vec4<f32>(fogged(rgb, v.world, 1.0) * alpha, alpha);
 }
 

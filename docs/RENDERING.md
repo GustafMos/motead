@@ -145,7 +145,8 @@ On a model of a file, `"keep": true` leaves its colors and images as they are an
 
 Colors are linear here. `SurfaceIn`: `world_position`, `local_position`, `normal`, `view`, `uv`,
 `color`, `screen_uv`, `depth`, `time`, `custom` (values of the instance), `mark` (see `Land.Mark`). `Surface`: `albedo`, `alpha`, `metallic`, `roughness`, `normal`,
-`emission`, `occlusion`, `specular`, `veil`. Helpers: `noise3`, `fbm3`, `hash3`, `plane_noise`, `plane_fbm`.
+`emission`, `occlusion`, `specular`, `veil`, `unshrouded`. Helpers: `noise3`, `fbm3`, `hash3`, `plane_noise`, `plane_fbm`,
+and `dreamt()` for places under a fog of war that are only remembered (`SHROUD.md`).
 
 Noise is costly when a graphics card works it out for every pixel, so `noise3` and the two in the plane look it up in
 textures drawn once at the start. One look-up each: prefer them to noise of your own made from `hash3`. `plane_noise(p)`

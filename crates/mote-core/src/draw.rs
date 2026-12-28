@@ -106,6 +106,22 @@ pub struct Made {
     /// The lowest and the highest corner of a box in the mesh through which nobody can see. What stands wholly behind it is
     /// not drawn.
     pub solid: Option<[glam::Vec3; 2]>,
+    /// `GeometryInstance3D.era` of this one: 0 both, 1 now, 2 once.
+    pub era: u32,
+}
+
+/// What one side knows of the land around a place, for `Shroud3D`.
+#[derive(Clone)]
+pub struct Shrouded {
+    /// Where the first cell begins in the world.
+    pub corner: glam::Vec3,
+    /// Metres along the side of a cell, and how many there are along x and along z.
+    pub cell: f32,
+    pub size: u32,
+    /// Four bytes for each: in sight, seen before, remembered, and one that is free.
+    pub cells: Arc<Vec<u8>>,
+    /// Another one whenever a cell changed.
+    pub version: u64,
 }
 
 /// How a group mixes with what is behind it.

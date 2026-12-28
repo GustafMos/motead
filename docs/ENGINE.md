@@ -24,6 +24,7 @@ Read this first. It explains how the engine is put together and which file to op
 | `mote-physics` | 2D and 3D physics (Rapier), character movement, areas, rays, joints, navigation, mouse picking. |
 | `mote-crowd` | Thousands of units on foot: shared paths, avoidance, sight, walls and gates. See `CROWD.md`. |
 | `mote-land` | Landscapes of tens of kilometres from a recipe and a seed, loaded around people, and everyone in them. See `LAND.md`. |
+| `mote-shroud` | Fog of war: what each side sees, has seen and remembers. See `SHROUD.md`. |
 | `mote-collapse` | Wave function collapse: fills cells with tiles whose sides fit, tells what fits in one. See `COLLAPSE.md`. |
 | `mote-text` | Fonts, shaping, wrapping, glyph atlas. |
 | `mote-ui` | HTML and CSS game UI: parsing, cascade, layout, transitions, focus, input, draw list. |
