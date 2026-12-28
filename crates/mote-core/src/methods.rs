@@ -566,3 +566,17 @@ impl World {
         }
     }
 }
+
+/// Godot's name, or the C# one, for what the engine calls differently. Agents know those names best.
+pub fn godot_name(name: &str) -> Option<&'static str> {
+    let plain = name.rsplit('.').next().unwrap_or(name).replace('_', "").to_lowercase();
+    Some(match plain.as_str() {
+        "reloadcurrentscene" => "tree.reload_scene",
+        "changescenetofile" | "changescenetopacked" => "tree.change_scene",
+        "configfile" | "fileaccess" => "user_data.set",
+        "resourcesaver" | "savegame" => "save.write",
+        "randirange" => "random.int",
+        "randfrange" => "random.float",
+        _ => return None,
+    })
+}

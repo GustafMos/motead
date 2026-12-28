@@ -354,7 +354,7 @@ fn save_node(s: &mut Session, a: &Args) -> Result<Reply, String> {
         let list = tuned(&s.game.world, id);
         for w in want.iter().filter(|w| **w != "*" && id == root && !list.iter().any(|t| t.0 == **w)) {
             if s.game.world.get(id, w).is_none() {
-                return Err(format!("{} has no property `{w}`", show::name(&s.game.world, id)));
+                return Err(format!("{n} has no property `{w}`; `inspect node={n} all=true` lists them", n = show::name(&s.game.world, id)));
             }
             out.push(format!("{}.{w} is already what the file says", show::name(&s.game.world, id)));
         }

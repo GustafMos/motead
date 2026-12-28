@@ -116,7 +116,26 @@ fn find_root(given: Option<PathBuf>) -> Result<PathBuf, String> {
     if given.is_some() {
         return if from.join("mote.toml").is_file() { Ok(from) } else { Err(format!("{} is not a Mote project: it has no mote.toml", from.display())) };
     }
-    from.ancestors().find(|d| d.join("mote.toml").is_file()).map(Path::to_path_buf).ok_or("no mote.toml here or above; change into a project, name it with --project <dir>, or make one with `mote new <dir>`".into())
+    from.ancestors().find(|d| d.join("mote.toml").is_file()).map(Path::to_path_buf).ok_or_else(|| match projects_below(&from).as_slice() {
+        [] => "no mote.toml here or above; change into a project, name it with --project <dir>, or make one with `mote new <dir>`".into(),
+        found => format!("no mote.toml here or above. There are projects below: {}. Change into one, or add `--project {}`", found.join(", "), found[0]),
+    })
+}
+
+/// Folders up to three levels down that hold a game, for whoever stands at the top of a repository.
+fn projects_below(top: &Path) -> Vec<String> {
+    let (mut found, mut todo) = (vec![], vec![(top.to_path_buf(), 0)]);
+    while let Some((dir, depth)) = todo.pop() {
+        if depth > 0 && dir.join("mote.toml").is_file() {
+            found.push(dir.strip_prefix(top).unwrap_or(&dir).display().to_string());
+        } else if depth < 3 {
+            let below = std::fs::read_dir(&dir).into_iter().flatten().flatten().take(200);
+            todo.extend(below.filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.') || n == "target" || n == "node_modules")).map(|p| (p, depth + 1)));
+        }
+    }
+    found.sort();
+    found.truncate(8);
+    found
 }
 
 // ------------------------------------------------------------ mote do
@@ -617,6 +636,10 @@ fn new(a: &[String]) -> Res {
     for (f, data) in COMMON.iter().chain(files) {
         let text = String::from_utf8_lossy(data).replace("{TITLE}", &title).replace("{ID}", if id.is_empty() { "game" } else { &id });
         write(if *f == "gitignore" { ".gitignore" } else { f }, text.as_bytes())?;
+    }
+    // The first build would write it, as a new file that nobody asked for in the middle of some other work.
+    if files.iter().any(|(f, _)| f.ends_with(".cs")) {
+        write("Game.csproj", include_bytes!("../../../csharp/template/Game.csproj"))?;
     }
     let me = std::env::current_exe().ok();
     let on_path = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(if cfg!(windows) { "mote.exe" } else { "mote" }).is_file()));

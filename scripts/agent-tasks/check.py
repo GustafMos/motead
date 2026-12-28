@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Say whether a task is done in a folder that setup.py made: exit code 0 and `pass`, or `fail` and why.
+
+    check.py <task> <folder>"""
+import pathlib, shutil, subprocess, sys, tempfile
+
+task, out = sys.argv[1], pathlib.Path(sys.argv[2])
+work = pathlib.Path(tempfile.mkdtemp())
+game = work / "pond"
+shutil.copytree(out / "games" / "pond", game, ignore=shutil.ignore_patterns("tests", ".mote", "bin", "obj"))
+(game / "tests").mkdir()
+
+
+def test(text):
+    (game / "tests" / "check.test").write_text(text)
+    run = subprocess.run(["mote", "test"], cwd=game, capture_output=True, text=True, timeout=600)
+    return run.returncode == 0, run.stdout[-1500:]
+
+
+def done(ok, why=""):
+    shutil.rmtree(work, ignore_errors=True)
+    print("pass" if ok else "fail\n" + why)
+    sys.exit(0 if ok else 1)
+
+
+if task == "ledge":
+    # From the first ledge onto the second, with any of several ways to press the keys.
+    log = ""
+    for walk in (0, 8, 16, 24, 32):
+        for hold in (25, 45):
+            ok, log = test(f"""test "reaches"
+set Player.position = [500, 500]
+play wait 30
+play {f'right {walk}; ' if walk else ''}right+jump {hold}; right 20
+until Player.is_on_floor() max 120
+expect Player.position.y < Ledge2.position.y - 30 && Player.position.x > Ledge2.position.x - 140
+""")
+            if ok:
+                done(True)
+    done(False, log)
+elif task == "twice":
+    done(*test("""test "each coin counts once"
+set Player.position = [1060, 600]
+play right 40
+play wait 30
+expect count("coins") == 2
+expect ui("#score").text == "1 / 3"
+set Player.position = [420, 490]
+play right 30
+play wait 30
+expect count("coins") == 1
+expect ui("#score").text == "2 / 3"
+"""))
+elif task == "keep":
+    # Collect one coin, close the game, open it again.
+    shutil.rmtree(game / "tests")
+    def do(*args):
+        return subprocess.run(["mote", "do", *args], cwd=game, capture_output=True, text=True, timeout=600).stdout
+    do("set", "Player.position=[1060,600]")
+    do("step", "right 40; wait 60")
+    before = do("eval", 'count("coins")', 'ui("#score").text')
+    subprocess.run(["mote", "stop"], cwd=game, capture_output=True)
+    do("step", "wait 30")
+    after = do("eval", 'count("coins")', 'ui("#score").text')
+    subprocess.run(["mote", "stop"], cwd=game, capture_output=True)
+    done("= 2" in before and "1 / 3" in before and "= 2" in after and "1 / 3" in after, before + after)
