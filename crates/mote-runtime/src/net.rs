@@ -148,6 +148,8 @@ impl Game {
             } else {
                 self.advance(std::mem::take(&mut events), true);
             }
+            #[cfg(feature = "view")]
+            self.serve_voices();
             self.serve_saves();
             self.serve_net();
             if !again || (self.options.clock)() - from > CATCH_UP {
@@ -164,6 +166,28 @@ impl Game {
                     None => self.net.carry.push(InputEvent::Link(Box::new(link))),
                 }
             }
+        }
+    }
+
+    /// Carry voices between the network and the voice chat, which has its own thread.
+    #[cfg(feature = "view")]
+    fn serve_voices(&mut self) {
+        let mut s = self.net.session.take();
+        let together = s.as_ref().is_some_and(|s| s.link().on() && s.link().players.iter().filter(|p| p.here).count() > 1);
+        let state = self.audio(|_, a| {
+            let state = a.serve_voice(together);
+            if let Some(s) = &mut s {
+                let came = std::mem::take(&mut s.voices);
+                if let Some(t) = a.talk() {
+                    came.into_iter().for_each(|p| t.take(p));
+                    t.packets().into_iter().for_each(|p| s.say(p));
+                }
+            }
+            state
+        });
+        self.net.session = s;
+        if let Some(v) = state.filter(|v| *v != self.world.input.voice) {
+            self.net.carry.push(InputEvent::Voice(Box::new(v)));
         }
     }
 

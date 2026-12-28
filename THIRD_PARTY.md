@@ -50,4 +50,8 @@ Cargo fetches these when the engine is built; they are not in this repository.
 [iroh](https://github.com/n0-computer/iroh) by n0 (MIT or Apache-2.0) connects players over the internet. Its public relays are used
 only by games that ask for `internet: true`, and only until they name their own ([docs/MULTIPLAYER.md](docs/MULTIPLAYER.md)).
 
+[kodecs-opus](https://crates.io/crates/kodecs-opus) (BSD-3-Clause) packs voices for the voice chat. It is a port of
+[libopus](https://opus-codec.org) by Xiph.Org, Skype, Octasic and others to Rust. The patents on Opus are
+[licensed free of charge](https://opus-codec.org/license/) to everybody, also for commercial use.
+
 `symphonia` (MPL-2.0) is used unchanged; who changes its files has to publish those files.

@@ -20,7 +20,7 @@ const BY_HAND: &[&str] = &[
 /// Element types of lists, which the registry only calls `List`: property or method, C# type.
 const ELEMENTS: &[(&str, &str)] = &[
     ("groups", "string"), ("stylesheets", "string"), ("rows", "string"), ("queue_list", "string"), ("colors", "Color"), ("instance_colors", "Color"), ("clear_view", "Vector3"),
-    ("get_animation_list", "string"), ("get_used_cells", "Vector2"), ("get_overlapping_bodies", "Node#"), ("get_overlapping_areas", "Area#"),
+    ("get_animation_list", "string"), ("get_microphones", "string"), ("get_used_cells", "Vector2"), ("get_overlapping_bodies", "Node#"), ("get_overlapping_areas", "Area#"),
     ("points", "Vector2"), ("polygon", "Vector2"), ("path", "Vector#"),
     ("find_path", "Vector#"), ("shape_overlap", "Node#"), ("point", "Node#"), ("sphere_overlap", "Node#"), ("box_overlap", "Node#"),
     ("ids", "int"), ("positions", "Vector3"), ("states", "int"), ("nearest", "int"), ("near", "int"),

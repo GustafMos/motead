@@ -6,7 +6,7 @@
 //!
 //! `game.rs` rules of playing · `mixer.rs` + `fx.rs` sound · `clip.rs` files and decoding ·
 //! `synth.rs`, `presets.rs`, `music.rs` sound from numbers · `analyze.rs` ears for agents ·
-//! `device.rs` desktop output.
+//! `device.rs` desktop output · `voice/` players who talk to each other.
 
 pub mod analyze;
 pub mod clip;
@@ -18,6 +18,7 @@ pub mod mixer;
 pub mod music;
 mod presets;
 pub mod synth;
+pub mod voice;
 
 pub use analyze::analyze;
 pub use game::Audio;

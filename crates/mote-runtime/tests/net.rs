@@ -466,3 +466,82 @@ fn a_change_ends_the_shared_game() {
     t.run(60);
     assert!(said(&t, 1).1.contains("one of them was changed"), "{:?}", said(&t, 1));
 }
+
+const TALKER: &str = r#"
+public partial class Talker : Node
+{
+    [Local] public bool On, Key;
+    [Local] public string Seen = "";
+    int _beats;
+    public override void _PhysicsProcess(double delta)
+    {
+        Chat();
+        if (!Net.Waiting()) _beats++;
+    }
+    [Local] void Chat()
+    {
+        VoiceChat.SetOn(On);
+        VoiceChat.Talk(Key);
+        var v = VoiceChat.State();
+        Seen = $"{v["on"]} {v["talking"]} {string.Join(",", v["speaking"].ToList<int>())} {string.Join(",", v["with"].ToList<int>())}";
+    }
+    [Local] public void Set(bool on, bool key) => (On, Key) = (on, key);
+    [Local] public string See() => Seen;
+}
+"#;
+
+/// Three games with real scripts. The host only carries the voice of one guest to the other.
+#[cfg(feature = "view")]
+#[test]
+fn players_talk_to_each_other() {
+    let dir = project("talk");
+    std::fs::remove_file(dir.join("Town.cs")).unwrap();
+    std::fs::write(dir.join("main.scene"), "[Node] Main\n  script = \"Talker\"\n").unwrap();
+    std::fs::write(dir.join("Talker.cs"), TALKER).unwrap();
+    let tone: Vec<f32> = (0..48_000).map(|i| (i as f32 / 48_000.0 * 300.0 * std::f32::consts::TAU).sin() * 0.2).collect();
+    std::fs::write(dir.join("tone.wav"), mote_audio::wav(&tone, &tone, 48_000)).unwrap();
+    std::env::set_var("MOTE_MICROPHONE", dir.join("tone.wav"));
+
+    let mut t = Table::new(&dir, 3, Weather { delay: 25.0, jitter: 15.0, lost: 0.03, spike: 60.0, ..Default::default() });
+    t.open();
+    (1..3).for_each(|i| t.join(i));
+    t.run(120);
+    t.games.iter_mut().for_each(|g| g.audio(|_, a| a.attach_output(48_000)));
+    // Voices have a thread of their own, so here time has to pass really.
+    let run = |t: &mut Table, ticks: usize| -> Vec<f32> {
+        let mut loud = vec![0.0f32; 3];
+        for _ in 0..ticks {
+            t.run(1);
+            for (g, l) in t.games.iter_mut().zip(&mut loud) {
+                let (mut a, mut b) = ([0.0; 800], [0.0; 800]);
+                g.audio(|_, x| x.render(&mut a, &mut b));
+                *l = a.iter().fold(*l, |m, x| m.max(x.abs()));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+        loud
+    };
+    let set = |t: &mut Table, i: usize, on: bool, key: bool| {
+        let n = t.games[i].world.find(t.games[i].world.root, "/root/Main").unwrap();
+        t.games[i].world.call(n, "Set", &[on.into(), key.into()]).unwrap();
+    };
+    let see = |t: &mut Table, i: usize| {
+        let n = t.games[i].world.find(t.games[i].world.root, "/root/Main").unwrap();
+        t.games[i].world.call(n, "See", &[]).unwrap().as_str().to_string()
+    };
+    set(&mut t, 1, true, true);
+    set(&mut t, 2, true, false);
+    run(&mut t, 90);
+    let loud = run(&mut t, 60);
+    assert!(loud[2] > 0.05 && loud[0] == 0.0 && loud[1] == 0.0, "{loud:?}");
+    // Seats go by who arrived first.
+    let (one, two) = (t.games[1].world.input.link.seat, t.games[2].world.input.link.seat);
+    assert_eq!([see(&mut t, 0), see(&mut t, 1), see(&mut t, 2)], ["false false  ".to_string(), format!("true true  {two}"), format!("true false {one} {one}")]);
+    set(&mut t, 1, true, false);
+    run(&mut t, 60);
+    assert_eq!(run(&mut t, 20), [0.0; 3]);
+    assert_eq!(see(&mut t, 2), format!("true false  {one}"));
+    // Voices are nobody's business but the ears': the games are still the same.
+    assert!(t.games.iter().all(|g| g.session().unwrap().stats.parted == 0));
+    assert!(t.games.iter().all(|g| errors(g).is_empty()));
+}
