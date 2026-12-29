@@ -178,6 +178,10 @@ list replaces the one before, so taking something away is leaving it out. It is 
 everything that asks, it is a river without a current: water, ice, reeds, `~` in `Land.Sketch`, fords. The height of the
 water anywhere is `level` in `Land.Info(point)`. Put it at the lowest point of its bank or a little below.
 
+`"deck"` is for a bridge that the game draws itself: a level box, `position.y` as high as its planks. Feet, `Land.Height` and
+the crowd find it there, and the ground and the water below are drawn as if it were not there. The ground is known every
+2 m, so make it 2 m wider than the way over it on each side, and close the cells beside the way with `Crowd.SetCells`.
+
 ```csharp
 Land.Build([
     new Dictionary<string, Variant> { ["kind"] = "road", ["points"] = new List<Variant> { a, bend, b }, ["width"] = 6 },

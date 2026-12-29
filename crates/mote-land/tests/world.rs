@@ -435,13 +435,21 @@ fn what_is_built_shapes_the_land_and_can_be_taken_back() {
     let pond = with(&Value::from_json(&serde_json::json!({"kind": "pond"})), vec![("position", Vec3::new(lies.x, level, lies.z).into()), ("size", Vec3::new(30.0, 0.0, 20.0).into())]);
     let low = with(&pond, vec![("position", Vec3::new(lies.x, 0.2, lies.z).into())]);
     assert!(w.call_global("land.build", &[vec![low].into()]).is_err());
-    call(&mut w, "land.build", &[vec![floor.clone(), road.clone(), pond].into()]);
+    call(&mut w, "land.build", &[vec![floor.clone(), road.clone(), pond.clone()].into()]);
     let info = call(&mut w, "land.info", &[lies.into()]);
     assert_eq!((info.field("water").as_str(), info.field("level").as_f32()), ("river", level));
     assert_eq!(call(&mut w, "land.info", &[(lies + Vec3::X * 26.0).into()]).field("level").as_f32(), 0.0);
     assert!((1.0..2.6).contains(&(level - height(&mut w, lies.x, lies.z))));
     assert!(call(&mut w, "land.sketch", &[(lies - Vec3::new(4.0, 0.0, 4.0)).into(), 8.0.into(), 4.into()]).as_list().iter().all(|r| r.as_str() == "~~~~"));
     assert_eq!(call(&mut w, "crowd.get_cell", &[lies.into()]).as_str(), "~");
+    // A bridge over it is ground for feet, and nothing of it is drawn.
+    let deck = with(&Value::from_json(&serde_json::json!({"kind": "deck"})), vec![("position", Vec3::new(lies.x, level + 1.0, lies.z).into()), ("size", Vec3::new(8.0, 0.0, 30.0).into())]);
+    call(&mut w, "land.build", &[vec![deck, floor.clone(), road.clone(), pond.clone()].into()]);
+    assert_eq!(height(&mut w, lies.x, lies.z), level + 1.0);
+    assert_eq!(call(&mut w, "crowd.height", &[lies.into()]).as_f32(), level + 1.0);
+    assert_ne!(call(&mut w, "crowd.get_cell", &[lies.into()]).as_str(), "~");
+    assert_eq!(call(&mut w, "crowd.get_cell", &[(lies + Vec3::X * 9.0).into()]).as_str(), "~");
+    assert_eq!(look(&w, level + 1.0), 0);
     call(&mut w, "land.build", &[vec![floor, road].into()]);
 
     // It is part of a save, and one from before it has none.

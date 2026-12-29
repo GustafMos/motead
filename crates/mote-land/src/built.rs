@@ -27,6 +27,8 @@ pub enum Built {
     Clear { at: DVec2, half: DVec2, along: DVec2, paved: bool },
     /// Still water as high as `level`, roughly oval, with an uneven bank.
     Pond { at: DVec2, half: DVec2, along: DVec2, level: f32 },
+    /// A bridge of the game's own at this height: ground for feet, while the land is drawn as it lies below.
+    Deck { at: DVec2, half: DVec2, along: DVec2, y: f32 },
 }
 
 impl Built {
@@ -60,7 +62,7 @@ impl Built {
                 let sort = |w: f32| if kind == "road" { (w / widest * 1.6 - 0.2).clamp(0.0, 1.0) } else { 0.0 };
                 Ok((1..points.len()).map(|i| Built::Way { a: points[i - 1], b: points[i], half: [widths[i - 1] / 2.0, widths[i] / 2.0], kind: [sort(widths[i - 1]), sort(widths[i])], line }).collect())
             }
-            "floor" | "clear" | "paved" | "pond" => {
+            "floor" | "clear" | "paved" | "pond" | "deck" => {
                 let at = place("position")?;
                 let size = v.field("size").as_vec3();
                 if !size.is_finite() || size.x <= 0.0 || size.z <= 0.0 || size.x.max(size.z) > 200.0 {
@@ -76,9 +78,12 @@ impl Built {
                     }
                     return Ok(vec![Built::Pond { at, half, along, level: y }]);
                 }
+                if kind == "deck" {
+                    return Ok(vec![Built::Deck { at, half, along, y }]);
+                }
                 Ok(vec![if kind == "floor" { Built::Floor { at, half, along, y } } else { Built::Clear { at, half, along, paved: kind == "paved" } }])
             }
-            _ => Err(format!("`kind` is \"road\", \"track\", \"floor\", \"clear\", \"paved\" or \"pond\", not {kind:?}")),
+            _ => Err(format!("`kind` is \"road\", \"track\", \"floor\", \"clear\", \"paved\", \"pond\" or \"deck\", not {kind:?}")),
         }
     }
 
@@ -86,7 +91,7 @@ impl Built {
     pub fn distance(&self, p: DVec2) -> f32 {
         match *self {
             Built::Way { a, b, half, .. } => { let (d, t) = to_line(p, a, b); d - lerp(half[0], half[1], t) }
-            Built::Floor { at, half, along, .. } | Built::Clear { at, half, along, .. } => {
+            Built::Floor { at, half, along, .. } | Built::Clear { at, half, along, .. } | Built::Deck { at, half, along, .. } => {
                 let d = p - at;
                 let q = DVec2::new(d.dot(along), d.dot(along.perp())).abs() - half;
                 (q.max(DVec2::ZERO).length() + q.max_element().min(0.0)) as f32
@@ -105,7 +110,7 @@ impl Built {
     pub fn reach(&self) -> (DVec2, DVec2) {
         match *self {
             Built::Way { a, b, half, .. } => { let far = half[0].max(half[1]) as f64 + BANKS; (a.min(b) - far, a.max(b) + far) }
-            Built::Floor { at, half, .. } | Built::Clear { at, half, .. } => (at - half.length() - BLEND - 1.0, at + half.length() + BLEND + 1.0),
+            Built::Floor { at, half, .. } | Built::Clear { at, half, .. } | Built::Deck { at, half, .. } => (at - half.length() - BLEND - 1.0, at + half.length() + BLEND + 1.0),
             Built::Pond { at, half, .. } => { let far = half.max_element() * 1.2 + SHORE + 1.0; (at - far, at + far) }
         }
     }
@@ -131,7 +136,7 @@ impl Works {
     /// A floor or cleared ground is this near to a place.
     pub fn is_near(&self, p: DVec2, metres: f32) -> bool {
         self.near.at(p).iter().any(|i| match &self.all[*i as usize] {
-            Built::Way { .. } => false,
+            Built::Way { .. } | Built::Deck { .. } => false,
             b @ Built::Floor { .. } => b.distance(p) < metres,
             b @ Built::Clear { .. } => b.distance(p) < 0.0,
             b @ Built::Pond { .. } => b.distance(p) < metres,
