@@ -217,6 +217,11 @@ fn fs_ssao(v: Out) -> @location(0) vec4<f32> {
     }
     return vec4<f32>(pow(clamp(1.0 - sum / 14.0 * 3.2, 0.0, 1.0), 1.0 + p.a.x) * p.a.x + 1.0 - p.a.x);
 }
+/// The picture in `src` as it is, with the occlusion in `other` as alpha.
+@fragment
+fn fs_solid(v: Out) -> @location(0) vec4<f32> {
+    return vec4<f32>(textureLoad(src, vec2<i32>(v.pos.xy), 0).rgb, textureSampleLevel(other, smp, v.uv, 0.0).a);
+}
 /// 4 x 4 blur that keeps edges. `other` holds normals and depth.
 @fragment
 fn fs_ssao_blur(v: Out) -> @location(0) vec4<f32> {

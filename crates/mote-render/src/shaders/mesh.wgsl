@@ -310,7 +310,7 @@ fn shaded(v: Varying, s: Surface) -> vec4<f32> {
         sh.limit = mat.b.z;
         var ao = clamp(s.occlusion, 0.0, 1.0);
         if g.env.z > 0.5 {
-            ao = min(ao, textureSampleLevel(ssao_tex, env_smp, v.pos.xy * g.viewport.zw, 0.0).r);
+            ao = min(ao, textureSampleLevel(ssao_tex, env_smp, v.pos.xy * g.viewport.zw, 0.0).a);
         }
         c = direct_light(sh, v.world, gn, v.pos.xy, view_depth(v.world));
         if s.mirror > 0.0 {

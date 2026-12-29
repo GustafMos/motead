@@ -149,6 +149,11 @@ impl Post {
         v
     }
 
+    /// The light of all that is solid, with its occlusion as alpha, for what mirrors it.
+    pub fn solid(&mut self, gpu: &Gpu, e: &mut wgpu::CommandEncoder, light: &Target, occlusion: &wgpu::TextureView, out: &Target) {
+        self.run(gpu, e, "fs_solid", &light.view, occlusion, &[], None, out.into());
+    }
+
     /// Blurred copy of `src` with a standard deviation in pixels, valid inside `rect`, in the
     /// uv of the whole target. `exact` keeps the alpha, and full size where the blur is small.
     pub fn blur(&mut self, gpu: &Gpu, e: &mut wgpu::CommandEncoder, src: &Target, sigma: f32, exact: bool) -> wgpu::TextureView {
