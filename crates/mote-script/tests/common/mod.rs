@@ -109,7 +109,14 @@ mod on_disk {
     fn copy(from: &Path, to: &Path) {
         std::fs::create_dir_all(to).unwrap();
         for e in std::fs::read_dir(from).unwrap().flatten() {
-            if e.path().is_dir() { copy(&e.path(), &to.join(e.file_name())) } else { std::fs::copy(e.path(), to.join(e.file_name())).map(|_| ()).unwrap() }
+            let (from, to) = (e.path(), to.join(e.file_name()));
+            if from.is_dir() {
+                copy(&from, &to);
+                continue;
+            }
+            // Read and written, not `fs::copy`: on macOS that clones the file, and while tests cloned these files side
+            // by side it once failed with "permission denied" on a runner of GitHub.
+            std::fs::read(&from).and_then(|b| std::fs::write(&to, b)).unwrap_or_else(|e| panic!("{} -> {}: {e}", from.display(), to.display()));
         }
     }
 

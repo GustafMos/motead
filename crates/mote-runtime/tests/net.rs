@@ -512,12 +512,19 @@ fn players_talk_to_each_other() {
     // Voices have a thread of their own, so here time has to pass really.
     let run = |t: &mut Table, ticks: usize| -> Vec<f32> {
         let mut loud = vec![0.0f32; 3];
+        // A sound card takes what the time that passed asks for, however long a tick takes. Taking 1/60 s per tick
+        // would let the voices pile up on a slow computer, and they would still be heard long after they stopped.
+        let (start, mut played) = (std::time::Instant::now(), 0);
         for _ in 0..ticks {
             t.run(1);
-            for (g, l) in t.games.iter_mut().zip(&mut loud) {
-                let (mut a, mut b) = ([0.0; 800], [0.0; 800]);
-                g.audio(|_, x| x.render(&mut a, &mut b));
-                *l = a.iter().fold(*l, |m, x| m.max(x.abs()));
+            let due = (start.elapsed().as_secs_f64() * 48_000.0) as usize + 800;
+            while played < due {
+                for (g, l) in t.games.iter_mut().zip(&mut loud) {
+                    let (mut a, mut b) = ([0.0; 800], [0.0; 800]);
+                    g.audio(|_, x| x.render(&mut a, &mut b));
+                    *l = a.iter().fold(*l, |m, x| m.max(x.abs()));
+                }
+                played += 800;
             }
             std::thread::sleep(std::time::Duration::from_millis(16));
         }
