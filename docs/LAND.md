@@ -334,6 +334,15 @@ square with `Land.Houses`, and cells written over a house are kept by the engine
 once, the kind's `size` makes people differ in height, and a house's `color` is that of its walls. Every second it
 counts all people, so nobody is ever lost unnoticed.
 
+**Fields** are those of a land that nobody works any more (`crops.rs`): the rows are still there where a crop does well, and
+elsewhere it has sown itself. Crops are high and low, thin and bare in patches, laid flat by rain, overgrown with grass, docks and
+poppies, and their edges come and go by metres. Sunflowers (in lands of little `relief`), docks and beet are modelled, not cards:
+their numbers in `uv.x` are 1024 and more, one for a whole plant, and their color says which part a vertex belongs to: red times 15
+is 0 stem, 1 leaf, 2 face of a head, 3 back of a head, 4 leaf of a weed, 5 its seeds, 6 leaf of beet, 7 shade on the ground; green
+is the place along that part (`uv.x` is across it), blue how withered it is. `color.a` is the sort as for cards, so that seasons
+treat them alike. A square with such plants is cut into quarters, each with two simpler versions that the renderer picks by
+distance: a sunflower has 108 triangles, then 58, then 23. The shader should also draw the crop on the ground less evenly.
+
 Each wants a shader of the game's own. What grows where follows from the ground: tall
 grass, flowers and hedges at the edges of fields, reeds and willows (`"wet": true` in the recipe) at water,
 ferns in woods, gravel and boulders where it is stony. The floor of a wood is dark: ferns in groups, low shrubs under
