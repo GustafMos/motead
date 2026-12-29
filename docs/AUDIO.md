@@ -41,6 +41,7 @@ audio.set_bus_low_pass("Music", 800)                      muffled behind a pause
 audio.set_bus_mute("SFX", true)   audio.set_bus_reverb("SFX", 0.3)
 audio.set_room(3.2, 4000, 0.24, 0.25)                     the room of that reverb: ring, brightness, echo
 audio.set_room()                                          the usual room again
+audio.set_bus_wear("Music", -18, 8, 0.7, 0.3)             a worn instrument: flat, wheezing, faltering
 ```
 
 ## The sound device

@@ -4,7 +4,7 @@
 //! lost frame does no harm. Rendering allocates nothing and takes no locks.
 
 use crate::clip::{Clip, BLOCK};
-use crate::fx::{Limiter, LowPass, Reverb, Stereo, CHUNK, Room};
+use crate::fx::{Limiter, LowPass, Reverb, Stereo, CHUNK, Room, Wear, Worn};
 use crate::voice::live::Live;
 use std::sync::{Arc, OnceLock};
 
@@ -44,6 +44,7 @@ pub struct BusState {
     pub send: usize,
     pub low_pass: f32,
     pub reverb: f32,
+    pub wear: Wear,
 }
 
 /// Sound at [`crate::voice::live::RATE`] that is written while it is played. Neither pausing nor suspending holds it.
@@ -125,6 +126,8 @@ struct Bus {
     state: BusState,
     gain: Glide,
     low_pass: LowPass,
+    /// Made when a bus is first worn.
+    worn: Option<Box<Worn>>,
     peak: f32,
     energy: f64,
 }
@@ -178,7 +181,7 @@ impl Mixer {
             voices: Vec::with_capacity(MAX_VOICES * 2),
             lives: Vec::with_capacity(MAX_LIVE),
             buses: (0..MAX_BUSES)
-                .map(|_| Bus { state: BusState { gain: 1.0, send: 0, low_pass: 0.0, reverb: 0.0 }, gain: Glide::at(1.0), low_pass: LowPass::new(), peak: 0.0, energy: 0.0 })
+                .map(|_| Bus { state: BusState { gain: 1.0, send: 0, low_pass: 0.0, reverb: 0.0, wear: Wear::default() }, gain: Glide::at(1.0), low_pass: LowPass::new(), worn: None, peak: 0.0, energy: 0.0 })
                 .collect(),
             mix: vec![[[0.0; CHUNK]; 2]; MAX_BUSES],
             reverb: Reverb::new(rate),
@@ -313,6 +316,9 @@ impl Mixer {
             if i == master {
                 add(&mut wet, buf, b.state.reverb);
                 self.reverb.run(&wet, buf);
+            }
+            if b.state.wear != Wear::default() {
+                b.worn.get_or_insert_default().run(buf, b.state.wear, self.rate);
             }
             b.low_pass.run(buf, b.state.low_pass, self.rate);
             let mut level = [0.0; CHUNK];
