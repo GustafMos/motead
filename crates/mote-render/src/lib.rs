@@ -400,6 +400,10 @@ impl Renderer {
     pub fn pipelines_waiting(&self) -> usize {
         self.e.pass3d.waiting()
     }
+    /// How many bodies of crowds [`Renderer::prepare_body`] has still to load.
+    pub fn bodies_waiting(&self, w: &World) -> usize {
+        self.e.meshes.bodies_waiting(w)
+    }
     /// Load the next body of a crowd that nobody saw yet, so that its first unit does not make a picture late. False when all are there.
     pub fn prepare_body(&mut self, w: &World) -> bool {
         let Engine { sh, meshes, .. } = &mut self.e;
