@@ -105,7 +105,7 @@ with the church lies beside the main crossing. Keys of the place:
 - `bends`: how many metres the lanes of the centre bend aside at most. Houses follow in steps of a metre.
 - `outskirts`: `{"tiled": "thatched"}`: toward the edge of a town, a house of `houses` named on the left gives way to the one
   on the right, more often the farther out, so that the town passes into the country. Where a band makes both the same house,
-  nothing changes. One that gave way never stands within 35 m of a house more than twice as high.
+  nothing changes. One that gave way never stands within 26 m of a house more than three times as high.
 - `fronts`: true builds the row at the wider street first where a block is too narrow for two, so that boulevards are closed on
   both sides. It moves houses, so lands of saved games keep it off. The example `fronts` lists what stays open.
 

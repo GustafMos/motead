@@ -323,7 +323,7 @@ pub struct Place {
     pub outer: Vec<(String, f32)>,
     /// For `old_town`: toward the edge, a house of `houses` named on the left gives way to the one on the right, more
     /// often the farther out, as a town passes into the country. Where both are the same in a band, nothing changes.
-    /// A house that gave way never stands near one more than twice as high.
+    /// A house that gave way never stands near one more than three times as high.
     #[serde(default)]
     pub outskirts: BTreeMap<String, String>,
     /// Houses that stand once each on the boulevards, in the middle of a side, the first ones nearest to the centre.
