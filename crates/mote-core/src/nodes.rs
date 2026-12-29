@@ -629,6 +629,7 @@ GeometryInstance3D: Node3D {
     props {
         "Material, inline or a `.mat` file. See the `material` resource." material: Map = map(), Resource("material");
         "Cast shadows." cast_shadow: Bool = true;
+        "Not drawn, and no obstacle for the sun, but it stops the light of lamps with shadows. For the whole wall of a house that is cut open for the camera." lamp_shadow_only: Bool = false;
         "Not drawn beyond this distance; 0 means always drawn." visibility_range_end: Float = 0.0;
         "For places that a `Shroud3D` shows only as a memory: `both` is drawn there too, `now` is left out because it came later, such as rubble, and `once` is drawn nowhere else, such as a house as it stood before." era: Str = "both", Enum(&["both", "now", "once"]);
         "Above 1 keeps detail for longer when a model gets small, below 1 drops it sooner. See `render.model_error` in mote.toml." lod_bias: Float = 1.0;
@@ -843,6 +844,7 @@ Light3D: Node3D {
         "Strength." light_energy: Float = 1.0, Range(0.0, 1000.0);
         "Radius in metres, for lamps: nearer than that nothing gets brighter. A lantern among people wants 1 or so, or faces beside it burn out." light_size: Float = 0.1, Range(0.01, 100.0);
         "Cast shadows." shadow_enabled: Bool = false;
+        "For lamps with `shadow_enabled`: only what stands still casts shadows, and they are drawn once and kept until something within reach changes. So many lamps can stop at walls for little. People, and what is moving, cast none." shadow_kept: Bool = false;
     }
 }
 "Sun light, shining along -z."

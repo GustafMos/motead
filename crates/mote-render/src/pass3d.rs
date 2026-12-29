@@ -5,7 +5,8 @@ use crate::background::Background;
 use crate::gpu::{color_attachment, color_pass, entry, DataTexture, Gpu, Stream, Target, DEPTH, SCREEN};
 use crate::meshes::{MaterialId, MeshId, Meshes};
 use crate::noise::Noise;
-use crate::scene3d::{REVEALS, Camera, Draw, Env, Frustum, MeshInst, Scene3d, SpriteInst};
+use crate::kept::{self, Kept};
+use crate::scene3d::{REVEALS, Camera, Draw, Env, Frustum, Lamp, MeshInst, Scene3d, SpriteInst};
 use crate::shader::{engine_module, ShaderId, DEFAULT};
 use crate::textures::Textures;
 use mote_core::glam::camera::rh::{proj::directx, view::look_to_mat4};
@@ -173,6 +174,12 @@ pub struct Pass3d {
     joints: DataTexture,
     noise: Noise,
     shadow_atlas: Target,
+    /// Lamps whose shadow maps stay from picture to picture, below the others in the atlas.
+    kept: Kept,
+    /// Empties single tiles of the atlas.
+    wipe: wgpu::RenderPipeline,
+    /// Something was left out because its pipeline is not made yet.
+    missed: bool,
     shadow_sampler: wgpu::Sampler,
     env_sampler: wgpu::Sampler,
     shroud: Cells,
@@ -334,6 +341,9 @@ impl Pass3d {
             noise: Noise::new(gpu),
             shadow_atlas: gpu.target("shadows", (1, 1), DEPTH, 1),
             shadow_sampler,
+            kept: Kept::default(),
+            wipe: wipe(d),
+            missed: false,
             sky: Sky::new(gpu),
             env_sampler,
             shroud: Cells::new(gpu, 1),
@@ -378,6 +388,7 @@ impl Pass3d {
         if how.blend || matches!(pass, Pass::Veil | Pass::VeilDepth) {
             return None;
         }
+        self.missed = true;
         let plain = Key { shader: DEFAULT, version: meshes.shaders.version(DEFAULT), how };
         Some(self.pipelines.entry(plain).or_insert_with(|| mesh_pipeline(gpu, &self.pipeline_layouts, meshes.shaders.module(DEFAULT), how)).clone())
     }
@@ -492,7 +503,7 @@ impl Pass3d {
             near(a).total_cmp(&near(b))
         });
         s.lamps.truncate(MAX_LAMPS);
-        let (views, shadow) = self.plan_shadows(gpu, meshes, s, &f, shadow_resolution, cascades.clamp(1, CASCADES), reach);
+        let (views, shadow, kept) = self.plan_shadows(gpu, meshes, s, &f, shadow_resolution, cascades.clamp(1, CASCADES), reach);
         let (lamp_data, grid_data) = lights(s, &shadow);
         let mut stats = Stats3d { shadow_maps: views.len() as u32, ..Default::default() };
 
@@ -514,22 +525,39 @@ impl Pass3d {
 
         // Shadow maps.
         let mut shadow_views = vec![];
-        for (m, tile, center, radius) in &views {
+        // From here on these are maps of kept lamps, six or one for each job.
+        let mut owners = kept.iter().flat_map(|j| self.kept.slot(j.slot).faces.iter().map(move |_| j)).collect::<Vec<_>>().into_iter();
+        let ours = views.len() - owners.len();
+        for (i, (m, tile, center, radius)) in views.iter().enumerate() {
             let f = Frustum::new(*m);
+            if i >= ours {
+                let job = owners.next().unwrap();
+                // As exact as the map is at half the reach, however far away the camera is.
+                let off = *radius / tile[2] as f32;
+                self.missed = false;
+                let calls = self.calls(gpu, meshes, s, &job.casters, Pass::Shadow, 1, &mut insts, Some((off, 0.0)), |d| opaque(d) && f.sees(d.center, d.radius));
+                if self.missed {
+                    self.kept.redo(job.slot);
+                }
+                shadow_views.push(ViewCalls { tile: *tile, calls, sprites: vec![] });
+                continue;
+            }
             // Casters between a sun and its slice of the view count too; they are clamped by range.
             let sees = |c: Vec3, r: f32| f.sees(c, r) && (*radius == 0.0 || c.distance(*center) < radius + r);
             // Size of a texel of the sun's maps in metres; lamps are near what they light.
             let texel = if *radius == 0.0 { 2.0 / m.row(0).truncate().length() / tile[2] as f32 } else { 0.0 };
-            let coarse = Some(texel * s.env.coarse);
+            let coarse = Some((texel * s.env.coarse, SHADE_ERROR));
             // On rough settings small things lose their shadows sooner than large ones their shape.
             let small = texel * s.env.coarse.powf(1.5);
-            let calls = self.calls(gpu, meshes, s, &order, Pass::Shadow, 1, &mut insts, coarse, |d| d.casts && sees(d.center, d.radius) && (d.skinned || size_of_copy(meshes, d) > small));
+            let calls = self.calls(gpu, meshes, s, &order, Pass::Shadow, 1, &mut insts, coarse, |d| d.casts && (!d.unseen || *radius > 0.0) && sees(d.center, d.radius) && (d.skinned || size_of_copy(meshes, d) > small));
             let mut sprites = vec![];
             for (d, r) in s.sprites.iter().zip(&sprite_ranges).filter(|(d, _)| d.casts && sees(d.center, d.radius)) {
                 sprites.push(self.sprite_call(gpu, tex, d, r.clone(), Pass::Shadow, 1));
             }
             shadow_views.push(ViewCalls { tile: *tile, calls, sprites });
         }
+
+        order.retain(|i| !s.draws[*i as usize].unseen);
 
         // What the camera sees.
         let surface = if meshes.wire() { Pass::Wire } else { Pass::Main };
@@ -557,7 +585,7 @@ impl Pass3d {
         // See-through things behind the veil come before it.
         let behind = places.iter().map(|(to, _)| (*to - s.cam.pos).dot(s.cam.forward)).fold(f32::MAX, f32::min) - 4.0;
         let mut late: Vec<(f32, Late)> = vec![];
-        let see_through: Vec<u32> = (0..s.draws.len() as u32).filter(|i| !opaque(&s.draws[*i as usize]) && f.sees(s.draws[*i as usize].center, s.draws[*i as usize].radius)).collect();
+        let see_through: Vec<u32> = (0..s.draws.len() as u32).filter(|i| !opaque(&s.draws[*i as usize]) && !s.draws[*i as usize].unseen && f.sees(s.draws[*i as usize].center, s.draws[*i as usize].radius)).collect();
         for i in &see_through {
             let depth = s.draws[*i as usize].depth;
             late.extend(self.calls(gpu, meshes, s, &[*i], surface, samples, &mut insts, None, |_| true).into_iter().map(|c| (depth, Late::Mesh(c))));
@@ -626,11 +654,17 @@ impl Pass3d {
         };
         let mut shadow_triangles = 0;
         if !views.is_empty() {
-            let mut p = depth_pass(e, "shadows", &self.shadow_atlas.view, 1.0);
+            // Kept maps stay, so only the tiles that are drawn are emptied.
+            let wiped = shadow.kept;
+            let mut p = depth_pass(e, "shadows", &self.shadow_atlas.view, if wiped { None } else { Some(1.0) });
             for (i, v) in shadow_views.iter().enumerate() {
                 let [x, y, n] = v.tile.map(|v| v as f32);
                 p.set_viewport(x, y, n, n, 0.0, 1.0);
                 p.set_scissor_rect(v.tile[0], v.tile[1], v.tile[2], v.tile[2]);
+                if wiped {
+                    p.set_pipeline(&self.wipe);
+                    p.draw(0..3, 0..1);
+                }
                 p.set_bind_group(0, &frame, &[(i as u32 + 1) * stride() as u32]);
                 v.calls.iter().for_each(&mut count);
                 shadow_triangles += v.calls.iter().map(tris).sum::<u64>();
@@ -764,9 +798,9 @@ impl Pass3d {
 
     /// Append the instances of all draws that pass `keep`, merging equal neighbours.
     #[allow(clippy::too_many_arguments)]
-    /// `shade`: for shadow maps, metres by which shapes may be off there at least.
-    #[allow(clippy::too_many_arguments)]
-    fn calls(&mut self, gpu: &Gpu, meshes: &Meshes, s: &Scene3d, order: &[u32], pass: Pass, samples: u32, insts: &mut Vec<MeshInst>, shade: Option<f32>, keep: impl Fn(&Draw) -> bool) -> Vec<Call> {
+    /// `shade`: for shadow maps, metres by which shapes may be off there at least, and how many times more than for the
+    /// picture.
+    fn calls(&mut self, gpu: &Gpu, meshes: &Meshes, s: &Scene3d, order: &[u32], pass: Pass, samples: u32, insts: &mut Vec<MeshInst>, shade: Option<(f32, f32)>, keep: impl Fn(&Draw) -> bool) -> Vec<Call> {
         let mut out: Vec<Call> = vec![];
         let mut last: Option<&Draw> = None;
         for d in order.iter().map(|i| &s.draws[*i as usize]).filter(|d| keep(d)) {
@@ -777,13 +811,14 @@ impl Pass3d {
             }
             let end = insts.len() as u32;
             // The edges of shadows are soft: single tiles of a roof need not be drawn into each.
-            let simple = shade.and_then(|m| Some(meshes.mesh(d.mesh).chunks.get(d.chunk as usize)?.simplest((d.off * SHADE_ERROR).max(m * SHADE_TEXELS) / d.scale)));
+            let simple = shade.and_then(|(m, k)| Some(meshes.mesh(d.mesh).chunks.get(d.chunk as usize)?.simplest((d.off * k).max(m * SHADE_TEXELS) / d.scale)));
             let part = simple.as_ref().unwrap_or(&d.part);
             match (last, out.last_mut()) {
                 (Some(l), Some(c)) if (l.mesh, &c.part, l.material, l.skinned, l.mirrored) == (d.mesh, part, d.material, d.skinned, d.mirrored) => (c.range.end, c.depth) = (end, c.depth.min(d.depth)),
                 _ => {
                     // The next one asks again, and must not join the call before this one.
                     let Some(pipeline) = self.pipeline(gpu, meshes, (d.material, d.skinned, d.mirrored), pass, samples) else {
+                        self.missed = true;
                         last = None;
                         continue;
                     };
@@ -812,27 +847,39 @@ impl Pass3d {
     /// Decide which shadow maps to draw and where they go in the atlas. Views come as matrix,
     /// tile, and the sphere that casters must touch along the light (radius 0: use the matrix).
     #[allow(clippy::too_many_arguments)]
-    fn plan_shadows(&mut self, gpu: &Gpu, meshes: &Meshes, s: &Scene3d, view: &Frustum, resolution: u32, cascades: usize, reach: f32) -> (Vec<(Mat4, [u32; 3], Vec3, f32)>, ShadowPlan) {
-        let mut plan = ShadowPlan { cascades: [Mat4::IDENTITY; CASCADES], info: [[0.0; 4]; CASCADES], distance: 0.0, texel: 1.0, first: vec![None; s.lamps.len()], faces: vec![], cell: 1 };
+    fn plan_shadows(&mut self, gpu: &Gpu, meshes: &Meshes, s: &Scene3d, view: &Frustum, resolution: u32, cascades: usize, reach: f32) -> (Vec<(Mat4, [u32; 3], Vec3, f32)>, ShadowPlan, Vec<kept::Job>) {
+        let mut plan = ShadowPlan { cascades: [Mat4::IDENTITY; CASCADES], info: [[0.0; 4]; CASCADES], distance: 0.0, texel: 1.0, first: vec![None; s.lamps.len()], faces: vec![], cell: 1, small: 1, kept: false, from: vec![None; s.lamps.len()] };
         let mut views = vec![];
         let sun = s.suns.first().and_then(|x| x.shadow.map(|d| (x.dir, d)));
         // Nearest lamps first; 64 faces at most.
         let mut faces = 0;
-        for (i, l) in s.lamps.iter().enumerate().filter(|(_, l)| l.shadow) {
+        for (i, l) in s.lamps.iter().enumerate().filter(|(_, l)| l.shadow && !l.kept) {
             let n = if l.spot.is_some() { 1 } else { 6 };
             if faces + n <= 64 {
                 plan.first[i] = Some(faces);
                 faces += n;
             }
         }
-        if sun.is_none() && faces == 0 {
-            return (views, plan);
+        let keeps = s.lamps.iter().filter(|l| l.shadow && l.kept).count();
+        if sun.is_none() && faces + keeps as u32 == 0 {
+            return (views, plan, vec![]);
         }
         let r = resolution.clamp(256, gpu.max_texture / 2);
         let size = if sun.is_some() { r * 2 } else { r };
-        if self.shadow_atlas.size.0 != size {
-            self.shadow_atlas = gpu.target("shadows", (size, size), DEPTH, 1);
+        // Kept maps lie below, in rows of small tiles. There is room for a dozen lamps more at a time.
+        plan.small = (r / 4).clamp(64, 256);
+        let columns = size / plan.small;
+        let rows = |lamps: usize| (lamps as u32 * 6).div_ceil(columns) * plan.small;
+        let room = (1..).map(|k| (k * 12).min(kept::MOST)).find(|n| *n >= keeps.min(kept::MOST)).unwrap();
+        let deep = if keeps == 0 { size } else { size + rows(room) }.min(gpu.max_texture);
+        let old = self.shadow_atlas.size;
+        if old.0 != size || old.1 < deep {
+            self.shadow_atlas = gpu.target("shadows", (size, deep), DEPTH, 1);
+            self.kept.forget();
         }
+        let deep = self.shadow_atlas.size.1;
+        let room = ((deep - size) / plan.small * columns / 6) as usize;
+        plan.kept = deep > size;
         plan.texel = 1.0 / size as f32;
         if let Some((dir, distance)) = sun {
             let c = &s.cam;
@@ -867,7 +914,7 @@ impl Pass3d {
                 let m = directx::orthographic(q.x - half, q.x + half, q.y - half, q.y + half, near, far.max(near + 0.1)) * look;
                 let tile = [(i as u32 % 2) * r, (i as u32 / 2) * r, r];
                 let place = Vec4::new(tile[0] as f32, tile[1] as f32, r as f32, r as f32) / size as f32;
-                plan.cascades[i] = Mat4::from_translation(Vec3::new(place.x + place.z / 2.0, place.y + place.w / 2.0, 0.0)) * Mat4::from_scale(Vec3::new(place.z / 2.0, -place.w / 2.0, 1.0)) * m;
+                plan.cascades[i] = Mat4::from_scale(Vec3::new(1.0, size as f32 / deep as f32, 1.0)) * Mat4::from_translation(Vec3::new(place.x + place.z / 2.0, place.y + place.w / 2.0, 0.0)) * Mat4::from_scale(Vec3::new(place.z / 2.0, -place.w / 2.0, 1.0)) * m;
                 plan.info[i] = [to, step, 0.0, 0.0];
                 views.push((m, tile, Vec3::ZERO, 0.0));
                 from = to;
@@ -884,27 +931,31 @@ impl Pass3d {
             let corner = if sun.is_some() { [r, r] } else { [0, 0] };
             for (i, l) in s.lamps.iter().enumerate() {
                 let Some(first) = plan.first[i] else { continue };
-                // A little more than needed, for the filter at the edges.
-                let wide = 1.0 + 7.0 / cell as f32;
-                let near = (l.range * 0.01).clamp(0.02, 0.2);
-                let mut add = |k: u32, dir: Vec3, up: Vec3, tan: f32| {
-                    let m = directx::perspective(tan.atan() * 2.0, 1.0, near, l.range) * look_to_mat4(l.pos, dir, up);
-                    let n = first + k;
+                for (k, m) in lamp_faces(l, cell).into_iter().enumerate() {
+                    let n = first + k as u32;
                     let tile = [corner[0] + n % grid * cell, corner[1] + n / grid * cell, cell];
-                    plan.faces.push((m, Vec4::new(tile[0] as f32, tile[1] as f32, cell as f32, cell as f32) / size as f32));
+                    plan.faces.push((m, part(tile, size, deep)));
                     views.push((m, tile, l.pos, l.range));
-                };
-                match l.spot {
-                    Some((dir, outer, _)) => add(0, dir, dir.any_orthonormal_vector(), outer.min(1.5).tan() * wide),
-                    None => {
-                        for (k, (dir, up)) in [(Vec3::X, Vec3::Y), (Vec3::NEG_X, Vec3::Y), (Vec3::Y, Vec3::Z), (Vec3::NEG_Y, Vec3::Z), (Vec3::Z, Vec3::Y), (Vec3::NEG_Z, Vec3::Y)].into_iter().enumerate() {
-                            add(k as u32, dir, up, wide);
-                        }
-                    }
                 }
             }
         }
-        (views, plan)
+        if keeps == 0 {
+            return (views, plan, vec![]);
+        }
+        let cell = plan.small;
+        let tile = |n: u32| [n % columns * cell, size + n / columns * cell, cell];
+        let (slots, jobs) = self.kept.plan(&s.lamps, &s.draws, s.time, room, |l| lamp_faces(l, cell));
+        for (i, index) in slots.into_iter().enumerate() {
+            let Some(index) = index else { continue };
+            let slot = self.kept.slot(index);
+            (plan.first[i], plan.from[i]) = (Some(plan.faces.len() as u32), Some(slot.pos));
+            plan.faces.extend(slot.faces.iter().zip(index as u32 * 6..).map(|(m, n)| (*m, part(tile(n), size, deep))));
+        }
+        for j in &jobs {
+            let l = &s.lamps[j.lamp];
+            views.extend(self.kept.slot(j.slot).faces.iter().zip(j.slot as u32 * 6..).map(|(m, n)| (*m, tile(n), l.pos, l.range)));
+        }
+        (views, plan, jobs)
     }
 
     fn globals(&self, s: &Scene3d, (w, h): (u32, u32), plan: &ShadowPlan, soft: bool, blown: Vec2) -> Globals {
@@ -957,6 +1008,40 @@ struct ShadowPlan {
     first: Vec<Option<u32>>,
     faces: Vec<(Mat4, Vec4)>,
     cell: u32,
+    /// Size of a tile for a kept map, and whether there are any.
+    small: u32,
+    kept: bool,
+    /// For lamps with kept maps, from where those were drawn.
+    from: Vec<Option<Vec3>>,
+}
+
+/// A tile as part of the whole atlas.
+fn part([x, y, n]: [u32; 3], w: u32, h: u32) -> Vec4 {
+    let (w, h) = (w as f32, h as f32);
+    Vec4::new(x as f32 / w, y as f32 / h, n as f32 / w, n as f32 / h)
+}
+
+/// The view of each shadow map of a lamp, for maps of `cell` texels.
+fn lamp_faces(l: &Lamp, cell: u32) -> Vec<Mat4> {
+    // A little more than needed, for the filter at the edges.
+    let wide = 1.0 + 7.0 / cell as f32;
+    let near = (l.range * 0.01).clamp(0.02, 0.2);
+    let face = |dir: Vec3, up: Vec3, tan: f32| directx::perspective(tan.atan() * 2.0, 1.0, near, l.range) * look_to_mat4(l.pos, dir, up);
+    match l.spot {
+        Some((dir, outer, _)) => vec![face(dir, dir.any_orthonormal_vector(), outer.min(1.5).tan() * wide)],
+        None => [(Vec3::X, Vec3::Y), (Vec3::NEG_X, Vec3::Y), (Vec3::Y, Vec3::Z), (Vec3::NEG_Y, Vec3::Z), (Vec3::Z, Vec3::Y), (Vec3::NEG_Z, Vec3::Y)].map(|(dir, up)| face(dir, up, wide)).to_vec(),
+    }
+}
+
+/// Writes the farthest depth over a tile.
+fn wipe(d: &wgpu::Device) -> wgpu::RenderPipeline {
+    let module = engine_module(d, "@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> { return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 1.0, 1.0); }");
+    let layout = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[], ..Default::default() });
+    let depth = wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: Some(true), depth_compare: Some(wgpu::CompareFunction::Always), stencil: Default::default(), bias: Default::default() };
+    d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("wipe"), layout: Some(&layout), vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+        primitive: Default::default(), depth_stencil: Some(depth), multisample: Default::default(), fragment: None, multiview_mask: None, cache: None,
+    })
 }
 
 /// Radius of the largest copy of what is drawn.
@@ -995,16 +1080,17 @@ fn grid_range(c: &Camera) -> (f32, f32) {
 fn lights(s: &Scene3d, plan: &ShadowPlan) -> (Vec<[f32; 4]>, Vec<[f32; 4]>) {
     let mut data = vec![];
     let base = s.lamps.len() as u32 * 4;
-    for (l, first) in s.lamps.iter().zip(&plan.first) {
+    for ((l, first), from) in s.lamps.iter().zip(&plan.first).zip(&plan.from) {
         let face = first.map_or(-1.0, |f| (base + f * 5) as f32);
         let (dir, outer, soft, tan) = match l.spot {
             Some((d, outer, inner)) => (d, outer.cos(), 1.0 / (inner.cos() - outer.cos()).max(1e-4), outer.min(1.5).tan()),
-            None => (Vec3::ZERO, -2.0, 0.0, 1.0),
+            // The way to where its maps were drawn from.
+            None => (from.map_or(Vec3::ZERO, |p| p - l.pos), -2.0, 0.0, 1.0),
         };
         data.push(l.pos.extend(l.range).into());
         data.push(l.color.extend(face).into());
         data.push(dir.extend(outer).into());
-        data.push([soft, 2.0 * tan / plan.cell as f32, l.size, 0.0]);
+        data.push([soft, 2.0 * tan / if from.is_some() { plan.small } else { plan.cell } as f32, l.size, from.is_some() as u32 as f32]);
     }
     for (m, place) in &plan.faces {
         data.extend(m.to_cols_array_2d());
@@ -1057,11 +1143,11 @@ fn depth_state(pass: Pass, write: bool, test: bool) -> wgpu::DepthStencilState {
     }
 }
 
-fn depth_attachment(view: &wgpu::TextureView, clear: f32) -> wgpu::RenderPassDepthStencilAttachment<'_> {
-    wgpu::RenderPassDepthStencilAttachment { view, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store }), stencil_ops: None }
+fn depth_attachment(view: &wgpu::TextureView, clear: impl Into<Option<f32>>) -> wgpu::RenderPassDepthStencilAttachment<'_> {
+    wgpu::RenderPassDepthStencilAttachment { view, depth_ops: Some(wgpu::Operations { load: clear.into().map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear), store: wgpu::StoreOp::Store }), stencil_ops: None }
 }
 
-fn depth_pass<'a>(e: &'a mut wgpu::CommandEncoder, label: &str, view: &wgpu::TextureView, clear: f32) -> wgpu::RenderPass<'a> {
+fn depth_pass<'a>(e: &'a mut wgpu::CommandEncoder, label: &str, view: &wgpu::TextureView, clear: Option<f32>) -> wgpu::RenderPass<'a> {
     e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some(label), color_attachments: &[], depth_stencil_attachment: Some(depth_attachment(view, clear)), ..Default::default() })
 }
 

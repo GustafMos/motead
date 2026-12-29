@@ -1,7 +1,7 @@
 //! Draws small scenes on whatever graphics driver there is and looks at the pixels.
 
 use mote_core::draw::{Blend, DrawCmd, DrawList, Gradient, GradientKind, Group, Quad, Shape, Tex};
-use mote_core::glam::{Affine2, Mat3, Vec2, Vec4};
+use mote_core::glam::{Affine2, Mat3, Vec2, Vec3, Vec4};
 use std::sync::Arc;
 use mote_core::*;
 use mote_render::*;
@@ -354,6 +354,52 @@ fn many_lights_cast_shadows_at_once() {
     assert!(open[0] > 100 && open[2] > 100, "{open:?}");
     assert!(right[0] * 2 < open[0] && right[2] > 100, "red is blocked on the right: {right:?}");
     assert!(left[2] * 2 < open[2] && left[0] > 100, "blue is blocked on the left: {left:?}");
+}
+
+/// Lamps left and right of a wall that is not drawn; the picture is taken from above.
+fn kept_lamps(more: &str) -> Game {
+    let lamp = |name: &str, x: f32, color: &str| format!("  [OmniLight3D] {name}\n    position = [{x}, 1, 0]\n    light_color = \"{color}\"\n    light_energy = 3\n    omni_range = 8\n    shadow_enabled = true\n    shadow_kept = true\n");
+    game("", &format!("[Node3D] Root\n  [WorldEnvironment] E\n    environment = {{\"background\": \"color\", \"background_color\": \"#000\", \"ambient_color\": \"#000\", \"tonemap\": \"none\"}}\n  [Camera3D] C\n    position = [0, 9, 0]\n    rotation_degrees = [-90, 0, 0]\n{}{}  [MeshInstance3D] F\n    mesh = \"plane\"\n    size = [30, 1, 30]\n{more}", lamp("Red", -2.0, "#f00"), lamp("Blue", 2.0, "#00f")))
+}
+const UNSEEN_WALL: &str = "  [MeshInstance3D] Wall\n    size = [0.2, 3, 20]\n    position = [0, 1.5, 0]\n    lamp_shadow_only = true\n";
+
+#[test]
+fn kept_shadows_stop_lamps_and_are_drawn_once() {
+    let open = kept_lamps("").draw();
+    assert!(px(&open, 120, 90)[2] > 20, "without a wall blue reaches the red side: {:?}", px(&open, 120, 90));
+
+    let mut g = kept_lamps(UNSEEN_WALL);
+    let i = g.draw();
+    assert_eq!(g.r.stats().shadow_maps, 12);
+    let (left, right) = (px(&i, 120, 90), px(&i, 200, 90));
+    assert!(left[0] > 60 && left[2] < 4, "{left:?}");
+    assert!(right[2] > 60 && right[0] < 4, "{right:?}");
+    // The wall itself is not in the picture: next to its foot the ground is lit, not hidden.
+    assert!(px(&i, 156, 90)[0] > 30, "{:?}", px(&i, 156, 90));
+    g.draw();
+    assert_eq!(g.r.stats().shadow_maps, 0, "nothing has changed");
+
+    // It is gone: the light comes over again.
+    let wall = g.at("Wall");
+    g.w.set(wall, "position", Vec3::new(0.0, 1.5, 100.0).into()).unwrap();
+    g.steps(30);
+    let i = g.draw();
+    assert_eq!(g.r.stats().shadow_maps, 12);
+    assert!(px(&i, 120, 90)[2] > 20, "{:?}", px(&i, 120, 90));
+
+    // A lamp that is carried takes its maps along.
+    let red = g.at("Red");
+    g.w.set(red, "position", Vec3::new(-2.3, 1.0, 0.0).into()).unwrap();
+    g.steps(1);
+    g.draw();
+    assert_eq!(g.r.stats().shadow_maps, 6);
+}
+
+#[test]
+fn the_sun_shines_through_what_only_stops_lamps() {
+    let scene = |only: bool| format!("[Node3D] Root\n  [WorldEnvironment] E\n    environment = {{\"background\": \"color\", \"background_color\": \"#000\", \"ambient_color\": \"#000\", \"tonemap\": \"none\"}}\n  [Camera3D] C\n    position = [0, 9, 0]\n    rotation_degrees = [-90, 0, 0]\n  [DirectionalLight3D] S\n    rotation_degrees = [-90, 0, 0]\n    shadow_enabled = true\n  [MeshInstance3D] F\n    mesh = \"plane\"\n    size = [30, 1, 30]\n  [MeshInstance3D] Roof\n    size = [4, 0.1, 4]\n    position = [0, 20, 0]\n    lamp_shadow_only = {only}\n");
+    assert!(brightness(&game("", &scene(true)).draw(), 160, 90) > 100);
+    assert!(brightness(&game("", &scene(false)).draw(), 160, 90) < 20);
 }
 
 /// `light_size` calms what is close to a lamp and leaves the rest as it is.
