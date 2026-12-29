@@ -246,6 +246,9 @@ pub struct Place {
     /// Lies at the sea.
     #[serde(default)]
     pub harbour: bool,
+    /// Gets a quay, a mole and jetties where its shore takes them, see `havens.rs`.
+    #[serde(default)]
+    pub quay: bool,
     /// Houses with weights.
     #[serde(default)]
     pub houses: Vec<(String, f32)>,

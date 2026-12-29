@@ -163,6 +163,16 @@ impl Land {
         let towns = Towns::new(&recipe, &relief, &mut network);
         let (streets, houses, squares, parks, lines) = (towns.streets, towns.houses, towns.squares, towns.parks, towns.lines);
         let mut l = Land { recipe, seed, relief, network, streets, squares, parks, lines, houses, near_roads: Bins::default(), road_pieces: vec![], near_streets: Bins::default(), paths: vec![], path_pieces: vec![], near_paths: Bins::default(), one_road: vec![], one_street: vec![], near_rails: Bins::default(), near_houses: Bins::default(), near_sites: Bins::default(), works: RwLock::default() };
+        for (i, s) in l.network.sites.iter().enumerate() {
+            l.near_sites.add(s.at - s.radius as f64 * 1.4, s.at + s.radius as f64 * 1.4, i);
+        }
+        for (i, h) in l.houses.iter().enumerate() {
+            l.near_houses.add(h.at - h.half - 13.0, h.at + h.half + 13.0, i);
+        }
+        // Before roads and streets are filed: the shore is that of the land as it was.
+        let (havens, ways) = crate::havens::build(&l);
+        l.relief.havens = havens;
+        l.streets.extend(ways);
         for (i, w) in l.network.roads.iter().enumerate() {
             for (k, p) in w.points.windows(2).enumerate() {
                 l.near_roads.add_line(p[0].at, p[1].at, REACH, l.road_pieces.len());
@@ -174,12 +184,6 @@ impl Land {
         }
         for (i, p) in l.network.rails.windows(2).enumerate() {
             l.near_rails.add_line(p[0].at, p[1].at, REACH, i);
-        }
-        for (i, s) in l.network.sites.iter().enumerate() {
-            l.near_sites.add(s.at - s.radius as f64 * 1.4, s.at + s.radius as f64 * 1.4, i);
-        }
-        for (i, h) in l.houses.iter().enumerate() {
-            l.near_houses.add(h.at - h.half - 13.0, h.at + h.half + 13.0, i);
         }
         l.join_roads();
         // Floors lie on the ground as roads have left it.
@@ -481,7 +485,7 @@ impl Land {
                         let side = &mut sides[(way.x > way.y) as usize * 2 + (way.x > -way.y) as usize];
                         *side = side.min(k);
                     }
-                    if let Some((d, _)) = isle.level(p).filter(|(_, y)| s.height[i] > y - 0.7) {
+                    if let Some((d, _)) = isle.masonry.level(p).filter(|(_, y)| s.height[i] > y - 0.7) {
                         let far = sides.iter().copied().fold(FAR, f32::min).max(d);
                         sides[0] = sides[0].min(far);
                         sides[1] = sides[1].min(far);
@@ -508,11 +512,29 @@ impl Land {
                 (s.crop[i], s.hedge[i]) = (2.0 / 6.0, (vines + 0.6).min(s.road[i] - 1.5));
                 s.stony[i] = s.stony[i].min(0.5);
             }
-            if let Some((d, y)) = isle.level(p) {
+        }
+        let havens: Vec<_> = l.havens.iter().filter(|h| { let far = DVec2::splat(120.0); h.masonry.touches(at - far, end + far) }).collect();
+        for h in &havens {
+            for i in 0..all {
+                let p = place(i);
+                let Some((y, paved)) = h.ground(p, s.height[i]) else { continue };
+                s.height[i] = y;
+                s.paved[i] = s.paved[i].max(paved);
+                // Nothing grows or is ploughed on filled ground.
+                if y > 0.5 {
+                    s.woods[i] *= 1.0 - paved.max(0.6);
+                    s.hedge[i] = s.hedge[i].min(-4.0);
+                }
+            }
+        }
+        for m in l.masonry().filter(|m| m.touches(at, end)) {
+            for i in 0..all {
+                let p = place(i);
+                let Some((d, y)) = m.level(p) else { continue };
                 // The edge of masonry falls off at once, as far as points two metres apart can show it.
                 let land = s.height[i];
                 s.height[i] = if what == For::Sight && land < y {
-                    // Masonry is drawn over it (`on_islands`), and what lies below stays under water.
+                    // Masonry is drawn over it (`on_quays`), and what lies below stays under water.
                     lerp(y - 0.25, land, smoothstep(-2.4, -0.3, d))
                 } else {
                     lerp(y, land, smoothstep(0.0, 2.2, d))

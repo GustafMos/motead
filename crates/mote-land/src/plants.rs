@@ -71,7 +71,7 @@ impl Land {
             let shore = smoothstep(6.0, 1.5, y.abs()) * stony;
             let bank = smoothstep(9.0, 0.0, river.abs()) * 0.35;
             let want = (0.02 + heap * (stony * 0.75 + smoothstep(0.25, 0.7, steep) * 0.5 + smoothstep(1100.0, 1700.0, y) * 0.3)).max(shore * 0.5 * (0.3 + heap)).max(bank);
-            if chance > want || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 3.5) || built.is_near(at, 3.5) || self.relief.isles.iter().any(|i| i.keeps_clear(at)) {
+            if chance > want || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 3.5) || built.is_near(at, 3.5) || self.relief.isles.iter().any(|i| i.keeps_clear(at)) || self.relief.havens.iter().any(|h| h.ground(at, 1.0).is_some_and(|g| g.1 > 0.0) || h.masonry.level(at).is_some_and(|(d, _)| d < 5.0)) {
                 continue;
             }
             // Many small ones, few as large as a cart.
@@ -226,7 +226,8 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
     let works = land.built();
     let reaped = |p: DVec2| mown.iter().any(|m| m.2 && m.0.distance(p) < m.1);
     let covered = |p: DVec2| mown.iter().any(|m| !m.2 && m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.7) || works.has_floor(p, 0.7);
-    let built = |p: DVec2| reaped(p) || covered(p);
+    // Nothing grows out of a quay.
+    let built = |p: DVec2| reaped(p) || covered(p) || land.relief.havens.iter().any(|h| h.masonry.level(p).is_some_and(|(d, _)| d < 0.5));
     let warm = { let m = mix(&land.recipe, seed, corner + size / 2.0); let b = &land.recipe.bands[if m.2 < 0.5 { m.0 } else { m.1 }]; (b.stony > 0.6, b.relief < 60.0) };
     let isle = land.relief.isles.iter().any(|i| i.touches(corner + size / 2.0, corner + size / 2.0));
     let ways = land.ways(corner, corner + size, true);

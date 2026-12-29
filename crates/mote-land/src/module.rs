@@ -42,6 +42,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.squares", sig: "(point: Vec3, radius: Float) -> List", doc: "Open blocks of towns whose middle is that near, as maps: kind (\"market\" or \"park\"), position, size." },
     GlobalDef { name: "land.sketch", sig: "(corner: Vec3, metres: Float, cells: Int) -> List", doc: "A square of the land for a map, from its corner with the smallest x and z: rows of letters, `~` water, `=` road, `-` track, `#` rails, `p` paved, `w` woods, `f` field, `r` bare rock, `|` wall, `,` ford, `.` meadow. At most 256 cells wide." },
     GlobalDef { name: "land.places", sig: "(kind: Str = \"\") -> List", doc: "Towns, villages and farms as maps: name, kind, position, radius, people. `kind` is a name of the recipe's `places`." },
+    GlobalDef { name: "land.quays", sig: "() -> List", doc: "Harbours of the mainland (places with `quay`), as maps: place (its name), points (middle line of the quay, 8 m wide), out (direction to the open sea), head (end of the mole), jetties (their outer ends)." },
     GlobalDef { name: "land.houses", sig: "(point: Vec3, radius: Float) -> List", doc: "Houses as maps: id, kind, style (kind of the recipe, which can be a variety of another), position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls." },
     GlobalDef { name: "land.show_house", sig: "(id: Int, visible: Bool = true)", doc: "Leave a house out of the picture near the camera, because the game shows its rooms or a model instead." },
     GlobalDef { name: "land.mow", sig: "(point: Vec3, radius: Float, stubble: Bool = false)", doc: "No grass, flowers, bushes or crops are drawn this near to a point any more, because something stands there, or with `stubble` because grain was cut. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point." },
@@ -417,6 +418,10 @@ impl Lands {
                 return Ok(list(land.network.sites.iter().filter(|s| want.is_empty() || kind(s) == want).map(|s| {
                     map([("name", s.name.as_str().into()), ("kind", kind(s).into()), ("position", ground(s.at).into()), ("radius", s.radius.into()), ("people", (s.people as i64).into())])
                 })));
+            }
+            "land.quays" => {
+                let v = |q: DVec2| Vec3::new(q.x as f32, crate::havens::TOP, q.y as f32);
+                return Ok(list(land.relief.havens.iter().map(|h| map([("place", land.network.sites[h.site].name.as_str().into()), ("points", list(h.quay.iter().map(|p| Value::from(v(*p))))), ("out", Vec3::new(h.out.x as f32, 0.0, h.out.y as f32).into()), ("head", v(h.head).into()), ("jetties", list(h.jetties.iter().map(|p| Value::from(v(*p)))))]))));
             }
             "land.houses" => {
                 let (p, r) = (point(0)?, a[1].as_f64());
