@@ -58,6 +58,31 @@ pub struct Recipe {
     pub flora: String,
     #[serde(skip)]
     pub wild: Option<Arc<crate::flora::Flora>>,
+    /// Small woods, belts of trees and single old trees in open country, so that no wide stretch of it is without anything.
+    #[serde(default)]
+    pub copses: Option<Copses>,
+}
+
+/// Where trees stand in the open. They change what grows, never where places, roads or houses are.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Copses {
+    /// The open land is thought of in squares of this many metres, each with one copse at most.
+    pub apart: f32,
+    /// Share of the squares that have one.
+    pub share: f32,
+    /// Smallest and largest half width of a copse in metres.
+    pub radius: (f32, f32),
+    /// Share of the copses that are long narrow belts.
+    pub belts: f32,
+    /// Share of the squares of half that size with a single old tree.
+    pub lone: f32,
+}
+
+impl Default for Copses {
+    fn default() -> Self {
+        Copses { apart: 150.0, share: 0.7, radius: (10.0, 26.0), belts: 0.35, lone: 0.4 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -513,6 +538,12 @@ impl Recipe {
         }
     }
     fn check(&self) -> Result<(), String> {
+        if let Some(c) = &self.copses {
+            // A copse is looked for in its own square and the ones around it, so it must not reach farther.
+            if !(c.apart >= 40.0 && c.radius.0 > 0.0 && c.radius.1 >= c.radius.0 && c.radius.1 * 2.6 < c.apart) {
+                return Err("copses: apart is at least 40, and the largest radius less than apart / 2.6".into());
+            }
+        }
         let known = |what: &str, name: &str, all: Vec<&str>| {
             if all.contains(&name) { Ok(()) } else { Err(format!("{what} `{name}` is not declared; there are {}", all.join(", "))) }
         };

@@ -37,6 +37,26 @@ scale shows. The valleys stay where they are. With a large value a river would b
 The towns and roads are laid out around the rivers there are, so a change of either key makes another land: a game with
 saved positions keeps its old recipe file for them.
 
+## Trees in the open
+
+Fields and meadows that are wide and bare look unfinished from above. `copses` puts small woods, long narrow belts and single
+old trees among them. Fields stop at their edge, the bushes of a wood's edge grow round them, people walk round their trunks and
+they are felled like any tree. Places, roads and houses stay where they were.
+
+```json
+"copses": {"apart": 120, "share": 0.8, "radius": [9, 28], "belts": 0.35, "lone": 0.4}
+```
+
+| Key | Default | |
+| --- | --- | --- |
+| `apart` | 150 | the open land is thought of in squares of so many metres, each with one copse at most |
+| `share` | 0.7 | share of the squares that have one |
+| `radius` | [10, 26] | smallest and largest half width in metres, less than `apart` / 2.6 |
+| `belts` | 0.35 | share of the copses that are long narrow belts |
+| `lone` | 0.4 | share of the squares of half that size with a single old tree |
+
+`{}` takes all the defaults. Without the key the land is as before.
+
 ## Borders and obstacles
 
 Without these keys a land simply ends, and one can walk straight across it. With them a way is rarely straight, yet

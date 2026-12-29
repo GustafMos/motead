@@ -2556,6 +2556,7 @@ fn woods(land: &Land, felled: &BTreeSet<i64>, mown: &[crate::draw::Mown], k: Key
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::recipe::Recipe;
 
     const SMALL: &str = r##"{"size": 8000, "bands": [{"name": "hills", "at": 0.5, "height": 300, "relief": 150, "woods": 0.5, "trees": [["spruce", 1], ["beech", 1]], "names": ["Upper"]}],
         "houses": [{"name": "hut", "width": 9, "depth": 7, "height": 4}], "trees": [{"name": "spruce", "height": 15, "width": 5, "pointed": true, "evergreen": true, "color": "#2f4a2e"}, {"name": "beech", "height": 14, "width": 8, "color": "#4a6a2f"}],
@@ -2589,6 +2590,26 @@ mod tests {
     }
 
     /// A house that came down is lower than it was, and stands again when it is said to.
+    #[test]
+    fn copses_add_trees_and_move_nothing() {
+        let trees = |l: &Land| {
+            let mut all = vec![];
+            for z in -6..6 {
+                for x in -6..6 {
+                    let o = DVec2::new(x as f64, z as f64) * CHUNK as f64;
+                    all.extend(l.trees((x, z), &l.surface(o, 4.0, CHUNK as usize / 4 + 1, For::Sight)));
+                }
+            }
+            all
+        };
+        let bare = Land::new(Recipe::parse(SMALL).unwrap(), 3);
+        let with = Land::new(Recipe::parse(&SMALL.replacen(r#""size": 8000,"#, r#""size": 8000, "copses": {},"#, 1)).unwrap(), 3);
+        assert_eq!(bare.houses.len(), with.houses.len());
+        assert!(bare.houses.iter().zip(&with.houses).all(|(a, b)| a.at == b.at));
+        let (before, after) = (trees(&bare), trees(&with));
+        assert!(after.len() > before.len() + before.len() / 50, "{} {}", before.len(), after.len());
+        assert!(after.iter().all(|t| with.houses.iter().all(|h| h.distance(t.at) >= 2.5)));
+    }
     #[test]
     fn a_fallen_house_is_low() {
         let land = Land::new(crate::recipe::Recipe::parse(SMALL).unwrap(), 7);

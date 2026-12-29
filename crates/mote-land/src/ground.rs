@@ -8,7 +8,7 @@ use crate::built::{Built, Works, BANKS, BLEND};
 use crate::network::Network;
 use crate::old_town::Line;
 use crate::noise::{fbm, hash, lerp, noise, smoothstep, Rng};
-use crate::recipe::{BarrierKind, Layout, Recipe};
+use crate::recipe::{BarrierKind, Copses, Layout, Recipe};
 use crate::relief::{blend, mix, Relief, BANK};
 use crate::town::{paved, woods, House, Street, Towns};
 use crate::ways::{Piece, Ways, BESIDE};
@@ -447,10 +447,19 @@ impl Land {
                 }
                 s.woods[i] = w * calm * clear;
             }
+            let copse = match &r.copses {
+                Some(c) if s.height[i] > 1.5 && slopes[i] < 0.45 => copse(seed, c, p) * calm * clear,
+                _ => 0.0,
+            };
+            s.woods[i] = s.woods[i].max(copse * 0.85);
             let farmed = match covers.get(i) { Some(Some((c, _))) => c[2], _ => blend(r, mixes[i], |b| b.fields) };
             if farmed > 0.0 && slopes[i] < 0.2 && s.height[i] > 2.0 {
                 (s.crop[i], s.hedge[i]) = field(seed, p, farmed);
                 s.hedge[i] = s.hedge[i].min(s.road[i] - 1.5).min(s.river[i] - 5.0).min((0.2 - slopes[i]) * 120.0).min(if s.woods[i] > 0.1 { -1.0 } else { FAR }).min((0.2 - s.paved[i]) * 40.0);
+                // The plough goes round a copse.
+                if copse > 0.0 {
+                    s.hedge[i] = s.hedge[i].min(1.0 - copse * 12.0);
+                }
                 // Nobody has ploughed between mines for a long time.
                 if s.hedge[i] > 0.0 {
                     let off = |w: &crate::relief::Line| (w.off(p).abs() - w.half) as f32 - 4.0;
@@ -912,7 +921,14 @@ impl Land {
         let value = |v: &[f32], p: DVec2| s.value(v, p);
         // In a great forest a second one in each square.
         let twice = s.forest.iter().any(|f| *f > 0.3) as i32;
-        let large: Vec<DVec2> = self.near_sites.within(corner, corner + CHUNK as f64).into_iter().flat_map(|i| self.green(&self.network.sites[i as usize]).into_iter().take(2)).collect();
+        let mut large: Vec<DVec2> = self.near_sites.within(corner, corner + CHUNK as f64).into_iter().flat_map(|i| self.green(&self.network.sites[i as usize]).into_iter().take(2)).collect();
+        if let Some(c) = &r.copses {
+            // Single old trees, away from where people live and from whatever else would be in their way.
+            large.extend(lone(self.seed, c, corner).into_iter().filter(|p| {
+                value(&s.road, *p) > 7.0 && value(&s.river, *p) > 4.0 && value(&s.paved, *p) < 0.1 && value(&s.wall, *p) > 8.0 && value(&s.height, *p) > 1.5 && s.slope(*p) < 0.45
+                    && self.near_sites.within(*p, *p).into_iter().map(|i| &self.network.sites[i as usize]).all(|t| t.at.distance(*p) > t.radius as f64)
+            }));
+        }
         for (k, more) in (0..=twice).flat_map(|m| (0..many * many).map(move |k| (k, m == 1))) {
             let (x, z) = (k % many, k / many);
             let mut rng = Rng::new(self.seed ^ if more { 304 } else { 301 }, (c.0 * many + x) as i64, (c.1 * many + z) as i64);
@@ -1068,6 +1084,49 @@ const PATH: f32 = 0.65;
 
 /// Half the grass between two fields. Wide enough that no square of the ground reaches into both.
 const BALK: f32 = 1.75;
+
+/// How much of a copse is here, from 0 to 1.
+fn copse(seed: u64, c: &Copses, p: DVec2) -> f32 {
+    let apart = c.apart as f64;
+    let here = (p / apart).floor();
+    // A ragged edge.
+    let wobble = noise(seed ^ 421, p.x / 19.0, p.y / 19.0) * 5.0;
+    let mut most: f32 = 0.0;
+    for k in 0..9 {
+        let (x, z) = (here.x as i64 + k % 3 - 1, here.y as i64 + k / 3 - 1);
+        let mut rng = Rng::new(seed ^ 422, x, z);
+        if rng.f() >= c.share {
+            continue;
+        }
+        let middle = (DVec2::new(x as f64, z as f64) + DVec2::new(rng.range(0.2, 0.8) as f64, rng.range(0.2, 0.8) as f64)) * apart;
+        let belt = rng.f() < c.belts;
+        let radius = rng.range(c.radius.0, c.radius.1);
+        let (long, wide) = if belt { ((radius * 2.6).min(c.apart * 0.45), (radius * 0.35).max(5.0)) } else { (radius * rng.range(1.0, 1.6), radius * rng.range(0.7, 1.0)) };
+        let (sin, cos) = libm::sincos(rng.range(0.0, std::f32::consts::PI) as f64);
+        let q = DVec2::new(cos, sin).rotate(p - middle).as_vec2();
+        let d = (Vec2::new(q.x / long, q.y / wide).length() - 1.0) * wide + wobble;
+        most = most.max(smoothstep(3.0, -4.0, d));
+    }
+    most
+}
+
+/// The places of single old trees whose squares of the tree grid lie in the chunk at `corner`.
+fn lone(seed: u64, c: &Copses, corner: DVec2) -> Vec<DVec2> {
+    let apart = c.apart as f64 / 2.0;
+    let (from, to) = ((corner / apart).floor(), ((corner + CHUNK as f64) / apart).floor());
+    let mut out = vec![];
+    for z in from.y as i64..=to.y as i64 {
+        for x in from.x as i64..=to.x as i64 {
+            let mut rng = Rng::new(seed ^ 423, x, z);
+            let at = (DVec2::new(x as f64, z as f64) + DVec2::new(rng.range(0.1, 0.9) as f64, rng.range(0.1, 0.9) as f64)) * apart;
+            let q = at - corner;
+            if rng.f() < c.lone && q.x >= 0.0 && q.y >= 0.0 && q.x < CHUNK as f64 && q.y < CHUNK as f64 {
+                out.push(at);
+            }
+        }
+    }
+    out
+}
 
 /// Which crop grows somewhere, and how far the edge of its field is.
 fn field(seed: u64, p: DVec2, farmed: f32) -> (f32, f32) {
