@@ -4,7 +4,7 @@
 //! lost frame does no harm. Rendering allocates nothing and takes no locks.
 
 use crate::clip::{Clip, BLOCK};
-use crate::fx::{Limiter, LowPass, Reverb, Stereo, CHUNK};
+use crate::fx::{Limiter, LowPass, Reverb, Stereo, CHUNK, Room};
 use crate::voice::live::Live;
 use std::sync::{Arc, OnceLock};
 
@@ -65,6 +65,8 @@ pub struct Frame {
     pub lives: Vec<LiveState>,
     /// In processing order; the last one is `Master`.
     pub buses: Vec<BusState>,
+    /// The one room that the reverb of all buses sounds in.
+    pub room: Room,
 }
 
 /// A value that glides to its target in a straight line.
@@ -202,6 +204,7 @@ impl Mixer {
         self.epoch = Some(f.epoch);
         self.suspended = f.suspended;
         let ramp = f.ramp * self.rate;
+        self.reverb.set(f.room);
         let bus_count = f.buses.len().min(MAX_BUSES);
         for (b, s) in self.buses.iter_mut().zip(&f.buses) {
             b.state = *s;

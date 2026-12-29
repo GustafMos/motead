@@ -103,6 +103,9 @@ with the church lies beside the main crossing. Keys of the place:
 - `avenue`, `avenue_corners`: what faces the boulevards and the ring, best of one height. `outer`: closed rows outside of the
   ring too. `grand`: stand once each in the middle of a side of the boulevards. `pavement`: metres of it beside boulevards; from 5 on there is room for trees.
 - `bends`: how many metres the lanes of the centre bend aside at most. Houses follow in steps of a metre.
+- `outskirts`: `{"tiled": "thatched"}`: toward the edge of a town, a house of `houses` named on the left gives way to the one
+  on the right, more often the farther out, so that the town passes into the country. Where a band makes both the same house,
+  nothing changes. One that gave way never stands within 26 m of a house more than three times as high.
 - `fronts`: true builds the row at the wider street first where a block is too narrow for two, so that boulevards are closed on
   both sides. It moves houses, so lands of saved games keep it off. The example `fronts` lists what stays open.
 

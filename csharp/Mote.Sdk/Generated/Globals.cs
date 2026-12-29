@@ -35,6 +35,8 @@ public static partial class Audio
     public static void SetDevice(string id = "") { using var c = new Call("audio.set_device"u8, 1); c.Add(id); c.Run(); }
     /// <summary>Use the microphone of this name; empty is the one that the system uses. While the chosen one is missing, the system's is used.</summary>
     public static void SetMicrophone(string name = "") { using var c = new Call("audio.set_microphone"u8, 1); c.Add(name); c.Run(); }
+    /// <summary>The room that the reverb of every bus sounds in: how long it rings, how bright, and an echo that comes back after <c>echo_seconds</c>. A cellar rings long, an open field hardly, a street between houses echoes. Without values, the usual room.</summary>
+    public static void SetRoom(double seconds = 1.7, double toneHz = 5500, double echoSeconds = 0, double echoStrength = 0) { using var c = new Call("audio.set_room"u8, 4); c.Add(seconds); c.Add(toneHz); c.Add(echoSeconds); c.Add(echoStrength); c.Run(); }
 }
 
 /// <summary>Functions of <c>collapse</c>.</summary>

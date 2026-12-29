@@ -344,6 +344,8 @@ fn buses_route_and_filter() {
     near(level(&mut w, 40), 0.0);
     set(&mut w, "audio.set_bus_volume", &["Master".into(), 0.into()]);
     set(&mut w, "audio.set_bus_reverb", &["SFX".into(), 0.5.into()]);
+    let e = w.call_global("audio.set_room", &[100.into(), 5500.into(), 0.into(), 0.into()]).unwrap_err();
+    assert!(e.contains("between"), "{e}");
     run(&mut w, 60);
     call(&mut w, "S", "stop", &[]);
     let tail = level(&mut w, 10);
