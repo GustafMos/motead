@@ -28,6 +28,15 @@ towns and plants are then made on it as always, and the bands say what grows whe
 picture, and `out.json` with its metres. The picture has the small bumps in it already and the land adds its own again, so
 a land that goes out and comes back is a little rougher; the towns can land in other places.
 
+## Rivers
+
+`river_from` is the land, in square kilometres, that a river needs above it before it is drawn: 9 by default, which
+gives a brook or a river in nearly every valley. 50 to 100 leaves only the large ones, as a map of real country at this
+scale shows. The valleys stay where they are. With a large value a river would begin at its full width;
+`river_head` lets it grow from a brook over that many metres, and leaves it shallow enough there for fords.
+The towns and roads are laid out around the rivers there are, so a change of either key makes another land: a game with
+saved positions keeps its old recipe file for them.
+
 ## Borders and obstacles
 
 Without these keys a land simply ends, and one can walk straight across it. With them a way is rarely straight, yet

@@ -22,6 +22,9 @@ pub struct Recipe {
     /// Land that a river needs above it before it is drawn, in square kilometres.
     #[serde(default = "Recipe::river_from")]
     pub river_from: f32,
+    /// Metres over which a river grows from a brook at its spring to its width. 0: it has its width from the first point.
+    #[serde(default)]
+    pub river_head: f32,
     #[serde(default)]
     pub places: Vec<Place>,
     /// Great dense forests, whose trees stand twice as close as in other woods.
