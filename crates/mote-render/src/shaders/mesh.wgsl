@@ -53,6 +53,10 @@ struct Surface {
     veil: f32,
     /// 1: a `Shroud3D` does not cover it. For signs that belong to the player and not to the land, such as a noise somebody heard.
     unshrouded: f32,
+    /// Above 0 it mirrors what stands around it, as still water and polished stone do: the part of the light that comes
+    /// back when one looks straight at it (water 0.02, clearer to the eye with 0.1), more at a flat angle. Only for
+    /// `blend` materials, others mirror the sky. `roughness` blurs only the sky.
+    mirror: f32,
 }
 
 /// Metres along the line of sight from this surface to the solid thing behind it.
@@ -215,6 +219,7 @@ fn surface_of(v: Varying, front: bool) -> Surface {
     s.specular = 1.0;
     s.veil = 0.0;
     s.unshrouded = 0.0;
+    s.mirror = 0.0;
     s.normal = gn;
     if mat.b.x > 0.5 {
         if mat.a.w > 0.5 {
@@ -305,9 +310,19 @@ fn shaded(v: Varying, s: Surface) -> vec4<f32> {
         sh.limit = mat.b.z;
         var ao = clamp(s.occlusion, 0.0, 1.0);
         if g.env.z > 0.5 {
-            ao = min(ao, textureSampleLevel(ssao_tex, env_smp, v.pos.xy * g.viewport.zw, 0.0).r);
+            ao = min(ao, textureSampleLevel(ssao_tex, env_smp, v.pos.xy * g.viewport.zw, 0.0).a);
         }
-        c = direct_light(sh, v.world, gn, v.pos.xy, view_depth(v.world)) + ambient_light(sh, r, ao);
+        c = direct_light(sh, v.world, gn, v.pos.xy, view_depth(v.world));
+        if s.mirror > 0.0 {
+            // Its own reflections take the place of those of the sky.
+            sh.shine = 0.0;
+            var d = reflect(-view, s.normal);
+            d = normalize(d - gn * min(dot(d, gn) - 0.02, 0.0));
+            let back = s.mirror + (1.0 - s.mirror) * pow(1.0 - max(dot(s.normal, view), 0.0), 5.0);
+            c = (c + ambient_light(sh, r, ao)) * (1.0 - back) + mirrored(v.world, d, r, v.pos.xy) * back;
+        } else {
+            c += ambient_light(sh, r, ao);
+        }
     }
     c = c * cover + s.emission * alpha;
     if mat.b.y > 1.5 {

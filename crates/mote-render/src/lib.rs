@@ -568,7 +568,7 @@ impl Renderer {
             let k = self.detail.of(w.settings.render.scale_3d, area[2] as f32 * area[3] as f32);
             let fit = |v: u32| ((v as f32 * k).round() as u32).clamp(1, gpu.max_texture);
             let samples = gpu.msaa(w.settings.render.msaa.min(self.detail.msaa));
-            let r = pass3d.draw(gpu, &mut e, &sh.textures, meshes, s, (fit(area[2]), fit(area[3])), samples, (w.settings.render.shadow_resolution.min(self.detail.shadow_resolution), self.detail.cascades, self.detail.shadow_reach), |e, src, cam, k| post.ssao(gpu, e, src, cam, k));
+            let r = pass3d.draw(gpu, &mut e, &sh.textures, meshes, s, (fit(area[2]), fit(area[3])), samples, (w.settings.render.shadow_resolution.min(self.detail.shadow_resolution), self.detail.cascades, self.detail.shadow_reach), post);
             gpu.stamp(&mut e, Moment::World);
             post.finish(gpu, &mut e, &sh.textures, pass3d.color(), &s.env, false, time as f32, screen, area);
             self.stats.draw_calls += r.draws;

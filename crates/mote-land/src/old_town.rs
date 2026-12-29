@@ -13,6 +13,8 @@ use mote_core::glam::DVec2;
 const BOULEVARD: f32 = 5.6;
 const STREET: f32 = 3.6;
 const LANE: f32 = 2.8;
+/// Metres within which houses are seen together.
+const NEIGHBOURS: f64 = 26.0;
 /// Metres between the edge of a street and the houses.
 pub fn walk(half: f32, boulevard: f32) -> f64 {
     if half > 5.0 { boulevard as f64 } else if half > 3.0 { 2.4 } else { 2.0 }
@@ -328,6 +330,9 @@ impl Towns<'_> {
         let (avenue, avenue_corners, outer) = (or(&p.avenue, &rows), or(&p.avenue_corners, &corners), kinds(&p.outer));
         let mut once: Vec<usize> = p.once.iter().map(|h| r.house_in(s.band, r.house(h))).collect();
         once.reverse();
+        let country: Vec<(usize, usize)> = p.outskirts.iter().map(|(a, b)| (r.house_in(s.band, r.house(a)), r.house_in(s.band, r.house(b)))).filter(|(a, b)| a != b).collect();
+        // Where one gave way to the country, and to what it goes back beside a high house.
+        let mut gave: Vec<(DVec2, usize)> = vec![];
         // The church in the square stands at its far side.
         if let Some(k) = once.pop() {
             let deep = r.houses[k].depth as f64;
@@ -442,9 +447,17 @@ impl Towns<'_> {
                 } else {
                     // Farther out houses stand by themselves, and there are those a town has only once.
                     while t + 6.0 < last {
-                        let kind = once.last().copied().unwrap_or_else(|| loose[rng.weighted(loose.iter().map(|c| c.2))].0);
+                        let mut kind = once.last().copied().unwrap_or_else(|| loose[rng.weighted(loose.iter().map(|c| c.2))].0);
+                        let mut town = None;
+                        if let Some(&(was, to)) = country.iter().find(|c| once.is_empty() && c.0 == kind) {
+                            let far = (((from + along * t).length() / s.radius as f64 - 0.6) / 0.3).clamp(0.0, 1.0);
+                            if (rng.f() as f64) < far {
+                                (kind, town) = (to, Some(was));
+                            }
+                        }
                         let wide = r.houses[kind].width as f64;
                         if t + wide <= last && (once.last().is_some() || rng.f() < p.dense) && self.put(n, site, kind, at + from + along * (t + wide / 2.0).round() + out * (deep(kind) / 2.0).ceil(), k as u8, rng) {
+                            gave.extend(town.map(|k| (self.houses.last().expect("it was just built").at, k)));
                             once.pop();
                             t += wide + rng.range(2.0, 4.5).round() as f64;
                         } else {
@@ -452,6 +465,21 @@ impl Towns<'_> {
                         }
                     }
                 }
+            }
+        }
+        self.town_again(n, site, &gave, rng);
+    }
+
+    /// A house that gave way to the country never stands beside a high one: there it stays one of the town, or where
+    /// that one has no room, none. Looked at when all are built.
+    fn town_again(&mut self, n: &Network, site: usize, gave: &[(DVec2, usize)], rng: &mut Rng) {
+        for &(at, kind) in gave {
+            let at = at.round();
+            let Some(i) = self.houses.iter().rposition(|h| h.at == at) else { continue };
+            let low = self.r.houses[self.houses[i].kind].height;
+            if self.houses[self.first.0..].iter().any(|h| h.at.distance(at) < NEIGHBOURS && self.r.houses[h.kind].height > low * 3.0) {
+                let quarter = self.houses.remove(i).quarter;
+                self.put(n, site, kind, at, quarter, rng);
             }
         }
     }

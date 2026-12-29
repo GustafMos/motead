@@ -30,7 +30,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.load_now", sig: "(point: Vec3, radius: Float = 200)", doc: "Load the ground around a point at once, before units are put there. For starts and jumps; it can take a moment." },
     GlobalDef { name: "land.is_loaded", sig: "(point: Vec3) -> Bool", doc: "Units can walk there now." },
     GlobalDef { name: "land.height", sig: "(point: Vec3) -> Float", doc: "Height of the ground anywhere, loaded or not." },
-    GlobalDef { name: "land.info", sig: "(point: Vec3) -> Map", doc: "`country`: name of the band of the recipe, `place`: name of the town, village or farm there or \"\", `loaded`, `edge`: \"river\", \"wall\", \"beyond\" or \"\", `forest`: name of the great forest there, `woods`: 0 to 1, `water`: \"river\", \"rapids\", \"sea\" or \"\"." },
+    GlobalDef { name: "land.info", sig: "(point: Vec3) -> Map", doc: "`country`: name of the band of the recipe, `place`: name of the town, village or farm there or \"\", `loaded`, `edge`: \"river\", \"wall\", \"beyond\" or \"\", `forest`: name of the great forest there, `woods`: 0 to 1, `water`: \"river\", \"rapids\", \"sea\" or \"\", `level`: height of that water, 0 where there is none." },
     GlobalDef { name: "land.set_ice", sig: "(on: Bool)", doc: "Rivers and lakes carry people from now on, or are water again: the ground there is as high as the water, of kind `3`. Rapids and the sea never freeze. Loaded ground follows chunk by chunk within some seconds, and whoever stands on ice that goes has to be moved by the game. `land.height` always tells the bed." },
     GlobalDef { name: "land.size", sig: "() -> Float", doc: "Metres from edge to edge." },
     GlobalDef { name: "land.mines", sig: "(point: Vec3) -> Float", doc: "How thick mines lie there, 0 to 1. Never on roads." },
@@ -48,14 +48,14 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "land.mow", sig: "(point: Vec3, radius: Float, stubble: Bool = false)", doc: "No grass, flowers, bushes or crops are drawn this near to a point any more, because something stands there, or with `stubble` because grain was cut. Only for the picture and not part of saves: call it again when what stands there is shown again. A radius of 0 takes back what was called for that very point." },
     GlobalDef { name: "land.wear", sig: "(houses: List, much: List)", doc: "How worn houses are, 0 to 1, one number for each id: the shader of `near_houses` reads it as `custom.x`, for cracks and fallen plaster. At 1 the house came down, and near and far only broken walls around rubble are drawn. Only for the picture and not part of saves: call it again after loading." },
     GlobalDef { name: "land.mark", sig: "(squares: List, much: List)", doc: "Mark squares of 64 m, each given by a point in it, with a number from 0 to 1, such as how badly a fire has burnt them. Neighbours flow into each other. Shaders of ground, plants, rocks and trees read it as `in.mark` (single trees as `custom.z`), and most marked trees stand without leaves, see LAND.md. Only for the picture and not part of saves: call it again after loading." },
-    GlobalDef { name: "land.build", sig: "(works: List)", doc: "What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with `kind`: \"road\" or \"track\" with `points` along its middle and `width`, or `widths` at the points (towards 0 it fades into the ground); roads that meet become one surface, also with those of the land; \"floor\" with `position`, `size` and `turn` in degrees, level ground for a house at the height of the position; \"clear\" with the same, where no trees, boulders and crops are; \"paved\" too, set with stones as in a town. Part of saves." },
+    GlobalDef { name: "land.build", sig: "(works: List)", doc: "What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with `kind`: \"road\" or \"track\" with `points` along its middle and `width`, or `widths` at the points (towards 0 it fades into the ground); roads that meet become one surface, also with those of the land; \"floor\" with `position`, `size` and `turn` in degrees, level ground for a house at the height of the position; \"clear\" with the same, where no trees, boulders and crops are; \"paved\" too, set with stones as in a town; \"pond\" with the same, still water as high as the position, with an uneven oval bank: rivers and ponds are one water for everything else, from ice to `land.sketch`. Part of saves." },
     GlobalDef { name: "land.road_near", sig: "(point: Vec3, radius: Float) -> Map", doc: "The nearest place on the middle of a road or street of the land itself, not of what was built: `position`, `along` (its direction), `width`, `kind` (\"road\" or \"track\"). Empty when there is none so near." },
     GlobalDef { name: "land.trees", sig: "(point: Vec3, radius: Float) -> List", doc: "Trees as maps: id, kind, position, size. Felled ones are left out." },
     GlobalDef { name: "land.flora", sig: "(point: Vec3, radius: Float) -> List", doc: "Patches of the wild plants with names whose middle is that near, as maps: id, kind, position, radius, plants (how many stand there), season (from and to, in quarters of a year). All of them, in every season and also picked ones." },
     GlobalDef { name: "land.thin", sig: "(patch: Int, left: Float)", doc: "Draw only this share of a patch of `land.flora`, 0 to 1, because somebody picked the rest. Only for the picture and not part of saves: call it again after loading." },
     GlobalDef { name: "land.remove", sig: "(id: Int)", doc: "Fell a tree for good." },
-    GlobalDef { name: "land.route", sig: "(from: Vec3, to: Vec3) -> List", doc: "A way on foot as points about 100 m apart, along roads where that is not much longer. Empty when there is none." },
-    GlobalDef { name: "folk.set_kinds", sig: "(kinds: List)", doc: "What kinds of people there are, as maps: team, speed, look, looks (list; each person has one of them besides), pose, colors (list), ghost, size (smallest and largest, as a list), wanders (how often in an hour one at rest sets out). The numbers of the list are the kinds elsewhere." },
+    GlobalDef { name: "land.route", sig: "(from: Vec3, to: Vec3, roads: Float = 1) -> List", doc: "A way on foot as points about 100 m apart, along roads where that is not much longer. With `roads` below 1, down to 0, the way keeps off them: beside them, across where it must. Empty when there is none." },
+    GlobalDef { name: "folk.set_kinds", sig: "(kinds: List)", doc: "What kinds of people there are, as maps: team, speed, look, looks (list; each person has one of them besides), pose, colors (list), ghost, size (smallest and largest, as a list), wanders (how often in an hour one at rest sets out), roads (list, as `roads` of `land.route`: each person has one of them when setting out alone). The numbers of the list are the kinds elsewhere." },
     GlobalDef { name: "folk.add", sig: "(position: Vec3, kind: Int = 0) -> Int", doc: "One more person. People are never removed; a dead one is another kind. Near watched units they become units of the crowd by themselves." },
     GlobalDef { name: "folk.scatter", sig: "(kind: Int, count: Int, seed: Int = 0, towns: Float = 0.7, inside: Float = 0)", doc: "Put many people where people lived: a share of them (`towns`) at houses, the others on roads and in the open. `inside` is the share of those at houses who are between the walls, for games that open houses." },
     GlobalDef { name: "folk.count", sig: "() -> List", doc: "How many people of each kind exist, wherever they are." },
@@ -65,7 +65,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "folk.units", sig: "(people: List) -> List", doc: "The unit of the crowd each person is now, or 0 for those who are far away." },
     GlobalDef { name: "folk.people", sig: "(units: List) -> List", doc: "The person behind each unit, or -1." },
     GlobalDef { name: "folk.wake", sig: "(people: List) -> List", doc: "Make people units of the crowd now and return the units, for those who will be watched. Others wake by themselves." },
-    GlobalDef { name: "folk.send", sig: "(people: List, to: Vec3) -> Int", doc: "Send people somewhere as one group, near or far. Returns the group, or 0 when there is no way." },
+    GlobalDef { name: "folk.send", sig: "(people: List, to: Vec3, roads: Float = 1) -> Int", doc: "Send people somewhere as one group, near or far; `roads` as in `land.route`. Returns the group, or 0 when there is no way." },
     GlobalDef { name: "folk.place", sig: "(person: Int, position: Vec3)", doc: "Put a person somewhere at once. They leave their group." },
     GlobalDef { name: "folk.stop", sig: "(people: List)", doc: "Leave the group and stay. Do this before giving orders to the units of a group." },
     GlobalDef { name: "folk.near", sig: "(point: Vec3, radius: Float, kinds: Int = -1, limit: Int = 64) -> List", doc: "People around a point in whatever state, nearest first. `kinds` is a set of bits, 1 << kind." },
@@ -352,7 +352,7 @@ impl Lands {
                 let water = if edge == "river" { "rapids" } else if s0.river[0] < 0.0 { "river" } else if s0.height[0] < 0.0 { "sea" } else { "" };
                 let crop = if s0.hedge[0] > 0.0 { ["", "wheat", "ploughed", "beet", "stubble", "green", "fallow"][(s0.crop[0] * 6.0 + 0.5) as usize % 7] } else { "" };
                 let s = land.network.sites.iter().find(|s| s.at.distance(p) < s.radius as f64 * 1.1);
-                return Ok(map([("country", land.band(p).into()), ("place", s.map_or("", |s| s.name.as_str()).into()), ("loaded", self.loaded.contains(&chunk_of(p)).into()), ("edge", edge.into()), ("forest", forest.into()), ("woods", s0.woods[0].into()), ("water", water.into()), ("crop", crop.into())]));
+                return Ok(map([("country", land.band(p).into()), ("place", s.map_or("", |s| s.name.as_str()).into()), ("loaded", self.loaded.contains(&chunk_of(p)).into()), ("edge", edge.into()), ("forest", forest.into()), ("woods", s0.woods[0].into()), ("water", water.into()), ("level", (if matches!(water, "river" | "rapids") && s0.water[0] > 0.0 { s0.water[0] } else { 0.0 }).into()), ("crop", crop.into())]));
             }
             "land.set_ice" => {
                 let on = a[0].as_bool();
@@ -488,7 +488,7 @@ impl Lands {
                 self.view.get_mut().forget_trees(Some(a[0].as_i64()));
                 return Ok(Value::Nil);
             }
-            "land.route" => return Ok(list(land.network.route(&land.relief, point(0)?, point(1)?).unwrap_or_default().into_iter().map(ground))),
+            "land.route" => return Ok(list(land.network.route_keeping(&land.relief, point(0)?, point(1)?, a[2].as_f32()).unwrap_or_default().into_iter().map(ground))),
             "folk.set_kinds" => {
                 let mut kinds = vec![];
                 for k in a[0].as_list() {
@@ -497,6 +497,7 @@ impl Lands {
                     kinds.push(Kind {
                         team: (f("team", 0.0) as i64).clamp(0, 31) as u8, speed: f("speed", 1.4), look: f("look", 1.0) as i64, looks: k.field("looks").as_list().iter().map(|l| l.as_i64()).collect(), pose: f("pose", 0.0), colors,
                         ghost: k.field("ghost").as_bool(), wanders: f("wanders", 0.0),
+                        roads: k.field("roads").as_list().iter().map(|r| r.as_f32()).collect(),
                         size: match k.field("size").as_list() { [a, b] => (a.as_f32(), b.as_f32()), _ => (1.0, 1.0) },
                     });
                 }
@@ -572,7 +573,7 @@ impl Lands {
                 }
                 "folk.send" => {
                     let who = known(&a[0], &self.folk)?;
-                    (self.folk.send(&land, crowd, &who, point(1)?).unwrap_or(0) as i64).into()
+                    (self.folk.send(&land, crowd, &who, point(1)?, a[2].as_f32()).unwrap_or(0) as i64).into()
                 }
                 "folk.noise" => (self.folk.noise(&land, crowd, point(0)?, a[1].as_f64(), a[2].as_i64() as u32) as i64).into(),
                 _ => return Err(format!("{func} is not implemented")),

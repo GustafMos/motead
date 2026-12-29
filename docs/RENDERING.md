@@ -151,8 +151,14 @@ On a model of a file, `"keep": true` leaves its colors and images as they are an
 
 Colors are linear here. `SurfaceIn`: `world_position`, `local_position`, `normal`, `view`, `uv`,
 `color`, `screen_uv`, `depth`, `time`, `custom` (values of the instance), `mark` (see `Land.Mark`). `Surface`: `albedo`, `alpha`, `metallic`, `roughness`, `normal`,
-`emission`, `occlusion`, `specular`, `veil`, `unshrouded`. Helpers: `noise3`, `fbm3`, `hash3`, `plane_noise`, `plane_fbm`,
+`emission`, `occlusion`, `specular`, `veil`, `unshrouded`, `mirror`. Helpers: `noise3`, `fbm3`, `hash3`, `plane_noise`, `plane_fbm`,
 and `dreamt()` for places under a fog of war that are only remembered (`SHROUD.md`).
+
+`mirror` is for still water, wet floors and polished stone: above 0 the surface shows the things that stand behind it upside
+down, and the sky where there are none. The number is the part of the light that comes back when one looks straight at it
+(water 0.02, clearer to the eye with 0.1); at a flat angle it is more by itself. It needs `"transparency": "blend"`.
+`roughness` blurs only the sky, and only solid things on the screen can be mirrored. While a thing with such a shader is in
+sight, the solid things are drawn in a pass of their own and copied once; no other scene pays for it.
 
 Noise is costly when a graphics card works it out for every pixel, so `noise3` and the two in the plane look it up in
 textures drawn once at the start. One look-up each: prefer them to noise of your own made from `hash3`. `plane_noise(p)`
@@ -296,7 +302,7 @@ iridescence, are left out unless the file calls them required, which is an error
   They draw shapes as coarse as their texels allow, and nothing smaller than one. `Stats` has the triangles that go into
   them, `Renderer::memory` the megabytes on the graphics card.
 - `shadow_resolution` is limited to half of the largest texture.
-- One sun casts shadows. No reflections of the scene itself, only of the sky.
+- One sun casts shadows. Reflections of the scene itself only through `Surface.mirror`, of what is on the screen.
 
 ## Tests
 

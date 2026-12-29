@@ -642,6 +642,57 @@ fn shaders_see_the_depth_behind_them() {
         }
     }
 }
+/// Still water shows the wall behind it upside down, with smooth edges and without.
+#[test]
+fn still_water_mirrors_what_stands_behind_it() {
+    let scene = |wall: bool| {
+        format!(
+            r##"[Node3D] Root
+  [WorldEnvironment] E
+    environment = {{ "tonemap": "none", "background": "color", "background_color": "#000000", "ambient_energy": 0 }}
+  [Camera3D] C
+    position = [0, 2, 5]
+    rotation_degrees = [-15, 0, 0]
+  [MeshInstance3D] Wall
+    visible = {wall}
+    mesh = "quad"
+    size = [4, 2, 1]
+    position = [0, 1, -3]
+    material = {{ "unshaded": true, "albedo": "#ff0000" }}
+  [MeshInstance3D] Bed
+    mesh = "plane"
+    size = [20, 20, 20]
+    position = [0, -1, 0]
+    material = {{ "unshaded": true, "albedo": "#000000" }}
+  [MeshInstance3D] Water
+    mesh = "plane"
+    size = [20, 20, 20]
+    material = {{ "albedo": "#000000", "roughness": 0.05, "transparency": "blend", "shader": "water.wgsl" }}
+"##
+        )
+    };
+    for toml in ["[render]\nmsaa = 1\n", "[render]\nmsaa = 4\n"] {
+        let red = |wall: bool| {
+            let mut g = game(toml, &scene(wall));
+            g.files.0.borrow_mut().insert("water.wgsl".into(), b"fn surface(in: SurfaceIn, base: Surface) -> Surface {\n    var s = base;\n    s.mirror = 0.5;\n    return s;\n}\n"[..].into());
+            let i = g.draw();
+            assert_eq!(g.problems(), Vec::<String>::new());
+            // At (0, 0, -2) one sees 0.4 m up the wall; at (4, 0, -2) nothing stands behind.
+            let at = |x: f32| {
+                let (y, z) = (-2.0f32, -7.0f32);
+                let (s, c) = 15f32.to_radians().sin_cos();
+                let (up, away) = (y * c - z * s, -(y * s + z * c));
+                let f = 90.0 / 37.5f32.to_radians().tan();
+                px(&i, (160.0 + x / away * f) as u32, (90.0 - up / away * f) as u32)
+            };
+            (at(0.0), at(4.0))
+        };
+        let (mirrored, beside) = red(true);
+        assert!(mirrored[0] > 150 && mirrored[1] < 20, "{toml}: {mirrored:?}");
+        assert!(beside[0] < 20, "{toml}: {beside:?}");
+        assert!(red(false).0[0] < 20, "{toml}");
+    }
+}
 fn near_f(got: f32, want: f32, tolerance: f32) {
     assert!((got - want).abs() <= tolerance, "{got}, expected {want}");
 }
