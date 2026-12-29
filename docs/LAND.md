@@ -127,6 +127,14 @@ The plan lies beside the recipe. All of it is in metres from the middle of the i
 `"paved": true` on such a place sets the ground between its houses with stones, from wall to wall. Tiles of the ground and of
 houses on an island have 1 in `custom.z`, so that a shader can give it another stone.
 
+## Harbours
+
+A place of the mainland with `"quay": true` (beside `"harbour": true`, which only puts it near the sea) gets a harbour if
+its shore takes one: a quay of masonry 8 m wide and 1.7 m above the sea, in straight pieces of 40 m along the shore, a
+mole from one end that turns in before it, two jetties, the ground filled up behind it, and paved ways down from its
+streets. `land.quays()` lists them for scripts. Houses, places and roads are the same as without it; only the ground at
+the shore changes, so a game whose saved games name their recipe file adds `quay` in a new file.
+
 ## What is saved
 
 The recipe's path, the seed, which chunks are loaded, changed cells, felled trees and people. The land

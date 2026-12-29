@@ -87,6 +87,8 @@ pub struct Relief {
     fine: Option<(Arc<HeightMap>, Vec<f32>)>,
     /// Islands from plans.
     pub isles: Vec<Isle>,
+    /// Harbours of the mainland, set once the towns stand.
+    pub havens: Vec<crate::havens::Haven>,
     /// Pieces of rivers by place, as (river, point).
     pieces: Vec<(u32, u32)>,
     near: Bins,
@@ -161,7 +163,7 @@ impl Relief {
     pub fn new(r: &Recipe, seed: u64) -> Relief {
         let n = (r.size as f64 / CELL).round() as usize + 1;
         let half = (n - 1) as f64 * CELL / 2.0;
-        let mut me = Relief { seed, n, half, height: vec![0.0; n * n], area: vec![1.0; n * n], water: vec![f32::NAN; n * n], rivers: vec![], border: vec![], rims: vec![], edge: r.edge.clone(), lines: vec![], sides: vec![], main: vec![], fords: vec![], fine: None, isles: vec![], pieces: vec![], near: Bins::default() };
+        let mut me = Relief { seed, n, half, height: vec![0.0; n * n], area: vec![1.0; n * n], water: vec![f32::NAN; n * n], rivers: vec![], border: vec![], rims: vec![], edge: r.edge.clone(), lines: vec![], sides: vec![], main: vec![], fords: vec![], fine: None, isles: vec![], havens: vec![], pieces: vec![], near: Bins::default() };
         me.isles = r.islands.iter().filter(|i| i.laid.is_some()).enumerate().map(|(k, i)| Isle::new(i, r.mainland().len() + k)).collect();
         let from = Sea::new(r, seed);
         let bed = &from.bed;
@@ -603,6 +605,11 @@ impl Relief {
             Some((map, coarse)) => soft(&self.height) + map.at((p + self.half) / (self.half * 2.0)) - soft(coarse),
         }
     }
+    /// All quays, moles and jetties, those of islands and those of harbours.
+    pub fn masonry(&self) -> impl Iterator<Item = &crate::island::Masonry> {
+        self.isles.iter().map(|i| &i.masonry).chain(self.havens.iter().map(|h| &h.masonry))
+    }
+
     /// The island whose plan covers a place, water around it included.
     pub fn isle(&self, p: DVec2) -> Option<&Isle> {
         self.isles.iter().find(|i| i.touches(p, p))

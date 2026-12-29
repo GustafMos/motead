@@ -911,7 +911,7 @@ fn water(land: &Land, s: &Surface, step: f64, on_it: impl FnOnce(&mut Build)) ->
 /// Metres from a point of the sea to the shore or to a wall, whichever is nearer, 60 at most. On land it is below 0.
 fn to_shore(land: &Land, s: &Surface, i: usize) -> f32 {
     let p = |i: usize| s.at + DVec2::new((i % s.n) as f64, (i / s.n) as f64) * s.step;
-    let wall = |p: DVec2| land.relief.isles.iter().filter_map(|l| l.level(p)).map(|l| l.0).fold(60.0, f32::min);
+    let wall = |p: DVec2| land.relief.masonry().filter_map(|m| m.level(p)).map(|l| l.0).fold(60.0, f32::min);
     let here = s.height[i];
     // The bed goes on beside a wall as if the wall were not there.
     let slope = |ways: [isize; 2]| ways.iter().filter_map(|w| i.checked_add_signed(*w).filter(|j| *j < s.height.len() && wall(p(*j)) > 0.3).map(|j| (s.height[j] - here).abs())).fold((0.0, 0.0f32), |(sum, n), d| (sum + d, n + 1.0));
@@ -951,7 +951,7 @@ impl Open {
         for k in 0..Self::WAYS {
             let f = |j: usize| self.free[j][k];
             let q = p + Self::way(k) * Self::REACH;
-            let behind = land.relief.isles.iter().any(|l| l.masonry_between(p, q));
+            let behind = land.relief.masonry().any(|m| m.between(p, q));
             if !behind {
                 sum += lerp(lerp(f(j), f(j + 1), u), lerp(f(j + many), f(j + many + 1), u), w);
             }
@@ -1189,9 +1189,9 @@ fn collars(land: &Land, s: &Surface, corner: DVec2, size: f64, b: &mut Build) {
         let up = ((-r.y - r.half.y * 0.45) / r.half.y).clamp(-0.95, 0.95);
         around(r.at, r.half.x.max(r.half.z) * (1.0 - up * up).sqrt(), b);
     }
-    for isle in land.relief.isles.iter().filter(|i| i.touches(corner, corner + size)) {
-        for i in isle.near_levels.within(corner, corner + size) {
-            let l = isle.plan.levels[i as usize];
+    for isle in land.relief.masonry().filter(|m| m.touches(corner, corner + size)) {
+        for i in isle.within(corner, corner + size) {
+            let l = isle.strips[i as usize];
             let (p, q) = (isle.at + DVec2::from(l.a), isle.at + DVec2::from(l.b));
             let (parts, stairs) = pieces(p.distance(q), l.half);
             for j in 0..parts {
@@ -1317,15 +1317,59 @@ fn on_islands(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
                 stairs(land, b, &at, p, q, s.half as f64);
             }
         }
-        for i in isle.near_levels.within(corner, corner + size).into_iter().filter(|_| k.0 <= HOUSES) {
-            let s = isle.plan.levels[i as usize];
+        for i in isle.near_vines.within(corner, corner + size) {
+            let v = isle.plan.vines[i as usize];
+            let (across, along) = v.axes();
+            let rows = (v.half.0 * 2.0 / VINES) as i64;
+            for r in 0..=rows {
+                const PART: f64 = 13.0;
+                if k.0 == LEAF {
+                    // The posts between the vines.
+                    let posts = (v.half.1 * 2.0 / 4.2).ceil() as i64;
+                    for j in 0..=posts {
+                        let p = isle.at + DVec2::from(v.at) + across * ((r as f64 - rows as f64 / 2.0) * VINES) + along * (j as f64 / posts as f64 * 2.0 - 1.0) * v.half.1;
+                        let own = crate::noise::hash(land.seed ^ 0x7e5, r, j + i as i64 * 97);
+                        if inside(p) && own % 9 != 0 {
+                            let wood = paint("#80705c", 0.7 + (own >> 8 & 63) as f32 / 150.0, kind::METAL);
+                            let y = land.relief.base(p);
+                            b.block(at(p, 0.0), Vec3::X * 0.035, Vec3::Z * 0.035, y - 0.4, y + 1.35 + (own >> 16 & 63) as f32 / 200.0, wood, wood);
+                        }
+                    }
+                    continue;
+                }
+                let parts = (v.half.1 * 2.0 / PART).ceil() as i64;
+                for j in 0..parts {
+                    let e = |t: f64| isle.at + DVec2::from(v.at) + across * ((r as f64 - rows as f64 / 2.0) * VINES) + along * (t / parts as f64 * 2.0 - 1.0) * v.half.1;
+                    let (p, q) = (e(j as f64), e(j as f64 + 1.0));
+                    if !inside((p + q) / 2.0) {
+                        continue;
+                    }
+                    let (a, z) = (at(p, land.relief.base(p)), at(q, land.relief.base(q)));
+                    let tone = 0.8 + (crate::noise::hash(land.seed ^ 0x7e4, r, j + i as i64 * 97) & 63) as f32 / 150.0;
+                    let side = Vec3::new(across.x as f32, 0.0, across.y as f32) * 0.34;
+                    b.slab([(a.with_y(0.0), a.y + 0.2), (z.with_y(0.0), z.y + 0.2)], side, 0.0, 1.05, paint("#5a6f34", tone * 0.8, kind::METAL), paint("#6c843d", tone, kind::METAL));
+                }
+            }
+        }
+    }
+    on_quays(land, b, k, corner);
+}
+
+/// Quays, moles and jetties: walls, footings, stairs, the stones on top and the blocks before a mole.
+fn on_quays(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
+    let size = k.0 as f64;
+    let inside = |p: DVec2| p.cmpge(corner).all() && p.cmplt(corner + size).all();
+    let at = |p: DVec2, y: f32| Vec3::new((p.x - corner.x) as f32, y, (p.y - corner.y) as f32);
+    for isle in land.relief.masonry().filter(|m| m.touches(corner, corner + size)) {
+        for i in isle.within(corner, corner + size).into_iter().filter(|_| k.0 <= HOUSES) {
+            let s = isle.strips[i as usize];
             let (p, q) = (isle.at + DVec2::from(s.a), isle.at + DVec2::from(s.b));
             let far = p.distance(q);
             let along = (q - p).normalize_or(DVec2::X);
             let (d, side) = (Vec3::new(along.x as f32, 0.0, along.y as f32), Vec3::new(-along.y as f32, 0.0, along.x as f32));
             // Where the next piece goes on in another direction both are cut at the same slant.
             let slant = |e: (f64, f64)| {
-                isle.plan.levels.iter().enumerate().filter(|(j, o)| *j != i as usize && o.y == s.y && o.half == s.half).find_map(|(_, o)| {
+                isle.strips.iter().enumerate().filter(|(j, o)| *j != i as usize && o.y == s.y && o.half == s.half).find_map(|(_, o)| {
                     let near = |a: (f64, f64)| (a.0 - e.0).hypot(a.1 - e.1) < 0.11;
                     let way = (DVec2::from(o.b) - DVec2::from(o.a)).normalize_or(DVec2::X);
                     (near(o.a) || near(o.b)).then_some(if way.dot(along) < 0.0 { -way } else { way })
@@ -1430,40 +1474,6 @@ fn on_islands(land: &Land, b: &mut Build, k: Key, corner: DVec2) {
         }
         if k.0 > 512 {
             continue;
-        }
-        for i in isle.near_vines.within(corner, corner + size) {
-            let v = isle.plan.vines[i as usize];
-            let (across, along) = v.axes();
-            let rows = (v.half.0 * 2.0 / VINES) as i64;
-            for r in 0..=rows {
-                const PART: f64 = 13.0;
-                if k.0 == LEAF {
-                    // The posts between the vines.
-                    let posts = (v.half.1 * 2.0 / 4.2).ceil() as i64;
-                    for j in 0..=posts {
-                        let p = isle.at + DVec2::from(v.at) + across * ((r as f64 - rows as f64 / 2.0) * VINES) + along * (j as f64 / posts as f64 * 2.0 - 1.0) * v.half.1;
-                        let own = crate::noise::hash(land.seed ^ 0x7e5, r, j + i as i64 * 97);
-                        if inside(p) && own % 9 != 0 {
-                            let wood = paint("#80705c", 0.7 + (own >> 8 & 63) as f32 / 150.0, kind::METAL);
-                            let y = land.relief.base(p);
-                            b.block(at(p, 0.0), Vec3::X * 0.035, Vec3::Z * 0.035, y - 0.4, y + 1.35 + (own >> 16 & 63) as f32 / 200.0, wood, wood);
-                        }
-                    }
-                    continue;
-                }
-                let parts = (v.half.1 * 2.0 / PART).ceil() as i64;
-                for j in 0..parts {
-                    let e = |t: f64| isle.at + DVec2::from(v.at) + across * ((r as f64 - rows as f64 / 2.0) * VINES) + along * (t / parts as f64 * 2.0 - 1.0) * v.half.1;
-                    let (p, q) = (e(j as f64), e(j as f64 + 1.0));
-                    if !inside((p + q) / 2.0) {
-                        continue;
-                    }
-                    let (a, z) = (at(p, land.relief.base(p)), at(q, land.relief.base(q)));
-                    let tone = 0.8 + (crate::noise::hash(land.seed ^ 0x7e4, r, j + i as i64 * 97) & 63) as f32 / 150.0;
-                    let side = Vec3::new(across.x as f32, 0.0, across.y as f32) * 0.34;
-                    b.slab([(a.with_y(0.0), a.y + 0.2), (z.with_y(0.0), z.y + 0.2)], side, 0.0, 1.05, paint("#5a6f34", tone * 0.8, kind::METAL), paint("#6c843d", tone, kind::METAL));
-                }
-            }
         }
     }
 }

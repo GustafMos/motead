@@ -75,6 +75,51 @@ pub struct Strip {
     #[serde(default)]
     pub y: f32,
 }
+/// Quays, moles and jetties that lie near each other, in metres from a middle.
+pub struct Masonry {
+    pub at: DVec2,
+    pub strips: Vec<Strip>,
+    near: Bins,
+    lo: DVec2,
+    hi: DVec2,
+}
+
+impl Masonry {
+    pub fn new(at: DVec2, strips: Vec<Strip>) -> Masonry {
+        let mut near = Bins::default();
+        let (mut lo, mut hi) = (at, at);
+        for (k, s) in strips.iter().enumerate() {
+            let (a, b) = (at + DVec2::from(s.a), at + DVec2::from(s.b));
+            near.add_line(a, b, s.half as f64 + 6.0, k);
+            (lo, hi) = (lo.min(a.min(b) - s.half as f64 - 6.0), hi.max(a.max(b) + s.half as f64 + 6.0));
+        }
+        Masonry { at, strips, near, lo, hi }
+    }
+    pub fn touches(&self, lo: DVec2, hi: DVec2) -> bool {
+        self.hi.cmpge(lo).all() && self.lo.cmple(hi).all()
+    }
+    /// The strips whose squares a box touches.
+    pub fn within(&self, lo: DVec2, hi: DVec2) -> Vec<u32> {
+        self.near.within(lo, hi)
+    }
+    /// Metres to the edge of the nearest quay or mole, negative on it, and its height.
+    pub fn level(&self, p: DVec2) -> Option<(f32, f32)> {
+        self.near.at(p).iter().map(|k| {
+            let s = &self.strips[*k as usize];
+            (to_line(p, self.at + DVec2::from(s.a), self.at + DVec2::from(s.b)).0 - s.half, s.y)
+        }).min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+    /// Whether a quay or a mole lies between two places in the water.
+    pub fn between(&self, p: DVec2, q: DVec2) -> bool {
+        self.touches(p.min(q), p.max(q)) && self.near.within(p.min(q), p.max(q)).into_iter().any(|k| {
+            let s = &self.strips[k as usize];
+            let (a, b) = (self.at + DVec2::from(s.a), self.at + DVec2::from(s.b));
+            let side = |a: DVec2, b: DVec2, p: DVec2| (b - a).perp_dot(p - a);
+            side(a, b, p) * side(a, b, q) < 0.0 && side(p, q, a) * side(p, q, b) < 0.0
+        })
+    }
+}
+
 /// Rows of vines on a turned rectangle.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -143,7 +188,7 @@ pub struct Isle {
     pub walls: Vec<(DVec2, DVec2)>,
     pub near_walls: Bins,
     pub near_vines: Bins,
-    pub near_levels: Bins,
+    pub masonry: Masonry,
     pub near_steps: Bins,
 }
 
@@ -152,7 +197,7 @@ impl Isle {
         let plan = i.laid.clone().expect("read with the recipe");
         let at = i.at;
         let walls: Vec<_> = plan.walls.iter().flat_map(|w| w.windows(2)).map(|w| (at + DVec2::from(w[0]), at + DVec2::from(w[1]))).collect();
-        let (mut near_walls, mut near_vines, mut near_levels, mut near_steps) = (Bins::default(), Bins::default(), Bins::default(), Bins::default());
+        let (mut near_walls, mut near_vines, mut near_steps) = (Bins::default(), Bins::default(), Bins::default());
         for (k, w) in walls.iter().enumerate() {
             near_walls.add_line(w.0, w.1, 3.0, k);
         }
@@ -160,13 +205,11 @@ impl Isle {
             let (m, far) = (at + DVec2::from(v.at), DVec2::from(v.half).length() + 6.0);
             near_vines.add(m - far, m + far, k);
         }
-        for (k, s) in plan.levels.iter().enumerate() {
-            near_levels.add_line(at + DVec2::from(s.a), at + DVec2::from(s.b), s.half as f64 + 6.0, k);
-        }
+        let masonry = Masonry::new(at, plan.levels.clone());
         for (k, s) in plan.steps.iter().enumerate() {
             near_steps.add_line(at + DVec2::from(s.a), at + DVec2::from(s.b), s.half as f64, k);
         }
-        Isle { plan, at, band, rough: i.rough, walls, near_walls, near_vines, near_levels, near_steps }
+        Isle { plan, at, band, rough: i.rough, walls, near_walls, near_vines, masonry, near_steps }
     }
     pub fn half(&self) -> DVec2 {
         DVec2::from(self.plan.size) / 2.0
@@ -207,29 +250,13 @@ impl Isle {
         let g = |x: usize, z: usize, k: usize| self.plan.ground[x + z * wide][k] as f32 / 255.0;
         std::array::from_fn(|k| lerp(lerp(g(x, z, k), g(x + 1, z, k), u), lerp(g(x, z + 1, k), g(x + 1, z + 1, k), u), v))
     }
-    /// Metres to the edge of the nearest quay or mole, negative on it, and its height.
-    pub fn level(&self, p: DVec2) -> Option<(f32, f32)> {
-        self.near_levels.at(p).iter().map(|k| {
-            let s = &self.plan.levels[*k as usize];
-            (to_line(p, self.at + DVec2::from(s.a), self.at + DVec2::from(s.b)).0 - s.half, s.y)
-        }).min_by(|a, b| a.0.total_cmp(&b.0))
-    }
-    /// Whether a quay or a mole lies between two places in the water.
-    pub fn masonry_between(&self, p: DVec2, q: DVec2) -> bool {
-        self.touches(p.min(q), p.max(q)) && self.near_levels.within(p.min(q), p.max(q)).into_iter().any(|k| {
-            let s = &self.plan.levels[k as usize];
-            let (a, b) = (self.at + DVec2::from(s.a), self.at + DVec2::from(s.b));
-            let side = |a: DVec2, b: DVec2, p: DVec2| (b - a).perp_dot(p - a);
-            side(a, b, p) * side(a, b, q) < 0.0 && side(p, q, a) * side(p, q, b) < 0.0
-        })
-    }
     /// Metres to the edge of the vineyard at a place, positive inside.
     pub fn vines(&self, p: DVec2) -> f64 {
         self.near_vines.at(p).iter().map(|k| self.plan.vines[*k as usize].inside(p - self.at)).fold(-99.0, f64::max)
     }
     /// Whether boulders stay away from here.
     pub fn keeps_clear(&self, p: DVec2) -> bool {
-        self.level(p).is_some_and(|(d, _)| d < 5.0) || (p - self.at).abs().cmplt(self.half()).all() && self.plan.clear.iter().any(|c| DVec2::new(c.0, c.1).distance(p - self.at) < c.2)
+        self.masonry.level(p).is_some_and(|(d, _)| d < 5.0) || (p - self.at).abs().cmplt(self.half()).all() && self.plan.clear.iter().any(|c| DVec2::new(c.0, c.1).distance(p - self.at) < c.2)
     }
     pub fn is_walled(&self, p: DVec2, far: f32) -> bool {
         self.near_walls.at(p).iter().any(|k| { let w = self.walls[*k as usize]; to_line(p, w.0, w.1).0 < far })

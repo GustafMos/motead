@@ -228,6 +228,8 @@ public static partial class Land
     public static void Open(string recipe, int seed = 1) { using var c = new Call("land.open"u8, 2); c.Add(recipe); c.Add(seed); c.Run(); }
     /// <summary>Towns, villages and farms as maps: name, kind, position, radius, people. <c>kind</c> is a name of the recipe's <c>places</c>.</summary>
     public static List<Variant> Places(string kind = "") { using var c = new Call("land.places"u8, 1); c.Add(kind); return c.Run().ToList<Variant>(); }
+    /// <summary>Harbours of the mainland (places with <c>quay</c>), as maps: place (its name), points (middle line of the quay, 8 m wide), out (direction to the open sea), head (end of the mole), jetties (their outer ends).</summary>
+    public static List<Variant> Quays() { using var c = new Call("land.quays"u8, 0); return c.Run().ToList<Variant>(); }
     /// <summary>Fell a tree for good.</summary>
     public static void Remove(int id) { using var c = new Call("land.remove"u8, 1); c.Add(id); c.Run(); }
     /// <summary>The nearest place on the middle of a road or street of the land itself, not of what was built: <c>position</c>, <c>along</c> (its direction), <c>width</c>, <c>kind</c> ("road" or "track"). Empty when there is none so near.</summary>
