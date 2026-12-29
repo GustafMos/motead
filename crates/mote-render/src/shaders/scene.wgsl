@@ -42,6 +42,7 @@ struct Globals {
 @group(0) @binding(5) var noise_smp: sampler;
 @group(0) @binding(6) var shroud_tex: texture_2d<f32>;  // in sight, seen before, remembered
 @group(0) @binding(7) var shroud_smp: sampler;
+@group(0) @binding(8) var solid_color: texture_2d<f32>; // light of all that is solid, only while something mirrors it
 
 /// What the side whose view is shown knows of a place, 0 to 1 each. Without a `Shroud3D` everything is in sight.
 struct Known {
@@ -256,6 +257,60 @@ fn ambient_light(s: Shading, roughness: f32, occlusion: f32) -> vec3<f32> {
     }
     let spec_occlusion = clamp(pow(nv + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
     return s.diffuse * diffuse * occlusion * (1.0 - spec * 0.5) + mirror * spec * spec_occlusion;
+}
+
+/// What still water or glass shows in the direction `d` from `p`: the scene where the picture has it, else the sky.
+/// It follows the way of the light through the picture (screen space), so only what is in sight can be mirrored.
+fn mirrored(p: vec3<f32>, d: vec3<f32>, roughness: f32, spot: vec2<f32>) -> vec3<f32> {
+    var far = g.ambient.rgb;
+    if g.ambient.w < 0.5 { far = textureSampleLevel(env_tex, env_smp, sky_uv(d), roughness * g.env.y).rgb * g.env.x; }
+    let size = vec2<f32>(textureDimensions(solid_color));
+    if size.x < 2.0 { return far; }
+    // From here to `reach` metres on, but never behind the camera.
+    let z0 = view_depth(p);
+    let toward = dot(d, g.forward.xyz);
+    var reach = 150.0;
+    if toward < 0.0 { reach = min(reach, (z0 - min(0.5, z0 * 0.5)) / -toward); }
+    let a = g.view_proj * vec4<f32>(p, 1.0);
+    let b = g.view_proj * vec4<f32>(p + d * reach, 1.0);
+    let from_ = a.xy / a.w;
+    let way = b.xy / b.w - from_;
+    let z1 = z0 + toward * reach;
+    let flat_ = g.forward.w > 0.5;
+    // Where it leaves the picture.
+    let edge = (sign(way) - from_) / select(way, vec2<f32>(1e-6), abs(way) < vec2<f32>(1e-6));
+    let most = clamp(min(edge.x, edge.y), 0.0, 1.0);
+    let jitter = fract(52.9829189 * fract(dot(floor(spot), vec2<f32>(0.06711056, 0.00583715))));
+    var before = 0.0;
+    var z_before = z0;
+    for (var i = 0; i < 40; i++) {
+        let k = (f32(i) + 0.3 + 0.7 * jitter) / 40.0;
+        let at = most * k * sqrt(k);
+        let z = along_view(z0, z1, at, flat_);
+        let q = from_ + way * at;
+        let solid = scene_depth(vec2<f32>(q.x, -q.y) * 0.5 + 0.5);
+        // Behind it, but not so far that the light passes beyond a thing that only stands before it.
+        if z > solid + 0.02 && z - solid < 1.2 + 1.5 * abs(z - z_before) {
+            var lo = before;
+            var hi = at;
+            for (var j = 0; j < 5; j++) {
+                let mid = 0.5 * (lo + hi);
+                let m = from_ + way * mid;
+                if along_view(z0, z1, mid, flat_) > scene_depth(vec2<f32>(m.x, -m.y) * 0.5 + 0.5) + 0.02 { hi = mid; } else { lo = mid; }
+            }
+            let hit = from_ + way * hi;
+            let rim = smoothstep(vec2<f32>(1.0), vec2<f32>(0.86), abs(hit));
+            let c = textureSampleLevel(solid_color, shroud_smp, vec2<f32>(hit.x, -hit.y) * 0.5 + 0.5, 0.0).rgb;
+            return mix(far, c, rim.x * rim.y);
+        }
+        before = at;
+        z_before = z;
+    }
+    return far;
+}
+/// Depth at a part `t` of the way between two places in the picture.
+fn along_view(z0: f32, z1: f32, t: f32, flat_: bool) -> f32 {
+    return select(1.0 / mix(1.0 / z0, 1.0 / z1, t), mix(z0, z1, t), flat_);
 }
 
 /// Strength of the wind at a place in the world, 0..1: gusts that travel over the land as long, uneven waves.

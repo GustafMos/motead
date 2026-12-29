@@ -131,6 +131,8 @@ enum Late {
 }
 
 struct Targets {
+    /// What is solid, without see-through things, while something mirrors it.
+    solid: Option<Target>,
     size: (u32, u32),
     samples: u32,
     color_ms: Option<Target>,
@@ -300,7 +302,7 @@ impl Pass3d {
     pub fn new(gpu: &Gpu, meshes: &Meshes) -> Pass3d {
         let d = &gpu.device;
         let layouts = [
-            gpu.layout(&[entry::uniform(0, true), entry::data(1), entry::data(2), entry::everywhere(entry::texture(3)), entry::everywhere(entry::texture(4)), entry::everywhere(entry::sampler(5, false)), entry::everywhere(entry::texture(6)), entry::everywhere(entry::sampler(7, false))]),
+            gpu.layout(&[entry::uniform(0, true), entry::vertex_data(1), entry::data(2), entry::everywhere(entry::texture(3)), entry::everywhere(entry::texture(4)), entry::everywhere(entry::sampler(5, false)), entry::everywhere(entry::texture(6)), entry::everywhere(entry::sampler(7, false)), entry::texture(8)]),
             gpu.layout(&[entry::data(0), entry::data(1), entry::everywhere(entry::depth(2)), entry::everywhere(entry::sampler(3, true)), entry::texture(4), entry::everywhere(entry::texture(5)), entry::everywhere(entry::sampler(6, false)), entry::texture(7)]),
         ];
         let pl = |l: &[Option<&wgpu::BindGroupLayout>]| d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: l, ..Default::default() });
@@ -483,8 +485,12 @@ impl Pass3d {
         let see_through = |d: &Draw| matches!(meshes.material(d.material).transparency, Transparency::Blend | Transparency::Add);
         let reads_depth = gpu.hdr == wgpu::TextureFormat::Rgba16Float && s.draws.iter().any(|d| meshes.shaders.reads_depth(meshes.material(d.material).shader) && see_through(d) && f.sees(d.center, d.radius))
             || gpu.hdr == wgpu::TextureFormat::Rgba16Float && s.sprites.iter().any(|d| d.insts[0].info[0] & crate::scene3d::sprite_flag::SOFT != 0 && f.sees(d.center, d.radius));
+        // Something mirrors the scene: it needs a picture of all that is solid, made before it is drawn itself.
+        let mirrors = reads_depth && s.draws.iter().any(|d| meshes.shaders.mirrors(meshes.material(d.material).shader) && see_through(d) && f.sees(d.center, d.radius));
         let wants_prepass = s.env.ssao > 0.0 || reads_depth;
         self.resize(gpu, size, samples, wants_prepass);
+        let t = self.targets.as_mut().unwrap();
+        t.solid = if mirrors { t.solid.take().or_else(|| Some(gpu.target("solid", size, gpu.hdr, 1))) } else { None };
         self.sky.bake(gpu, e, &s.env, s.suns.first().map(|x| (x.dir, x.color.max_element())), &self.env_sampler);
 
         s.lamps.sort_by(|a, b| {
@@ -613,9 +619,10 @@ impl Pass3d {
         }
         self.joints.write(gpu, &mut s.joints);
         let size1 = std::num::NonZeroU64::new(size_of::<Globals>() as u64);
-        let frame_with = |solid: &wgpu::TextureView| gpu.bind(&self.layouts[0], &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.globals.buffer, offset: 0, size: size1 }), wgpu::BindingResource::TextureView(&self.joints.view), wgpu::BindingResource::TextureView(solid), wgpu::BindingResource::TextureView(&self.noise.grid.view), wgpu::BindingResource::TextureView(&self.noise.layers.view), wgpu::BindingResource::Sampler(&self.noise.sampler), wgpu::BindingResource::TextureView(&self.shroud.view), wgpu::BindingResource::Sampler(&self.shroud_sampler)]);
-        let frame = frame_with(&self.nothing.view);
-        let frame_late = self.targets.as_ref().and_then(|t| t.prepass.as_ref()).map_or_else(|| frame.clone(), |p| frame_with(&p.0.view));
+        let frame_with = |solid: &wgpu::TextureView, seen: &wgpu::TextureView| gpu.bind(&self.layouts[0], &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.globals.buffer, offset: 0, size: size1 }), wgpu::BindingResource::TextureView(&self.joints.view), wgpu::BindingResource::TextureView(solid), wgpu::BindingResource::TextureView(&self.noise.grid.view), wgpu::BindingResource::TextureView(&self.noise.layers.view), wgpu::BindingResource::Sampler(&self.noise.sampler), wgpu::BindingResource::TextureView(&self.shroud.view), wgpu::BindingResource::Sampler(&self.shroud_sampler), wgpu::BindingResource::TextureView(seen)]);
+        let frame = frame_with(&self.nothing.view, &self.nothing.view);
+        let frame_late = self.targets.as_ref().and_then(|t| t.prepass.as_ref()).map_or_else(|| frame.clone(), |p| frame_with(&p.0.view, &self.nothing.view));
+        let frame_mirror = self.targets.as_ref().and_then(|t| Some(frame_with(&t.prepass.as_ref()?.0.view, &t.solid.as_ref()?.view)));
 
         let tris = |c: &Call| (c.part.len() as u32 / 3) as u64 * c.range.len() as u64;
         // Draw.
@@ -663,12 +670,13 @@ impl Pass3d {
         let sky = self.sky_pipeline(gpu, samples);
         {
             let t = self.targets.as_ref().unwrap();
+            let many = t.color_ms.is_some();
             let mut color = color_attachment(t.color_ms.as_ref().map_or(&t.color.view, |t| &t.view), Some(wgpu::Color::BLACK)).unwrap();
-            if t.color_ms.is_some() {
-                color.resolve_target = Some(&t.color.view);
-                color.ops.store = wgpu::StoreOp::Discard;
+            if many {
+                color.resolve_target = Some(&t.solid.as_ref().unwrap_or(&t.color).view);
+                color.ops.store = if t.solid.is_some() { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
             }
-            let mut p = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("scene"), color_attachments: &[Some(color)], depth_stencil_attachment: Some(depth_attachment(&t.depth.view, 0.0)), ..Default::default() });
+            let mut p = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("scene"), color_attachments: &[Some(color.clone())], depth_stencil_attachment: Some(depth_attachment(&t.depth.view, 0.0)), ..Default::default() });
             p.set_bind_group(0, &frame_late, &[0]);
             p.set_bind_group(2, &lighting, &[]);
             main.iter().for_each(&mut count);
@@ -676,6 +684,23 @@ impl Pass3d {
             p.set_pipeline(&sky);
             p.set_bind_group(1, &self.empty_material, &[]);
             p.draw(0..3, 0..1);
+            if let (Some(solid), Some(frame)) = (&t.solid, &frame_mirror) {
+                // Go on where it was left, now that there is a picture of it to look at.
+                drop(p);
+                if !many {
+                    e.copy_texture_to_texture(t.color.texture.as_image_copy(), solid.texture.as_image_copy(), solid.texture.size());
+                }
+                color.ops.load = wgpu::LoadOp::Load;
+                if many {
+                    color.resolve_target = Some(&t.color.view);
+                    color.ops.store = wgpu::StoreOp::Discard;
+                }
+                let mut depth = depth_attachment(&t.depth.view, 0.0);
+                depth.depth_ops = Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store });
+                p = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("see-through"), color_attachments: &[Some(color)], depth_stencil_attachment: Some(depth), ..Default::default() });
+                p.set_bind_group(0, frame, &[0]);
+                p.set_bind_group(2, &lighting, &[]);
+            }
             let first = if veil.is_empty() { 0 } else { late.partition_point(|(depth, _)| *depth > behind) };
             for (part, over) in [(&late[..first], true), (&late[first..], false)] {
                 for (_, l) in part {
@@ -804,6 +829,7 @@ impl Pass3d {
                 color_ms: (samples > 1).then(|| gpu.target("scene ms", size, gpu.hdr, samples)),
                 color: gpu.target("scene", size, gpu.hdr, 1),
                 depth: gpu.target("depth", size, DEPTH, samples),
+                solid: None,
                 prepass: prepass.then(|| (gpu.target("normals", size, gpu.hdr, 1), gpu.target("prepass depth", size, DEPTH, 1))),
             });
         }
