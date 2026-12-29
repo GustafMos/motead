@@ -321,6 +321,11 @@ pub struct Place {
     /// Rows outside of the ring, up to three quarters of the way out. Without them houses stand by themselves there.
     #[serde(default)]
     pub outer: Vec<(String, f32)>,
+    /// For `old_town`: toward the edge, a house of `houses` named on the left gives way to the one on the right, more
+    /// often the farther out, as a town passes into the country. Where both are the same in a band, nothing changes.
+    /// A house that gave way never stands near one more than twice as high.
+    #[serde(default)]
+    pub outskirts: BTreeMap<String, String>,
     /// Houses that stand once each on the boulevards, in the middle of a side, the first ones nearest to the centre.
     #[serde(default)]
     pub grand: Vec<String>,
@@ -566,7 +571,7 @@ impl Recipe {
             for b in &p.bands {
                 known("band", b, self.bands.iter().map(|b| &*b.name).collect())?;
             }
-            for h in p.houses.iter().chain(&p.rows).chain(&p.corners).chain(&p.around_market).chain(&p.avenue).chain(&p.avenue_corners).chain(&p.outer).map(|h| &h.0).chain(&p.once).chain(&p.grand) {
+            for h in p.houses.iter().chain(&p.rows).chain(&p.corners).chain(&p.around_market).chain(&p.avenue).chain(&p.avenue_corners).chain(&p.outer).map(|h| &h.0).chain(&p.once).chain(&p.grand).chain(p.outskirts.iter().flat_map(|(a, b)| [a, b])) {
                 known("house", h, self.houses.iter().map(|h| &*h.name).collect())?;
             }
             for h in p.rows.iter().chain(&p.corners).chain(&p.around_market).chain(&p.avenue).chain(&p.avenue_corners).chain(&p.outer) {
