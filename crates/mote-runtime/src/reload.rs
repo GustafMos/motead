@@ -48,6 +48,8 @@ pub(crate) struct Live {
     texts: BTreeMap<String, String>,
     /// Text files as the game uses them now: scripts count from when their build runs.
     pub used: BTreeMap<String, String>,
+    /// The copy of `used` that recordings hold, made again only when it changed.
+    shared: Rc<BTreeMap<String, String>>,
     /// Code of the build that is under way.
     building: BTreeMap<String, String>,
     pub source: Option<Rc<Files>>,
@@ -289,7 +291,10 @@ impl Game {
 
     /// The recording starts with the files as they are.
     pub(crate) fn base_is_now(&mut self) {
-        self.time.base = Rc::new(self.live.used.clone());
+        if *self.live.shared != self.live.used {
+            self.live.shared = Rc::new(self.live.used.clone());
+        }
+        self.time.base = self.live.shared.clone();
         self.time.base_scripts = self.live.version;
     }
 
