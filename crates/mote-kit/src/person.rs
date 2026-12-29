@@ -1890,6 +1890,9 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                         // In front the cloth lies on the thighs, behind it hangs from the seat.
                         let front = step_at(-0.05 * u, 0.06 * u, p.z - hips.z);
                         let thigh = 0.2 + (0.4 + 0.2 * front) * step_at(hips.y, hips.y * 0.5 + knee * 0.5, p.y);
+                        // The sides go with their own thigh: cloth then lies outside the legs of somebody sitting or astride.
+                        let side = step_at(0.07 * u, 0.17 * u, p.x.abs()) * step_at(hips.y, hips.y - 0.14 * u, p.y);
+                        let thigh = thigh + (0.92 - thigh).max(0.0) * side;
                         let shin = 0.45 * step_at(knee + 0.02 * u, ankle, p.y);
                         let own = &mut hung[i * count..(i + 1) * count];
                         own.iter_mut().for_each(|w| *w *= 1.0 - much);
