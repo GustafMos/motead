@@ -507,3 +507,32 @@ fn a_village_is_not_laid_out_with_a_ruler() {
     let s = l.walked(c);
     assert!(l.trees(c, &s).iter().any(|t| t.at == old && t.size > 1.3));
 }
+
+#[test]
+fn whoever_keeps_off_the_roads_gets_there_beside_them() {
+    let mut w = world();
+    let v = villages(&mut w);
+    // Metres of a way that lie on or close by a road or street, of so many.
+    let way = |w: &mut World, from: Vec3, to: Vec3, roads: f32| {
+        let mut last = from;
+        let (mut on, mut all) = (0, 0);
+        for p in call(w, "land.route", &[from.into(), to.into(), roads.into()]).as_list().iter().map(|p| p.as_vec3()) {
+            for k in 0..10 {
+                let q = last.lerp(p, k as f32 / 10.0);
+                all += 1;
+                on += call(w, "land.road_near", &[q.into(), 20.0.into()]).as_map().is_some_and(|m| !m.is_empty()) as i32;
+            }
+            last = p;
+        }
+        assert!(all > 0 && flat(last, to) < 1.0, "no way from {from} to {to}");
+        (on, all)
+    };
+    let (mut taken, mut kept_off) = ((0, 0), (0, 0));
+    for to in &v[1..] {
+        let (a, b) = (way(&mut w, v[0], *to, 1.0), way(&mut w, v[0], *to, 0.0));
+        taken = (taken.0 + a.0, taken.1 + a.1);
+        kept_off = (kept_off.0 + b.0, kept_off.1 + b.1);
+    }
+    let share = |(on, all): (i32, i32)| on as f32 / all as f32;
+    assert!(share(kept_off) < share(taken) * 0.5, "{kept_off:?} against {taken:?}");
+}
