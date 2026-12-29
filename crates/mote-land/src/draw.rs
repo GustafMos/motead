@@ -891,7 +891,7 @@ fn tile(land: &Land, k: Key, gone: Gone, mown: &[Mown], thin: &Thin) -> Tile {
     }
     skirts(&mut v, &mut idx, &fine_at, step as f32 * 1.2 + 0.5);
     let size = k.0 as f64;
-    let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown, thin).done()).flatten();
+    let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown, thin)).flatten();
     let rocks = (k.0 <= ROCKS).then(|| stones(land, &s, corner, size, k.0 == LEAF).done()).flatten();
     Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(land, &s, step, |b| if k.0 <= HIDING { breakers(land, corner, size, b); collars(land, &s, corner, size, b) }), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, gone, false)).flatten(), works: (k.0 <= MODELED).then(|| houses(land, k, corner, gone, true)).flatten(), low, high }
 }

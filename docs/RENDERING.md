@@ -102,6 +102,12 @@ A light with `shadow_enabled` is stopped by occluders:
   `shadow_max_distance`. Up to 1024 omni and spot lights in view. Up to 64 shadow map faces go to the
   nearest lights with shadows: a spot uses one, an omni six, so 64 spots or 10 omnis. The rest shine
   without shadows. All maps are drawn every frame; prefer spots, and short ranges.
+- `shadow_kept` is for the many lamps of a house or a street that shall only stop at walls. Their maps hold what stands
+  still, and are drawn again only when that changes or the lamp is carried on, at most two lamps in a frame; a lamp
+  that is new gets its maps at once. People and moving things cast no shadow in them. The nearest 32 such lamps get
+  maps, beside the 64 faces above.
+- `lamp_shadow_only` on a mesh: it is not drawn and the sun ignores it, but lamps with shadows stop at it. A house that
+  is cut open for the camera keeps its light inside with whole walls of this kind.
 - `cloud_shadows` in the environment, 0 to 1, lets soft shadows of clouds drift over the land with the wind.
 - `wetness` in the environment, 0 to 1, says how wet rain has made the world. The engine cannot know what is under a
   roof, so it changes nothing by itself: a shader reads it as `g.wind.w`, darkens and smooths what the rain reaches,
