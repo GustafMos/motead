@@ -29,6 +29,9 @@ pub struct Kind {
     pub wanders: f32,
     /// Between these, against the size of the model.
     pub size: (f32, f32),
+    /// How gladly they take roads when they set out by themselves, 0 to 1: each person has one of these.
+    /// Empty: all take them.
+    pub roads: Vec<f32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -497,9 +500,14 @@ impl Folk {
         }
     }
 
-    /// Send people somewhere as one group, and make them leave the group they are in.
-    pub fn send(&mut self, land: &Land, crowd: &mut Crowd, people: &[Person], to: DVec2) -> Option<GroupId> {
-        self.send_along(crowd, people, |from| land.network.route(&land.relief, from, to))
+    /// Send people somewhere as one group, and make them leave the group they are in. `roads`: see `Network::route_keeping`.
+    pub fn send(&mut self, land: &Land, crowd: &mut Crowd, people: &[Person], to: DVec2, roads: f32) -> Option<GroupId> {
+        self.send_along(crowd, people, |from| land.network.route_keeping(&land.relief, from, to, roads))
+    }
+    /// How gladly this person takes roads when setting out alone.
+    fn roads_of(&self, p: Person) -> f32 {
+        let roads = &self.kinds[self.kind[p as usize] as usize].roads;
+        roads.get((hash(78, p as i64, 0) % roads.len().max(1) as u64) as usize).copied().unwrap_or(1.0)
     }
     fn send_along(&mut self, crowd: &mut Crowd, people: &[Person], route: impl Fn(DVec2) -> Option<Vec<DVec2>>) -> Option<GroupId> {
         let mut people: Vec<Person> = people.iter().copied().filter(|p| self.exists(*p)).collect();
@@ -680,7 +688,7 @@ impl Folk {
         for (cell, people) in bubbles {
             let mut rng = Rng::new(self.clock, cell.0 as i64, cell.1 as i64);
             let miss = DVec2::new(rng.range(-1.0, 1.0) as f64, rng.range(-1.0, 1.0) as f64) * radius * 0.04;
-            if self.send(land, crowd, &people, at + miss).is_some() {
+            if self.send(land, crowd, &people, at + miss, 1.0).is_some() {
                 heard += people.len();
             }
         }
@@ -754,7 +762,9 @@ impl Folk {
             let with = self.resting(at, 12.0, 1 << self.kind[i], 40);
             let to = to.clamp(DVec2::splat(-land.half() + 50.0), DVec2::splat(land.half() - 50.0));
             // Nobody wanders far around for that.
-            self.send_along(crowd, &with, |from| land.network.route_within(&land.relief, from, to, crate::network::Network::effort(from, to)));
+            let roads = self.roads_of(p);
+            let most = crate::network::Network::effort(at, to);
+            self.send_along(crowd, &with, |from| land.network.route_within(&land.relief, from, to, if roads < 1.0 { most * 4 } else { most }, roads));
         }
     }
 }

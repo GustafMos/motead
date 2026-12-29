@@ -179,11 +179,11 @@ public static partial class Folk
     public static List<Vector3> Positions(List<int> people) { using var c = new Call("folk.positions"u8, 1); c.Add(Variant.FromList(people)); return c.Run().ToList<Vector3>(); }
     /// <summary>Put many people where people lived: a share of them (<c>towns</c>) at houses, the others on roads and in the open. <c>inside</c> is the share of those at houses who are between the walls, for games that open houses.</summary>
     public static void Scatter(int kind, int count, int seed = 0, double towns = 0.7, double inside = 0) { using var c = new Call("folk.scatter"u8, 5); c.Add(kind); c.Add(count); c.Add(seed); c.Add(towns); c.Add(inside); c.Run(); }
-    /// <summary>Send people somewhere as one group, near or far. Returns the group, or 0 when there is no way.</summary>
-    public static int Send(List<int> people, Vector3 to) { using var c = new Call("folk.send"u8, 2); c.Add(Variant.FromList(people)); c.Add(to); return c.Int(); }
+    /// <summary>Send people somewhere as one group, near or far; <c>roads</c> as in <c>land.route</c>. Returns the group, or 0 when there is no way.</summary>
+    public static int Send(List<int> people, Vector3 to, double roads = 1) { using var c = new Call("folk.send"u8, 3); c.Add(Variant.FromList(people)); c.Add(to); c.Add(roads); return c.Int(); }
     /// <summary>Turn a person into another kind where they are. They leave their group.</summary>
     public static void SetKind(int person, int kind) { using var c = new Call("folk.set_kind"u8, 2); c.Add(person); c.Add(kind); c.Run(); }
-    /// <summary>What kinds of people there are, as maps: team, speed, look, looks (list; each person has one of them besides), pose, colors (list), ghost, size (smallest and largest, as a list), wanders (how often in an hour one at rest sets out). The numbers of the list are the kinds elsewhere.</summary>
+    /// <summary>What kinds of people there are, as maps: team, speed, look, looks (list; each person has one of them besides), pose, colors (list), ghost, size (smallest and largest, as a list), wanders (how often in an hour one at rest sets out), roads (list, as <c>roads</c> of <c>land.route</c>: each person has one of them when setting out alone). The numbers of the list are the kinds elsewhere.</summary>
     public static void SetKinds(List<Variant> kinds) { using var c = new Call("folk.set_kinds"u8, 1); c.Add(kinds); c.Run(); }
     /// <summary>Leave the group and stay. Do this before giving orders to the units of a group.</summary>
     public static void Stop(List<int> people) { using var c = new Call("folk.stop"u8, 1); c.Add(Variant.FromList(people)); c.Run(); }
@@ -234,8 +234,8 @@ public static partial class Land
     public static void Remove(int id) { using var c = new Call("land.remove"u8, 1); c.Add(id); c.Run(); }
     /// <summary>The nearest place on the middle of a road or street of the land itself, not of what was built: <c>position</c>, <c>along</c> (its direction), <c>width</c>, <c>kind</c> ("road" or "track"). Empty when there is none so near.</summary>
     public static Dictionary<string, Variant> RoadNear(Vector3 point, double radius) { using var c = new Call("land.road_near"u8, 2); c.Add(point); c.Add(radius); return c.Map(); }
-    /// <summary>A way on foot as points about 100 m apart, along roads where that is not much longer. Empty when there is none.</summary>
-    public static List<Vector3> Route(Vector3 from, Vector3 to) { using var c = new Call("land.route"u8, 2); c.Add(from); c.Add(to); return c.Run().ToList<Vector3>(); }
+    /// <summary>A way on foot as points about 100 m apart, along roads where that is not much longer. With <c>roads</c> below 1, down to 0, the way keeps off them: beside them, across where it must. Empty when there is none.</summary>
+    public static List<Vector3> Route(Vector3 from, Vector3 to, double roads = 1) { using var c = new Call("land.route"u8, 3); c.Add(from); c.Add(to); c.Add(roads); return c.Run().ToList<Vector3>(); }
     /// <summary>Rivers and lakes carry people from now on, or are water again: the ground there is as high as the water, of kind <c>3</c>. Rapids and the sea never freeze. Loaded ground follows chunk by chunk within some seconds, and whoever stands on ice that goes has to be moved by the game. <c>land.height</c> always tells the bed.</summary>
     public static void SetIce(bool on) { using var c = new Call("land.set_ice"u8, 1); c.Add(on); c.Run(); }
     /// <summary>Leave a house out of the picture near the camera, because the game shows its rooms or a model instead.</summary>
