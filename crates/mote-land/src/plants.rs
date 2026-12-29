@@ -115,8 +115,8 @@ impl Field<'_> {
         // What leans uphill leans less, or it would lie in the slope.
         let rise = self.s.rise(at);
         let up = back + Vec3::Y * (high + rise.dot(Vec2::new(back.x, back.z)).max(0.0));
-        // Grass spreads from its root.
-        let (l, r) = if color[3] / 17 <= sort::FLOWER || color[3] / 17 == sort::REED { (p.lerp(q, 0.36), p.lerp(q, 0.64)) } else { (p, q) };
+        // Grass spreads from its root. Reeds do so in their shader, where stalks stay straight.
+        let (l, r) = if color[3] / 17 <= sort::FLOWER { (p.lerp(q, 0.36), p.lerp(q, 0.64)) } else { (p, q) };
         let kind = color[3] / 17;
         let stiff = kind == sort::MUSHROOM || kind == sort::VINE || kind == sort::GRAIN && high < 0.3;
         let u = (own % 512 + if stiff { 512 } else { 0 }) as f32 * 2.0;
@@ -275,10 +275,15 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
         let turn = rng.range(0.0, 6.28);
         let dice = rng.f();
         if river < 4.0 && y > 1.5 && patch > 0.35 && steep < 0.9 {
-            if dice < 0.75 {
-                let high = rng.range(1.1, 2.1);
-                f.card(at, turn, 1.5, high, rng.range(0.15, 0.4), ink("#7d8a45", rng.range(0.8, 1.2), sort::REED), own);
-                f.card(at, turn + 1.6, 1.4, high * 0.9, rng.range(-0.4, -0.15), ink("#7d8a45", rng.range(0.8, 1.2), sort::REED), own + 1);
+            // They stand in beds with open bank between them, the tallest in the middle.
+            let bed = smoothstep(-0.12, 0.25, noise(seed ^ 330, at.x / 5.0, at.y / 5.0));
+            if dice < lerp(0.12, 0.96, bed) {
+                let high = rng.range(1.1, 1.6) * lerp(0.75, 1.3, bed);
+                for i in 0..2 + (bed * 2.4) as u32 {
+                    let q = at + DVec2::from_angle((turn + i as f32 * 2.2) as f64) * if i == 0 { 0.0 } else { 0.38 };
+                    let lean = rng.range(0.1, 0.34) * if i % 2 == 0 { 1.0 } else { -1.0 };
+                    f.card(q, turn + i as f32 * 1.35, rng.range(1.25, 1.55), high * rng.range(0.8, 1.05), lean, ink("#7d8a45", rng.range(0.8, 1.2), sort::REED), own.wrapping_add(i));
+                }
             }
             continue;
         }
