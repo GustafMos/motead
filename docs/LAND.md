@@ -170,6 +170,11 @@ banks. Ways that meet, also with roads of the recipe, become one surface with a 
 towards 0 let an end fade into the grass. `Land.RoadNear(point, radius)` finds a road of the recipe to join. The
 list replaces the one before, so taking something away is leaving it out. It is part of saves.
 
+`"pond"` digs an oval of still fresh water: `position.y` is the height of its water, `size` how long and wide it is (from
+6 m), `turn` in degrees. Its bank is uneven, the ground around it runs out over 9 m, and woods and hedges keep away. For
+everything that asks, it is a river without a current: water, ice, reeds, `~` in `Land.Sketch`, fords. The height of the
+water anywhere is `level` in `Land.Info(point)`. Put it at the lowest point of its bank or a little below.
+
 ```csharp
 Land.Build([
     new Dictionary<string, Variant> { ["kind"] = "road", ["points"] = new List<Variant> { a, bend, b }, ["width"] = 6 },

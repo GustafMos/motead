@@ -4,7 +4,7 @@
 //! same whoever asks for it, when, and in which order, and its edges fit those of its neighbours.
 
 use crate::bins::{to_line, Bins};
-use crate::built::{Built, Works, BANKS, BLEND};
+use crate::built::{Built, Works, BANKS, BLEND, SHORE};
 use crate::network::Network;
 use crate::old_town::Line;
 use crate::noise::{fbm, hash, lerp, noise, smoothstep, Rng};
@@ -611,6 +611,17 @@ impl Land {
                         }
                         s.hedge[i] = s.hedge[i].min(d);
                         s.woods[i] *= smoothstep(0.0, 4.0, d);
+                    }
+                    Built::Pond { level, half, .. } => {
+                        s.hedge[i] = s.hedge[i].min(d - 5.0);
+                        s.woods[i] *= smoothstep(0.0, 6.0, d);
+                        // From far away nobody would see it, and one point of the ground is wider than it is.
+                        if step > 8.0 || d >= s.river[i] {
+                            continue;
+                        }
+                        (s.river[i], s.water[i], s.flow[i]) = (d, level, Vec2::ZERO);
+                        let deep = (half.min_element() as f32 * 0.28).clamp(1.2, 2.4);
+                        s.height[i] = if d < 1.0 { level + 0.4 - smoothstep(1.0, -5.0, d) * (deep + 0.4) } else { lerp(level + 0.4, s.height[i], smoothstep(1.0, SHORE as f32, d)) };
                     }
                 }
             }
