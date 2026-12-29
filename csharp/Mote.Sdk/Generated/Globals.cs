@@ -31,6 +31,8 @@ public static partial class Audio
     public static void SetBusReverb(string bus, double amount) { using var c = new Call("audio.set_bus_reverb"u8, 2); c.Add(bus); c.Add(amount); c.Run(); }
     /// <summary>Set the volume of a bus in decibels; -80 is silent.</summary>
     public static void SetBusVolume(string bus, double volumeDb) { using var c = new Call("audio.set_bus_volume"u8, 2); c.Add(bus); c.Add(volumeDb); c.Run(); }
+    /// <summary>What is wrong with a bus, for a worn instrument or a tired radio: out of tune by <c>cents</c>, swinging <c>waver_cents</c> to both sides <c>waver_hz</c> times a second, faltering for a moment now and then with <c>stumble</c> 0..1. Without values it is sound again.</summary>
+    public static void SetBusWear(string bus, double cents = 0, double waverCents = 0, double waverHz = 1, double stumble = 0) { using var c = new Call("audio.set_bus_wear"u8, 5); c.Add(bus); c.Add(cents); c.Add(waverCents); c.Add(waverHz); c.Add(stumble); c.Run(); }
     /// <summary>Play through a sound device from <c>audio.get_devices</c>; empty for the one the system uses. While it is unplugged the system's is heard, and it is taken again once it is back. The game keeps the choice, for example with <c>user_data.set</c>, and sets it at the start.</summary>
     public static void SetDevice(string id = "") { using var c = new Call("audio.set_device"u8, 1); c.Add(id); c.Run(); }
     /// <summary>Use the microphone of this name; empty is the one that the system uses. While the chosen one is missing, the system's is used.</summary>
