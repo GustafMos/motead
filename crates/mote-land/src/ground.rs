@@ -591,13 +591,13 @@ impl Land {
                 s.stony[i] = s.stony[i].max(0.5 * smoothstep(green * 0.6, green * 0.25, d));
             }
         }
-        for k in works {
-            let b = all_built.all[k as usize];
+        for k in &works {
+            let b = all_built.all[*k as usize];
             let (lo, hi) = b.reach();
             for i in covered(lo, hi) {
                 let d = b.distance(place(i));
                 match b {
-                    Built::Way { .. } => {}
+                    Built::Way { .. } | Built::Deck { .. } => {}
                     Built::Floor { y, .. } => {
                         if houses {
                             s.height[i] = lerp(y, s.height[i], smoothstep(1.2, BLEND as f32, d));
@@ -624,6 +624,14 @@ impl Land {
                         s.height[i] = if d < 1.0 { level + 0.4 - smoothstep(1.0, -5.0, d) * (deep + 0.4) } else { lerp(level + 0.4, s.height[i], smoothstep(1.0, SHORE as f32, d)) };
                     }
                 }
+            }
+        }
+        // Over all the rest, as bridges are.
+        for b in works.iter().map(|k| all_built.all[*k as usize]).filter(|_| what == For::Feet) {
+            let Built::Deck { y, .. } = b else { continue };
+            let (lo, hi) = b.reach();
+            for i in covered(lo, hi).filter(|i| b.distance(place(*i)) < 0.3) {
+                (s.height[i], s.river[i], s.water[i]) = (y, FAR, -FAR);
             }
         }
         s
