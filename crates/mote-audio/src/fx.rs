@@ -44,6 +44,93 @@ impl LowPass {
     }
 }
 
+/// What is wrong with the sound of a bus: out of tune, unsteady, catching now and then. Speed and length stay.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Wear {
+    /// Out of tune by so many hundredths of a semitone.
+    pub cents: f32,
+    /// The pitch swings this far to both sides, `waver_hz` times a second.
+    pub waver_cents: f32,
+    pub waver_hz: f32,
+    /// 0..1: how often the sound falters for a moment.
+    pub stumble: f32,
+}
+
+const RING: usize = 4096;
+/// Frames over which one reading place hands over to the other.
+const HAND_OVER: u32 = 480;
+
+/// A delay whose length drifts, which raises or lowers the pitch; when it runs out it jumps back.
+pub struct Worn {
+    ring: [[f32; RING]; 2],
+    at: usize,
+    delay: f32,
+    old: f32,
+    fading: u32,
+    phase: f32,
+    /// Frames until it is decided again whether to falter, and frames left of faltering.
+    wait: u32,
+    falter: u32,
+    gain: f32,
+    random: u32,
+}
+
+impl Default for Worn {
+    fn default() -> Self {
+        Worn { ring: [[0.0; RING]; 2], at: 0, delay: 1024.0, old: 1024.0, fading: 0, phase: 0.0, wait: 0, falter: 0, gain: 1.0, random: 0x2545_f491 }
+    }
+}
+
+impl Worn {
+    fn roll(&mut self) -> f32 {
+        self.random ^= self.random << 13;
+        self.random ^= self.random >> 17;
+        self.random ^= self.random << 5;
+        (self.random >> 8) as f32 / (1 << 24) as f32
+    }
+
+    fn read(&self, channel: usize, delay: f32) -> f32 {
+        let from = self.at as f32 + RING as f32 - delay;
+        let (i, t) = (from as usize, from.fract());
+        self.ring[channel][i % RING] * (1.0 - t) + self.ring[channel][(i + 1) % RING] * t
+    }
+
+    pub fn run(&mut self, buf: &mut Stereo, wear: Wear, rate: f32) {
+        for i in 0..CHUNK {
+            if self.wait == 0 {
+                self.wait = (0.3 * rate) as u32;
+                if self.roll() < wear.stumble * 0.4 {
+                    self.falter = (rate * (0.06 + 0.14 * self.roll())) as u32;
+                }
+            }
+            self.wait -= 1;
+            self.falter = self.falter.saturating_sub(1);
+            let aim = if self.falter > 0 { 0.2 } else { 1.0 };
+            self.gain += (aim - self.gain) * 0.002;
+            self.phase = (self.phase + wear.waver_hz / rate).fract();
+            let slip = if self.falter > 0 { -40.0 } else { 0.0 };
+            let cents = wear.cents + slip + wear.waver_cents * (std::f32::consts::TAU * self.phase).sin();
+            let drift = 1.0 - (cents / 1200.0).exp2();
+            self.delay += drift;
+            self.old = (self.old + drift).clamp(1.0, RING as f32 - 2.0);
+            if self.fading == 0 && !(64.0..=2048.0).contains(&self.delay) {
+                self.old = self.delay.clamp(1.0, RING as f32 - 2.0);
+                self.delay += if self.delay < 64.0 { 1900.0 } else { -1900.0 };
+                self.fading = HAND_OVER;
+            }
+            let mix = self.fading as f32 / HAND_OVER as f32;
+            self.fading = self.fading.saturating_sub(1);
+            for c in 0..2 {
+                self.ring[c][self.at] = buf[c][i];
+                let now = self.read(c, self.delay.max(1.0));
+                let before = if mix > 0.0 { self.read(c, self.old) } else { 0.0 };
+                buf[c][i] = (now * (1.0 - mix) + before * mix) * self.gain;
+            }
+            self.at = (self.at + 1) % RING;
+        }
+    }
+}
+
 struct Line {
     buf: Vec<f32>,
     at: usize,
@@ -279,5 +366,41 @@ mod tests {
         let (first, second) = (after_click(street, 0.79, 0.85), after_click(street, 1.59, 1.66));
         assert!(first > 0.1 && second > 0.02 && second < first, "{first} {second}");
         assert!(after_click(small, 0.79, 0.85) < 0.01);
+    }
+}
+
+#[cfg(test)]
+mod wear_tests {
+    use super::*;
+
+    /// Upward zero crossings of a 440 Hz tone over one second, after the wear.
+    fn crossings(wear: Wear) -> u32 {
+        let rate = 48_000.0;
+        let mut worn = Box::<Worn>::default();
+        let (mut count, mut last) = (0, 0.0);
+        for chunk in 0..(rate as usize * 2) / CHUNK {
+            let mut buf = [[0.0; CHUNK]; 2];
+            for i in 0..CHUNK {
+                let x = (std::f32::consts::TAU * 440.0 * (chunk * CHUNK + i) as f32 / rate).sin();
+                (buf[0][i], buf[1][i]) = (x, x);
+            }
+            worn.run(&mut buf, wear, rate);
+            for x in buf[0] {
+                if chunk * CHUNK >= rate as usize && last <= 0.0 && x > 0.0 {
+                    count += 1;
+                }
+                last = x;
+            }
+        }
+        count
+    }
+
+    #[test]
+    fn a_sharp_bus_sounds_higher_and_a_flat_one_lower() {
+        let cents = |cents| crossings(Wear { cents, ..Wear::default() });
+        assert!(cents(0.0).abs_diff(440) <= 1);
+        // A semitone is about 26 cycles a second there.
+        assert!(cents(100.0).abs_diff(466) <= 6, "{}", cents(100.0));
+        assert!(cents(-100.0).abs_diff(415) <= 6, "{}", cents(-100.0));
     }
 }
