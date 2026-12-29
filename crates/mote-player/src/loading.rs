@@ -256,15 +256,23 @@ impl Recipes {
         Recipes { file: on.then(|| crate::release::data_dir(&s.id).join(RECIPES)), kept: 0, wait: 0.0 }
     }
     /// Make all of both lists on several threads.
-    pub fn prepare(&self, g: &Game, r: &mut Renderer, l: &Loading) {
+    ///
+    /// The one bar of the start counts these and the `after` steps that follow. Gives back where it stands.
+    pub fn prepare(&self, g: &Game, r: &mut Renderer, l: &Loading, after: usize) -> (usize, usize) {
         let shipped = g.world.assets.read(RECIPES).map(|b| b.to_vec());
         let own = self.file.as_ref().and_then(|f| std::fs::read(f).ok());
         // A list from another version of the engine is no use, and no harm.
         let mut all: Vec<Recipe> = [shipped, own].into_iter().flatten().filter_map(|b| serde_json::from_slice::<Vec<Recipe>>(&b).ok()).flatten().collect();
         all.sort_unstable();
         all.dedup();
-        l.tell("", 0, all.len());
-        r.prepare(&g.world, &all, &|done, all| l.tell("", done, all));
+        l.tell("", 0, all.len() + after);
+        let steps = std::sync::atomic::AtomicUsize::new(0);
+        r.prepare(&g.world, &all, &|done, all| {
+            steps.fetch_max(done, Relaxed);
+            l.tell("", done, all + after);
+        });
+        let done = steps.into_inner();
+        (done, done + after)
     }
     /// Write down what is new, every few seconds.
     pub fn keep(&mut self, r: &Renderer, seconds: f64) {

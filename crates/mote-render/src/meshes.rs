@@ -321,20 +321,23 @@ impl Meshes {
         value
     }
 
+    /// The models that crowds wear and that are not loaded yet.
+    fn waiting_bodies<'a>(&'a self, w: &'a World) -> impl Iterator<Item = (NodeId, usize, &'a str)> + 'a {
+        use CrowdInstance3D as C;
+        w.of_type(C::ID).into_iter().flat_map(move |id| [C::model, C::far_model].map(|model| (id, model, w.node(id).str(model)))).filter(|b| !b.2.is_empty() && !self.bodies.contains(b.2))
+    }
+
+    /// How many calls of [`Meshes::next_body`] have something to load.
+    pub fn bodies_waiting(&self, w: &World) -> usize {
+        self.waiting_bodies(w).map(|b| b.2).collect::<HashSet<_>>().len()
+    }
+
     /// Load one more model that a crowd wears. False when all were loaded.
     pub fn next_body(&mut self, w: &World, sh: &mut Shared) -> bool {
-        use CrowdInstance3D as C;
-        for id in w.of_type(C::ID) {
-            for model in [C::model, C::far_model] {
-                let file = w.node(id).str(model);
-                if !file.is_empty() && !self.bodies.contains(file) {
-                    self.bodies.insert(file.into());
-                    self.of_model(w, sh, id, model);
-                    return true;
-                }
-            }
-        }
-        false
+        let Some((id, model, file)) = self.waiting_bodies(w).next().map(|(id, model, file)| (id, model, file.to_string())) else { return false };
+        self.bodies.insert(file.into());
+        self.of_model(w, sh, id, model);
+        true
     }
 
     /// A copy of a mesh with morph targets applied, kept per node and part.

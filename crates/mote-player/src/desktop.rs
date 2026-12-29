@@ -180,6 +180,8 @@ struct View {
     painter: crate::clock::Painter,
     /// Hides the game while it cannot draw.
     loading: Option<Loading>,
+    /// Steps done and all of them, for the bar of the start. It goes on while crowd bodies are loaded.
+    bar: (usize, usize),
     recipes: Recipes,
 }
 
@@ -241,8 +243,10 @@ impl App {
             window.set_window_icon(game.world.assets.read(&s.window.icon).and_then(|png| load_icon(&png)));
         }
         let recipes = Recipes::new(&s, loading.is_some());
+        let mut bar = (0, 0);
         if let Some(l) = &loading {
-            recipes.prepare(&game, &mut renderer, l);
+            let bodies = renderer.bodies_waiting(&game.world);
+            bar = recipes.prepare(&game, &mut renderer, l, bodies);
             // What the lists did not know is made beside the game, never in front of the player.
             renderer.set_background(true);
         }
@@ -293,6 +297,7 @@ impl App {
             problem: None,
             painter: Default::default(),
             loading,
+            bar,
             recipes,
         })
     }
@@ -645,6 +650,12 @@ impl View {
         let covered = l.is_shown();
         let s = &mut self.play.session;
         let more = covered && s.renderer.as_mut().is_some_and(|r| r.prepare_body(&s.game.world));
+        if !covered {
+            self.bar = (0, 0);
+        } else if more && self.bar.0 < self.bar.1 {
+            self.bar.0 += 1;
+            l.tell("", self.bar.0, self.bar.1);
+        }
         l.beat(seconds, !more, hidden);
         if let Some(r) = &s.renderer {
             self.recipes.keep(r, seconds);
