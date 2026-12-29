@@ -348,6 +348,23 @@ fn a_game_can_open_a_house() {
 }
 
 #[test]
+fn ground_that_a_game_wrote_stays_when_a_snapshot_is_loaded() {
+    let mut w = world();
+    let v = villages(&mut w)[0];
+    let _u = watcher(&mut w, v, 200.0);
+    // Every digit is the game's to use, also 3, which is what the land calls ice.
+    let cells: Vec<Value> = (0..40).map(|i| Value::from(v + Vec3::new(i as f32 + 0.5, 0.0, 0.5))).collect();
+    for c in &cells {
+        call(&mut w, "crowd.set_cell", &[c.clone(), "3".into()]);
+    }
+    let s = w.save_snapshot();
+    w.load_snapshot(&s).unwrap();
+    for c in &cells {
+        assert_eq!(call(&mut w, "crowd.get_cell", &[c.clone()]).as_str(), "3");
+    }
+}
+
+#[test]
 fn a_sketch_shows_roads_and_a_placed_person_is_there() {
     let mut w = world();
     let at = villages(&mut w)[0];

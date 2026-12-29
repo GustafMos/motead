@@ -59,6 +59,10 @@ public partial class Game : Node3D
 The compiler warns when the two sides mix (MOTE121 to MOTE124): shared code that asks something local, local code
 that changes something shared, an order sent from shared code, a tick that depends on one player.
 
+A tick may call an order directly, for example to answer a question that nobody answered in time. No player gave that
+order: `Net.By` is -1, and whatever falls back to this computer's seat then differs from computer to computer. The check
+follows such calls (MOTE124).
+
 Nodes in the group `local`, and all below them, belong to this computer. In the group `local_children` the node itself is
 shared and only what is below it is local. A node whose script has to tick while the tree is paused or the game waits
 needs `process_mode = "always"`.

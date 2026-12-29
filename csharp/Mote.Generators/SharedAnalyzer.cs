@@ -198,7 +198,8 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
             static bool Callback(ISymbol m) => m.Name is "_Ready" or "_EnterTree" or "_ExitTree" or "_PhysicsProcess" or "_Process" && m is IMethodSymbol { IsOverride: true };
             var all = _facts.Keys.OfType<IMethodSymbol>().ToList();
             static bool Input(IMethodSymbol m) => m.Name == "_Input" && m.IsOverride || m.Name == "_SharedLoaded";
-            var alone = Reach(all.Where(m => Callback(m) && !IsLocal(m)));
+            // An order that shared code calls itself, without sending it, runs for no player.
+            var alone = Reach(all.Where(m => Callback(m) && !IsLocal(m)), orders: true);
             var shared = Reach(all.Where(m => m.Has("OrderAttribute") || _given.TryGetValue(m, out var o) && o || Callback(m) && !IsLocal(m)));
             var local = Reach(all.Where(m => IsLocal(m) || Input(m) || _given.TryGetValue(m, out var o) && !o));
             var said = new HashSet<Location>();
@@ -232,7 +233,7 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
         }
 
         /// <summary>All methods that run when the given ones do, each with who called it. Marked methods stay out of what others reach.</summary>
-        Dictionary<ISymbol, ISymbol?> Reach(IEnumerable<IMethodSymbol> roots)
+        Dictionary<ISymbol, ISymbol?> Reach(IEnumerable<IMethodSymbol> roots, bool orders = false)
         {
             var from = new Dictionary<ISymbol, ISymbol?>(SymbolEqualityComparer.Default);
             var todo = new Queue<ISymbol>();
@@ -246,7 +247,7 @@ public sealed class SharedAnalyzer : DiagnosticAnalyzer
             {
                 var m = todo.Dequeue();
                 foreach (var f in _facts[m])
-                    if (f.What is Does.Calls or Does.UsesResult && !IsLocal(f.Of) && !f.Of.Has("OrderAttribute")) Visit(f.Of, m);
+                    if (f.What is Does.Calls or Does.UsesResult && !IsLocal(f.Of) && (orders || !f.Of.Has("OrderAttribute"))) Visit(f.Of, m);
             }
             return from;
         }
