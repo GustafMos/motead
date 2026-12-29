@@ -675,6 +675,29 @@ struct Now {
     floor: Option<bool>,
     hidden: bool,
     fields: Vec<(String, Value)>,
+    /// What the script says of itself with `GetStateForAgents`.
+    says: Option<String>,
+}
+
+/// Method with which a script says in its own words what matters of it.
+const SAYS: &str = "GetStateForAgents";
+
+/// A value, or of a long list or table only how much is in it: `inspect` has the whole.
+fn in_short(w: &World, v: &Value) -> String {
+    let shown = show::value(w, v);
+    if shown.len() <= 60 {
+        return shown;
+    }
+    match v.to_json() {
+        serde_json::Value::Array(l) => format!("[{} items]", l.len()),
+        serde_json::Value::Object(m) => format!("{{{} entries}}", m.len()),
+        _ => show::cut(&shown, 60),
+    }
+}
+
+/// Nothing, no, zero or empty: said last, when there is room.
+fn empty(v: &Value) -> bool {
+    matches!(v.to_json(), serde_json::Value::Null | serde_json::Value::Bool(false)) || matches!(v.to_json(), serde_json::Value::Number(n) if n.as_f64() == Some(0.0)) || matches!(v.to_json(), serde_json::Value::String(t) if t.is_empty()) || matches!(v.to_json(), serde_json::Value::Array(l) if l.iter().all(|x| x.as_f64() == Some(0.0))) || matches!(v.to_json(), serde_json::Value::Object(m) if m.is_empty())
 }
 
 fn state(s: &mut Session, a: &Args) -> Result<Reply, String> {
@@ -690,6 +713,18 @@ fn state(s: &mut Session, a: &Args) -> Result<Reply, String> {
         if let Ok(v) = Expr::parse(&format!("{path}.is_on_floor()")).and_then(|e| e.eval(&mut Cx::new(&mut s.game))) {
             floors.insert(id, v.as_bool());
         }
+    }
+
+    // Scripts that say themselves what matters are asked.
+    let own: Vec<(NodeId, String)> = {
+        let w = &s.game.world;
+        let speaking: BTreeSet<String> = w.host().map(|h| h.classes()).unwrap_or_default().into_iter().filter(|c| c.methods.iter().any(|m| m.name == SAYS)).map(|c| c.name).collect();
+        w.subtree(under).into_iter().filter(|id| w.node(*id).script_attached && speaking.contains(w.node(*id).str(nodes::Node::script))).map(|id| (id, w.path_of(id))).collect()
+    };
+    let mut said = BTreeMap::new();
+    for (id, path) in own {
+        let v = Expr::parse(&format!("{path}.{SAYS}()")).and_then(|e| e.eval(&mut Cx::new(&mut s.game)));
+        said.insert(id, v.map_or_else(|e| format!("{SAYS} failed: {e}"), |v| v.as_str().to_string()));
     }
 
     let w = &s.game.world;
@@ -714,7 +749,7 @@ fn state(s: &mut Session, a: &Args) -> Result<Reply, String> {
         };
         // What the game changes by itself before what was set up in the scene.
         let exports: BTreeSet<String> = classes.iter().find(|c| c.name == class).map(|c| c.exports.iter().map(|e| e.name.replace('_', "").to_lowercase()).collect()).unwrap_or_default();
-        fields.sort_by_key(|(k, _)| exports.contains(&k.replace('_', "").to_lowercase()));
+        fields.sort_by_key(|(k, v)| (empty(v), exports.contains(&k.replace('_', "").to_lowercase())));
         let velocity = if kind.starts_with("RigidBody") { "linear_velocity" } else { "velocity" };
         nodes.push(Now {
             name: show::name(w, id),
@@ -724,6 +759,7 @@ fn state(s: &mut Session, a: &Args) -> Result<Reply, String> {
             floor: floors.get(&id).copied(),
             hidden: !w.visible_in_tree(id),
             fields,
+            says: said.remove(&id),
         });
     }
     let pressed: Vec<&str> = w.input.active_actions().map(|(a, _)| a).collect();
@@ -732,7 +768,7 @@ fn state(s: &mut Session, a: &Args) -> Result<Reply, String> {
     if json {
         let list: Vec<serde_json::Value> = nodes.iter().map(|n| {
             let fields: serde_json::Map<String, serde_json::Value> = n.fields.iter().map(|(k, v)| (k.clone(), v.to_json())).collect();
-            serde_json::json!({"node": n.name, "class": n.class, "position": n.at.as_ref().map(Value::to_json), "velocity": n.speed.as_ref().map(Value::to_json), "on_floor": n.floor, "hidden": n.hidden, "fields": fields})
+            serde_json::json!({"node": n.name, "class": n.class, "position": n.at.as_ref().map(Value::to_json), "velocity": n.speed.as_ref().map(Value::to_json), "on_floor": n.floor, "hidden": n.hidden, "fields": fields, "says": n.says})
         }).collect();
         let saved: serde_json::Map<String, serde_json::Value> = w.user.data.iter().map(|(k, v)| (k.to_string(), v.to_json())).collect();
         return Ok(serde_json::json!({"tick": w.tick, "scene": &*w.current_scene, "paused": w.paused, "pressed": pressed, "nodes": list, "groups": groups, "user_data": saved, "ui": ui}).to_string().into());
@@ -744,12 +780,14 @@ fn state(s: &mut Session, a: &Args) -> Result<Reply, String> {
         out += &format!(" | pressed: {}", pressed.join(" "));
     }
     // Nodes of one class that say the same, apart from where they are, are counted after a few.
-    let says = |n: &Now| format!("{} {} {:?}", n.class, n.hidden, n.fields);
+    let says = |n: &Now| format!("{} {} {:?} {:?}", n.class, n.hidden, n.fields, n.says);
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     let total: BTreeMap<String, usize> = nodes.iter().fold(BTreeMap::new(), |mut m, n| {
         *m.entry(says(n)).or_default() += 1;
         m
     });
+    // A game with few scripts has room to say more about each.
+    let room = if nodes.len() <= 3 { 1200 } else { 240 };
     let mut lines = vec![];
     for n in &nodes {
         let key = says(n);
@@ -776,16 +814,21 @@ fn state(s: &mut Session, a: &Args) -> Result<Reply, String> {
         }
         let mut fields = String::new();
         for (i, (k, v)) in n.fields.iter().enumerate() {
-            if fields.len() > 240 {
+            // A script that speaks for itself needs none of its fields here.
+            if n.says.is_some() {
+                break;
+            }
+            if fields.len() > room {
                 fields += &format!(", +{} more (`inspect {}`)", n.fields.len() - i, n.name);
                 break;
             }
-            fields += &format!("{}{k}={}", if i == 0 { "" } else { ", " }, show::value(w, v));
+            fields += &format!("{}{k}={}", if i == 0 { "" } else { ", " }, in_short(w, v));
         }
         if !fields.is_empty() {
             t += &format!(" | {fields}");
         }
         lines.push(t);
+        lines.extend(n.says.iter().flat_map(|t| t.lines().map(|l| format!("  {l}"))));
     }
     if !lines.is_empty() {
         out += &section("scripts and bodies", &show::lines(lines, max, "`node` narrows it, or raise `max`"));
@@ -835,7 +878,7 @@ pub static COMMANDS: &[Command] = &[
             p("json", "bool", "Everything as JSON, nothing counted or cut."),
             p("max", "int", "Most lines of nodes; default 60."),
         ],
-        doc: "What the game is now, in words: every scripted node and body with where it is and its script's fields, groups, user data and the text on screen. Ask this before taking a picture; pictures are for how it looks.",
+        doc: "What the game is now, in words: every scripted node and body with where it is and its script's fields (those that hold something first), groups, user data and the text on screen. A script with a method `string GetStateForAgents()` says there in its own words what matters, instead of its fields. Ask this before taking a picture; pictures are for how it looks.",
         example: r#"{}"#,
         run: state,
     },

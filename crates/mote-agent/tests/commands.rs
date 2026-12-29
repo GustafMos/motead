@@ -394,3 +394,22 @@ fn times_can_be_measured_from_a_moment_on() {
     has(&f.ok("perf", json!({})), &["of the last 3", "gpu=true"]);
     has(&f.ok("eval", json!({"exprs": "Hud.data", "json": true})), &["{\"score\":0,\"total\":3,\"won\":false}"]);
 }
+
+#[test]
+fn a_script_says_what_matters_and_the_map_and_search_help_to_find_it() {
+    let dir = project("says");
+    let code = std::fs::read_to_string(dir.join("scripts/Player.cs")).unwrap();
+    let brace = code.find('{').unwrap() + 1;
+    std::fs::write(dir.join("scripts/Player.cs"), format!("{}\n    public string GetStateForAgents() => \"three coins to go\";\n{}", &code[..brace], &code[brace..])).unwrap();
+    std::fs::write(dir.join("scripts/Purse.cs"), "/// <summary>What the player carries. Nothing else.</summary>\npublic class Purse\n{\n}\n").unwrap();
+    let mut s = Session::new(Game::open(&dir, Options::default()).unwrap());
+    s.handle("status", json!({})).unwrap();
+    let mut f = Fixture { dir, s };
+    has(&f.ok("state", json!({})), &["Player at [", "\n    three coins to go"]);
+    has(&f.ok("map", json!({})), &["scripts/Purse.cs  4 lines  What the player carries."]);
+    has(&f.ok("map", json!({"files": "carries"})), &["scripts/Purse.cs"]);
+    has(&f.err("map", json!({"files": "dragon"})), &["search dragon"]);
+    has(&f.ok("search", json!({"words": "carries dragon"})), &["lines with 1 of them", "WITH carries", "scripts/Purse.cs"]);
+    // A second word after the first lands in `file` on the command line.
+    has(&f.ok("search", json!({"words": "player", "file": "carries"})), &["scripts/Purse.cs"]);
+}
