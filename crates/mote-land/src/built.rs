@@ -4,13 +4,15 @@
 //! for good: the land is asked with a list of what stands there now, and without it is as it was.
 
 use crate::bins::{to_line, Bins};
-use crate::noise::{hash, lerp};
+use crate::noise::{hash, lerp, noise};
 use mote_core::glam::{DVec2, Vec3Swizzles};
 use mote_core::Value;
 use serde::{Deserialize, Serialize};
 
 /// Metres around a floor in which the ground comes back to its own height.
 pub(crate) const BLEND: f64 = 5.0;
+/// Metres around a pond in which its bank goes over into the land.
+pub(crate) const SHORE: f64 = 9.0;
 /// Metres beside a way that it can shape.
 pub(crate) const BANKS: f64 = 14.0;
 
@@ -23,6 +25,8 @@ pub enum Built {
     Floor { at: DVec2, half: DVec2, along: DVec2, y: f32 },
     /// No trees, boulders and crops of the land. `paved` as in a town.
     Clear { at: DVec2, half: DVec2, along: DVec2, paved: bool },
+    /// Still water as high as `level`, roughly oval, with an uneven bank.
+    Pond { at: DVec2, half: DVec2, along: DVec2, level: f32 },
 }
 
 impl Built {
@@ -56,7 +60,7 @@ impl Built {
                 let sort = |w: f32| if kind == "road" { (w / widest * 1.6 - 0.2).clamp(0.0, 1.0) } else { 0.0 };
                 Ok((1..points.len()).map(|i| Built::Way { a: points[i - 1], b: points[i], half: [widths[i - 1] / 2.0, widths[i] / 2.0], kind: [sort(widths[i - 1]), sort(widths[i])], line }).collect())
             }
-            "floor" | "clear" | "paved" => {
+            "floor" | "clear" | "paved" | "pond" => {
                 let at = place("position")?;
                 let size = v.field("size").as_vec3();
                 if !size.is_finite() || size.x <= 0.0 || size.z <= 0.0 || size.x.max(size.z) > 200.0 {
@@ -64,9 +68,17 @@ impl Built {
                 }
                 let (s, c) = libm::sincos((v.field("turn").as_f32() as f64).to_radians());
                 let (half, along) = (size.xz().as_dvec2() / 2.0, DVec2::new(c, -s));
-                Ok(vec![if kind == "floor" { Built::Floor { at, half, along, y: v.field("position").as_vec3().y } } else { Built::Clear { at, half, along, paved: kind == "paved" } }])
+                let y = v.field("position").as_vec3().y;
+                if kind == "pond" {
+                    // Lower than this it would be the sea.
+                    if y < 1.0 || size.x.min(size.z) < 6.0 {
+                        return Err("a pond needs a `position` whose height, that of the water, is 1 metre or more, and a `size` of 6 metres or more".into());
+                    }
+                    return Ok(vec![Built::Pond { at, half, along, level: y }]);
+                }
+                Ok(vec![if kind == "floor" { Built::Floor { at, half, along, y } } else { Built::Clear { at, half, along, paved: kind == "paved" } }])
             }
-            _ => Err(format!("`kind` is \"road\", \"track\", \"floor\", \"clear\" or \"paved\", not {kind:?}")),
+            _ => Err(format!("`kind` is \"road\", \"track\", \"floor\", \"clear\", \"paved\" or \"pond\", not {kind:?}")),
         }
     }
 
@@ -79,6 +91,14 @@ impl Built {
                 let q = DVec2::new(d.dot(along), d.dot(along.perp())).abs() - half;
                 (q.max(DVec2::ZERO).length() + q.max_element().min(0.0)) as f32
             }
+            Built::Pond { at, half, along, .. } => {
+                let d = p - at;
+                let q = DVec2::new(d.dot(along), d.dot(along.perp())) / half;
+                let r = q.length();
+                let off = if r > 1e-6 { d.length() * (1.0 - 1.0 / r) } else { -half.min_element() };
+                // No two banks alike.
+                off.max(-half.min_element()) as f32 + 0.16 * half.min_element() as f32 * noise(977, p.x / 7.0, p.y / 7.0)
+            }
         }
     }
     /// The box outside which it changes nothing.
@@ -86,6 +106,7 @@ impl Built {
         match *self {
             Built::Way { a, b, half, .. } => { let far = half[0].max(half[1]) as f64 + BANKS; (a.min(b) - far, a.max(b) + far) }
             Built::Floor { at, half, .. } | Built::Clear { at, half, .. } => (at - half.length() - BLEND - 1.0, at + half.length() + BLEND + 1.0),
+            Built::Pond { at, half, .. } => { let far = half.max_element() * 1.2 + SHORE + 1.0; (at - far, at + far) }
         }
     }
 }
@@ -113,7 +134,12 @@ impl Works {
             Built::Way { .. } => false,
             b @ Built::Floor { .. } => b.distance(p) < metres,
             b @ Built::Clear { .. } => b.distance(p) < 0.0,
+            b @ Built::Pond { .. } => b.distance(p) < metres,
         })
+    }
+    /// The bank of a pond, so many metres wide.
+    pub fn is_bank(&self, p: DVec2, metres: f32) -> bool {
+        self.near.at(p).iter().any(|i| matches!(&self.all[*i as usize], b @ Built::Pond { .. } if b.distance(p) < metres))
     }
     pub fn has_floor(&self, p: DVec2, metres: f32) -> bool {
         self.near.at(p).iter().any(|i| matches!(&self.all[*i as usize], b @ Built::Floor { .. } if b.distance(p) < metres))

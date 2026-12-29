@@ -42,7 +42,6 @@ struct Globals {
 @group(0) @binding(5) var noise_smp: sampler;
 @group(0) @binding(6) var shroud_tex: texture_2d<f32>;  // in sight, seen before, remembered
 @group(0) @binding(7) var shroud_smp: sampler;
-@group(0) @binding(8) var solid_color: texture_2d<f32>; // light of all that is solid, only while something mirrors it
 
 /// What the side whose view is shown knows of a place, 0 to 1 each. Without a `Shroud3D` everything is in sight.
 struct Known {
@@ -60,6 +59,8 @@ var<private> shown: Known;
 @group(2) @binding(4) var env_tex: texture_2d<f32>;
 @group(2) @binding(5) var irradiance_tex: texture_2d<f32>;
 @group(2) @binding(6) var env_smp: sampler;
+// Alpha is the ambient occlusion. While something mirrors the scene, see-through things find the light of all that is
+// solid in the rest, and it is as large as the picture.
 @group(2) @binding(7) var ssao_tex: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
@@ -264,8 +265,7 @@ fn ambient_light(s: Shading, roughness: f32, occlusion: f32) -> vec3<f32> {
 fn mirrored(p: vec3<f32>, d: vec3<f32>, roughness: f32, spot: vec2<f32>) -> vec3<f32> {
     var far = g.ambient.rgb;
     if g.ambient.w < 0.5 { far = textureSampleLevel(env_tex, env_smp, sky_uv(d), roughness * g.env.y).rgb * g.env.x; }
-    let size = vec2<f32>(textureDimensions(solid_color));
-    if size.x < 2.0 { return far; }
+    if abs(f32(textureDimensions(ssao_tex).x) - g.viewport.x) > 0.5 { return far; }
     // From here to `reach` metres on, but never behind the camera.
     let z0 = view_depth(p);
     let toward = dot(d, g.forward.xyz);
@@ -300,7 +300,7 @@ fn mirrored(p: vec3<f32>, d: vec3<f32>, roughness: f32, spot: vec2<f32>) -> vec3
             }
             let hit = from_ + way * hi;
             let rim = smoothstep(vec2<f32>(1.0), vec2<f32>(0.86), abs(hit));
-            let c = textureSampleLevel(solid_color, shroud_smp, vec2<f32>(hit.x, -hit.y) * 0.5 + 0.5, 0.0).rgb;
+            let c = textureSampleLevel(ssao_tex, env_smp, vec2<f32>(hit.x, -hit.y) * 0.5 + 0.5, 0.0).rgb;
             return mix(far, c, rim.x * rim.y);
         }
         before = at;

@@ -35,6 +35,8 @@ public static partial class Audio
     public static void SetDevice(string id = "") { using var c = new Call("audio.set_device"u8, 1); c.Add(id); c.Run(); }
     /// <summary>Use the microphone of this name; empty is the one that the system uses. While the chosen one is missing, the system's is used.</summary>
     public static void SetMicrophone(string name = "") { using var c = new Call("audio.set_microphone"u8, 1); c.Add(name); c.Run(); }
+    /// <summary>The room that the reverb of every bus sounds in: how long it rings, how bright, and an echo that comes back after <c>echo_seconds</c>. A cellar rings long, an open field hardly, a street between houses echoes. Without values, the usual room.</summary>
+    public static void SetRoom(double seconds = 1.7, double toneHz = 5500, double echoSeconds = 0, double echoStrength = 0) { using var c = new Call("audio.set_room"u8, 4); c.Add(seconds); c.Add(toneHz); c.Add(echoSeconds); c.Add(echoStrength); c.Run(); }
 }
 
 /// <summary>Functions of <c>collapse</c>.</summary>
@@ -179,11 +181,11 @@ public static partial class Folk
     public static List<Vector3> Positions(List<int> people) { using var c = new Call("folk.positions"u8, 1); c.Add(Variant.FromList(people)); return c.Run().ToList<Vector3>(); }
     /// <summary>Put many people where people lived: a share of them (<c>towns</c>) at houses, the others on roads and in the open. <c>inside</c> is the share of those at houses who are between the walls, for games that open houses.</summary>
     public static void Scatter(int kind, int count, int seed = 0, double towns = 0.7, double inside = 0) { using var c = new Call("folk.scatter"u8, 5); c.Add(kind); c.Add(count); c.Add(seed); c.Add(towns); c.Add(inside); c.Run(); }
-    /// <summary>Send people somewhere as one group, near or far. Returns the group, or 0 when there is no way.</summary>
-    public static int Send(List<int> people, Vector3 to) { using var c = new Call("folk.send"u8, 2); c.Add(Variant.FromList(people)); c.Add(to); return c.Int(); }
+    /// <summary>Send people somewhere as one group, near or far; <c>roads</c> as in <c>land.route</c>. Returns the group, or 0 when there is no way.</summary>
+    public static int Send(List<int> people, Vector3 to, double roads = 1) { using var c = new Call("folk.send"u8, 3); c.Add(Variant.FromList(people)); c.Add(to); c.Add(roads); return c.Int(); }
     /// <summary>Turn a person into another kind where they are. They leave their group.</summary>
     public static void SetKind(int person, int kind) { using var c = new Call("folk.set_kind"u8, 2); c.Add(person); c.Add(kind); c.Run(); }
-    /// <summary>What kinds of people there are, as maps: team, speed, look, looks (list; each person has one of them besides), pose, colors (list), ghost, size (smallest and largest, as a list), wanders (how often in an hour one at rest sets out). The numbers of the list are the kinds elsewhere.</summary>
+    /// <summary>What kinds of people there are, as maps: team, speed, look, looks (list; each person has one of them besides), pose, colors (list), ghost, size (smallest and largest, as a list), wanders (how often in an hour one at rest sets out), roads (list, as <c>roads</c> of <c>land.route</c>: each person has one of them when setting out alone). The numbers of the list are the kinds elsewhere.</summary>
     public static void SetKinds(List<Variant> kinds) { using var c = new Call("folk.set_kinds"u8, 1); c.Add(kinds); c.Run(); }
     /// <summary>Leave the group and stay. Do this before giving orders to the units of a group.</summary>
     public static void Stop(List<int> people) { using var c = new Call("folk.stop"u8, 1); c.Add(Variant.FromList(people)); c.Run(); }
@@ -198,7 +200,7 @@ public static partial class Land
 {
     /// <summary>Bridges of roads and tracks that lead across, each a list of points on the deck from the ground before it to the ground behind it. What is left of broken ones is in <c>edges</c>.</summary>
     public static List<Variant> Bridges() { using var c = new Call("land.bridges"u8, 0); return c.Run().ToList<Variant>(); }
-    /// <summary>What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with <c>kind</c>: "road" or "track" with <c>points</c> along its middle and <c>width</c>, or <c>widths</c> at the points (towards 0 it fades into the ground); roads that meet become one surface, also with those of the land; "floor" with <c>position</c>, <c>size</c> and <c>turn</c> in degrees, level ground for a house at the height of the position; "clear" with the same, where no trees, boulders and crops are; "paved" too, set with stones as in a town. Part of saves.</summary>
+    /// <summary>What the game built on the land, all of it: the list takes the place of the one before, and where nothing stands any more the land is as it was. Maps with <c>kind</c>: "road" or "track" with <c>points</c> along its middle and <c>width</c>, or <c>widths</c> at the points (towards 0 it fades into the ground); roads that meet become one surface, also with those of the land; "floor" with <c>position</c>, <c>size</c> and <c>turn</c> in degrees, level ground for a house at the height of the position; "clear" with the same, where no trees, boulders and crops are; "paved" too, set with stones as in a town; "pond" with the same, still water as high as the position, with an uneven oval bank: rivers and ponds are one water for everything else, from ice to <c>land.sketch</c>. Part of saves.</summary>
     public static void Build(List<Variant> works) { using var c = new Call("land.build"u8, 1); c.Add(works); c.Run(); }
     /// <summary>What ends or divides the land, as maps with <c>kind</c>. "river": <c>points</c> on the water in the direction it runs, <c>half</c> of the width at each. "bridge": <c>bank</c>, <c>end</c> (both on the deck; the way over is gone), <c>last</c> (at the side of the land). "gap": a way through a wall, <c>position</c>, <c>half</c> of its width, <c>road</c> leads through. "ford": <c>position</c>. "climb": <c>foot</c>, <c>points</c>, <c>iron</c> (point from where it is steep), <c>refuge</c> (position of the place on it, or null), <c>end</c>.</summary>
     public static List<Variant> Edges() { using var c = new Call("land.edges"u8, 0); return c.Run().ToList<Variant>(); }
@@ -210,7 +212,7 @@ public static partial class Land
     public static float Height(Vector3 point) { using var c = new Call("land.height"u8, 1); c.Add(point); return c.Float(); }
     /// <summary>Houses as maps: id, kind, style (kind of the recipe, which can be a variety of another), position (middle of the floor), size, quarter (front along -z, -x, +z, +x), door, color of the walls.</summary>
     public static List<Variant> Houses(Vector3 point, double radius) { using var c = new Call("land.houses"u8, 2); c.Add(point); c.Add(radius); return c.Run().ToList<Variant>(); }
-    /// <summary><c>country</c>: name of the band of the recipe, <c>place</c>: name of the town, village or farm there or "", <c>loaded</c>, <c>edge</c>: "river", "wall", "beyond" or "", <c>forest</c>: name of the great forest there, <c>woods</c>: 0 to 1, <c>water</c>: "river", "rapids", "sea" or "".</summary>
+    /// <summary><c>country</c>: name of the band of the recipe, <c>place</c>: name of the town, village or farm there or "", <c>loaded</c>, <c>edge</c>: "river", "wall", "beyond" or "", <c>forest</c>: name of the great forest there, <c>woods</c>: 0 to 1, <c>water</c>: "river", "rapids", "sea" or "", <c>level</c>: height of that water, 0 where there is none.</summary>
     public static Dictionary<string, Variant> Info(Vector3 point) { using var c = new Call("land.info"u8, 1); c.Add(point); return c.Map(); }
     /// <summary>Units can walk there now.</summary>
     public static bool IsLoaded(Vector3 point) { using var c = new Call("land.is_loaded"u8, 1); c.Add(point); return c.Bool(); }
@@ -234,8 +236,8 @@ public static partial class Land
     public static void Remove(int id) { using var c = new Call("land.remove"u8, 1); c.Add(id); c.Run(); }
     /// <summary>The nearest place on the middle of a road or street of the land itself, not of what was built: <c>position</c>, <c>along</c> (its direction), <c>width</c>, <c>kind</c> ("road" or "track"). Empty when there is none so near.</summary>
     public static Dictionary<string, Variant> RoadNear(Vector3 point, double radius) { using var c = new Call("land.road_near"u8, 2); c.Add(point); c.Add(radius); return c.Map(); }
-    /// <summary>A way on foot as points about 100 m apart, along roads where that is not much longer. Empty when there is none.</summary>
-    public static List<Vector3> Route(Vector3 from, Vector3 to) { using var c = new Call("land.route"u8, 2); c.Add(from); c.Add(to); return c.Run().ToList<Vector3>(); }
+    /// <summary>A way on foot as points about 100 m apart, along roads where that is not much longer. With <c>roads</c> below 1, down to 0, the way keeps off them: beside them, across where it must. Empty when there is none.</summary>
+    public static List<Vector3> Route(Vector3 from, Vector3 to, double roads = 1) { using var c = new Call("land.route"u8, 3); c.Add(from); c.Add(to); c.Add(roads); return c.Run().ToList<Vector3>(); }
     /// <summary>Rivers and lakes carry people from now on, or are water again: the ground there is as high as the water, of kind <c>3</c>. Rapids and the sea never freeze. Loaded ground follows chunk by chunk within some seconds, and whoever stands on ice that goes has to be moved by the game. <c>land.height</c> always tells the bed.</summary>
     public static void SetIce(bool on) { using var c = new Call("land.set_ice"u8, 1); c.Add(on); c.Run(); }
     /// <summary>Leave a house out of the picture near the camera, because the game shows its rooms or a model instead.</summary>
