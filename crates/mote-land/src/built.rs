@@ -137,6 +137,10 @@ impl Works {
             b @ Built::Pond { .. } => b.distance(p) < metres,
         })
     }
+    /// The bank of a pond, so many metres wide.
+    pub fn is_bank(&self, p: DVec2, metres: f32) -> bool {
+        self.near.at(p).iter().any(|i| matches!(&self.all[*i as usize], b @ Built::Pond { .. } if b.distance(p) < metres))
+    }
     pub fn has_floor(&self, p: DVec2, metres: f32) -> bool {
         self.near.at(p).iter().any(|i| matches!(&self.all[*i as usize], b @ Built::Floor { .. } if b.distance(p) < metres))
     }

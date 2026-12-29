@@ -978,6 +978,10 @@ impl Land {
             if !more && rng.f() > (TREE as f32 / r.trees[kind].apart).powi(2) && old.is_none() || self.near_houses.at(at).iter().any(|h| self.houses[*h as usize].distance(at) < 2.5) || built.is_near(at, 2.5) {
                 continue;
             }
+            // Few trees around a pond, or nobody would see it.
+            if built.is_bank(at, 10.0) && rng.f() > 0.13 {
+                continue;
+            }
             let id = (more as i64) << 28 | (c.0 as i64 + 512) << 18 | (c.1 as i64 + 512) << 8 | k as i64;
             out.push(TreeAt { id, kind, at, y: value(&s.height, at), turn: rng.range(0.0, 360.0), size: if old.is_some() { 1.4 } else { rng.range(0.75, 1.25) * lerp(0.7, 1.0, woods.max(0.4)) } });
         }
