@@ -1,6 +1,6 @@
 //! Low plants and stones near the camera: grass, flowers, ferns, reeds, crops in rows, bushes, boulders.
 //!
-//! Each plant is one or two upright cards. Vertices of plants carry in `uv.y` the height along the card and
+//! Each plant is one or two upright cards, except the larger ones of the fields, see `crops.rs`. Vertices of plants carry in `uv.y` the height along the card and
 //! in `uv.x` a number of its own times two plus the place across the card. `color.a` times 15 is one of
 //! [`sort`], and the color is that of its blossom, grain or leaves; grass is given the color of the ground
 //! by its shader. Numbers from 512 on are stiff: stubble, mushrooms, dead branches, vines on their wire. The last three
@@ -86,27 +86,29 @@ impl Land {
     }
 }
 
-fn colored(color: Vec3, sort: u8) -> [u8; 4] {
+pub(crate) fn colored(color: Vec3, sort: u8) -> [u8; 4] {
     [byte(color.x), byte(color.y), byte(color.z), sort * 17]
 }
-fn ink(color: &str, tone: f32, sort: u8) -> [u8; 4] {
+pub(crate) fn ink(color: &str, tone: f32, sort: u8) -> [u8; 4] {
     let c = paint(color, tone, 0.0);
     [c[0], c[1], c[2], sort * 17]
 }
 
-struct Field<'a> {
-    b: Build,
-    s: &'a Surface,
-    corner: DVec2,
+pub(crate) struct Field<'a> {
+    pub b: Build,
+    pub s: &'a Surface,
+    pub corner: DVec2,
+    /// Triangles of the modelled plants once more, simpler and simplest, see `crops.rs`.
+    pub simple: [Vec<u32>; 2],
 }
 impl Field<'_> {
     /// Two cards from one root that lean apart, so that they are seen from above too.
-    fn pair(&mut self, at: DVec2, turn: f32, wide: f32, high: f32, lean: f32, color: [u8; 4], own: u32) {
+    pub(crate) fn pair(&mut self, at: DVec2, turn: f32, wide: f32, high: f32, lean: f32, color: [u8; 4], own: u32) {
         self.card(at, turn, wide, high, lean, color, own);
         self.card(at, turn, wide * 0.92, high * 0.9, -lean * 0.85, color, own + 1);
     }
     /// A card that stands on the ground, from its middle, its direction, its width and its height.
-    fn card(&mut self, at: DVec2, turn: f32, wide: f32, high: f32, lean: f32, color: [u8; 4], own: u32) {
+    pub(crate) fn card(&mut self, at: DVec2, turn: f32, wide: f32, high: f32, lean: f32, color: [u8; 4], own: u32) {
         let (sin, cos) = libm::sincosf(turn);
         let side = DVec2::new(cos as f64, sin as f64) * wide as f64 / 2.0;
         let back = Vec3::new(-sin, 0.0, cos) * lean * high;
@@ -116,7 +118,7 @@ impl Field<'_> {
         let rise = self.s.rise(at);
         let up = back + Vec3::Y * (high + rise.dot(Vec2::new(back.x, back.z)).max(0.0));
         // Grass spreads from its root.
-        let (l, r) = if color[3] / 17 <= sort::FLOWER || color[3] / 17 == sort::REED { (p.lerp(q, 0.36), p.lerp(q, 0.64)) } else { (p, q) };
+        let (l, r) = if color[3] / 17 <= sort::FLOWER || color[3] / 17 == sort::REED { (p.lerp(q, 0.36), p.lerp(q, 0.64)) } else if color[3] / 17 == sort::GRAIN && high > 0.3 { (p.lerp(q, 0.24), p.lerp(q, 0.76)) } else { (p, q) };
         let kind = color[3] / 17;
         let stiff = kind == sort::MUSHROOM || kind == sort::VINE || kind == sort::GRAIN && high < 0.3;
         let u = (own % 512 + if stiff { 512 } else { 0 }) as f32 * 2.0;
@@ -127,7 +129,7 @@ impl Field<'_> {
     }
     /// Tell the shader how high the plant of the last vertices is, and how the ground rises under it, so that it can bend
     /// (`bent` in mesh.wgsl): a byte for 4 metres of height, and one each for a rise of -2 to 2 along x and z.
-    fn stands(&mut self, vertices: usize, high: f32, rise: Vec2) {
+    pub(crate) fn stands(&mut self, vertices: usize, high: f32, rise: Vec2) {
         let first = self.b.v.len() - vertices;
         for v in &mut self.b.v[first..] {
             v.shade[1..].copy_from_slice(&[byte(high / 4.0), byte((rise.x * 0.25) + 128.0 / 255.0), byte((rise.y * 0.25) + 128.0 / 255.0)]);
@@ -174,7 +176,7 @@ pub(crate) fn turf(land: &Land, corner: DVec2, size: f64, mown: &[crate::draw::M
     let seed = land.seed;
     let step = 2.0;
     let s = &land.surface(corner - step, step, (size / step) as usize + 3, crate::ground::For::Sight);
-    let mut f = Field { b: Build::default(), s, corner };
+    let mut f = Field { b: Build::default(), s, corner, simple: Default::default() };
     let houses: Vec<_> = land.near_houses.within(corner, corner + size).into_iter().map(|i| land.houses[i as usize]).collect();
     let works = land.built();
     let built = |p: DVec2| mown.iter().any(|m| m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.4) || works.has_floor(p, 0.4);
@@ -218,9 +220,9 @@ pub(crate) fn turf(land: &Land, corner: DVec2, size: f64, mown: &[crate::draw::M
 }
 
 /// The low plants of a square with this corner.
-pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &[crate::draw::Mown], thin: &crate::draw::Thin) -> Build {
+pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &[crate::draw::Mown], thin: &crate::draw::Thin) -> Option<std::sync::Arc<mote_model::Mesh>> {
     let seed = land.seed;
-    let mut f = Field { b: Build::default(), s, corner };
+    let mut f = Field { b: Build::default(), s, corner, simple: Default::default() };
     let houses: Vec<_> = land.near_houses.within(corner, corner + size).into_iter().map(|i| land.houses[i as usize]).collect();
     let mown: Vec<_> = mown.iter().filter(|m| m.0.clamp(corner, corner + size).distance(m.0) < m.1).collect();
     let works = land.built();
@@ -348,83 +350,13 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
         }
     }
 
-    // Crops stand in rows, each field in its own direction; the shader of the ground has the same.
-    for crop in [1, 3, 4, 5, 6] {
-        if !s.crop.iter().any(|c| (c * 6.0 + 0.5) as i32 == crop) {
-            continue;
-        }
-        let (sin, cos) = libm::sincosf(crop as f32 * 1.7 + 0.4);
-        let (across, along) = (DVec2::new(cos as f64, sin as f64), DVec2::new(-sin as f64, cos as f64));
-        let sunny = crop == 5 && warm.1;
-        let (gap, long) = match crop { 1 => (0.78, 2.7), 5 if !sunny => (0.95, 2.7), 5 => (1.35, 1.7), 3 => (1.0, 1.1), 4 => (1.25, 2.9), _ => (2.3, 2.3) };
-        let middle = corner + size / 2.0;
-        let (row, step) = (middle.dot(across) / gap, middle.dot(along) / long);
-        let (rows, steps) = ((size * 0.71 / gap) as i64 + 1, (size * 0.71 / long) as i64 + 1);
-        for i in -rows..=rows {
-            for j in -steps..=steps {
-                let (i, j) = (row.floor() as i64 + i, step.floor() as i64 + j);
-                let at = across * i as f64 * gap + along * (j as f64 + (i & 1) as f64 * 0.5) * long;
-                let q = at - corner;
-                if q.min_element() < 0.0 || q.max_element() >= size || s.other_crop(at, crop) || s.value(&s.hedge, at) < 0.35 || covered(at) {
-                    continue;
-                }
-                let mut rng = Rng::new(seed ^ 330 ^ crop as u64, i, j);
-                // Trampled and thin places.
-                if rng.f() < 0.04 + smoothstep(0.45, 0.8, noise(seed ^ 331, at.x / 19.0, at.y / 19.0)) * if crop == 1 { 0.45 } else { 0.7 } {
-                    continue;
-                }
-                let own = rng.next() as u32;
-                // Nobody sows with a ruler: anywhere along the row, a little beside it, and weeds stand where they like.
-                let (aside, ahead) = match crop { 1 => (0.26, 1.2), 5 if sunny => (0.2, 0.6), 5 => (0.08, 1.2), 4 => (0.16, 1.4), 3 => (0.14, 0.55), _ => (1.1, 1.1) };
-                let at = at + across * rng.range(-aside, aside) as f64 + along * rng.range(-ahead, ahead) as f64;
-                let turn = libm::atan2f(along.y as f32, along.x as f32) + if crop == 1 { rng.range(-0.3, 0.3) } else { rng.range(-0.08, 0.08) };
-                let tone = rng.range(0.86, 1.14);
-                let cut = reaped(at);
-                match crop {
-                    // Straws a hand high in close rows, and what fell beside the scythe.
-                    1 | 5 if cut => {
-                        let straw = |tone: f32| ink("#cfb377", tone, sort::GRAIN);
-                        let many = (gap / 0.38).round();
-                        for n in 0..many as i32 {
-                            let at = at + across * ((n as f64 + 0.5) / many - 0.5) * gap + across * rng.range(-0.06, 0.06) as f64;
-                            f.pair(at, turn, long as f32 * rng.range(0.7, 1.15), rng.range(0.15, 0.27), 0.35, straw(tone), own + n as u32 * 5);
-                        }
-                        if rng.f() < 0.55 {
-                            // Almost flat on the ground.
-                            f.card(at + across * 0.3, turn + rng.range(-0.9, 0.9), rng.range(0.7, 1.6), 0.09, rng.range(5.0, 9.0), straw(tone * 1.08), own + 11);
-                        }
-                    }
-                    _ if cut => {}
-                    1 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.82, 1.08), rng.range(0.28, 0.5), ink("#c4a766", tone, sort::GRAIN), own),
-                    5 if sunny => f.pair(at, turn, long as f32, rng.range(1.2, 1.6), rng.range(0.35, 0.6), ink("#f2bd22", tone, sort::SUNFLOWER), own),
-                    5 => f.pair(at, turn, long as f32 * 1.15, rng.range(0.6, 0.8), rng.range(0.2, 0.4), ink("#8a9550", tone, sort::GRAIN), own),
-                    4 => f.pair(at, turn, long as f32 * rng.range(0.45, 1.05), rng.range(0.14, 0.27), 0.4, ink("#b89f68", tone, sort::GRAIN), own),
-                    3 => {
-                        // Roots of every size, not quite in line; some never came up.
-                        if rng.f() < 0.2 {
-                            continue;
-                        }
-                        let green = ink("#5a7238", tone * rng.range(0.8, 1.15), sort::LEAFY);
-                        let at = at + DVec2::new(rng.range(-0.22, 0.22) as f64, rng.range(-0.22, 0.22) as f64);
-                        let (turn, size) = (rng.range(0.0, 6.28), rng.range(0.6, 1.2));
-                        f.card(at, turn, 1.15 * size, 0.36 * size, 1.1, green, own);
-                        f.card(at, turn + rng.range(2.4, 3.8), 1.15 * size, 0.36 * size, 1.1, green, own + 1);
-                    }
-                    _ => match rng.below(5) {
-                        0 => f.card(at, turn + rng.range(0.0, 3.0), 1.2, rng.range(0.4, 0.7), 0.1, ink(["#d8402c", "#5b7fd0"][rng.below(2)], 1.0, sort::FLOWER), own),
-                        1 | 2 => f.card(at, turn + rng.range(0.0, 3.0), 1.2, rng.range(0.4, 0.8), 0.3, ink("#6f8038", tone, sort::LEAFY), own),
-                        _ => f.card(at, turn + rng.range(0.0, 3.0), 1.5, rng.range(0.3, 0.6), 0.2, colored(Vec3::splat(0.5), sort::GRASS), own),
-                    },
-                }
-            }
-        }
-    }
+    crate::crops::crops(&mut f, land, s, size, warm.1, &reaped, &covered);
     for isle in land.relief.isles.iter().filter(|i| i.touches(corner, corner + size)) {
         for k in isle.near_vines.within(corner, corner + size) {
             vines(&mut f, isle, k as usize, seed, size, &built);
         }
     }
-    f.b
+    crate::crops::mesh(f.b, f.simple, size)
 }
 
 /// Rows of vines on posts, each stock with its canes and leaves.
@@ -662,7 +594,7 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
     let flat = Surface::level(DVec2::splat(-8.0), 2.0, 9);
     let mut out = vec![];
     let mut low = |name: &str, make: &dyn Fn(&mut Field)| {
-        let mut f = Field { b: Build::default(), s: &flat, corner: DVec2::ZERO };
+        let mut f = Field { b: Build::default(), s: &flat, corner: DVec2::ZERO, simple: Default::default() };
         make(&mut f);
         out.push((name.to_string(), f.b));
     };
@@ -691,8 +623,10 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
     }
     low("fern", &|f| f.fern(o, 0.0, 0.8, 7, ink("#4d6b34", 1.0, sort::FERN), 0));
     low("reeds", &|f| (0..3).for_each(|i| f.pair(DVec2::from_angle(i as f64 * 2.1) * 0.3, i as f32 * 1.1, 1.4, 1.6, 0.25, ink("#7d8a45", 1.0, sort::REED), i * 2)));
-    low("wheat", &|f| (0..5).for_each(|i| f.pair(DVec2::new(0.0, i as f64 * 0.55 - 1.1), i as f32 * 0.35 - 0.7, 2.4, 0.95, 0.2, ink("#c4a766", 1.0, sort::GRAIN), i * 2)));
-    low("sunflowers", &|f| f.pair(o, 0.0, 1.7, 1.5, 0.45, ink("#f2bd22", 1.0, sort::SUNFLOWER), 3));
+    low("wheat", &|f| (0..10).for_each(|i| f.pair(DVec2::new((i % 2) as f64 * 1.1 - 0.55, (i / 2) as f64 * 0.55 - 1.1), i as f32 * 1.3 - 0.7, 1.3, 0.95, 0.35, ink("#c4a766", 1.0, sort::GRAIN), i * 2)));
+    low("sunflowers", &|f| for (i, (high, age)) in [(1.6, 0.3), (1.35, 0.62), (0.9, 0.0)].into_iter().enumerate() {
+        f.sunflower(DVec2::from_angle(i as f64 * 2.1 + 0.4) * 0.42, high, age, 0.0, 0.0, &mut Rng::new(9, i as i64, 0));
+    });
     for (i, (name, color, bloom)) in [("bush0", "#4b6a2c", None), ("bush1", "#6b7a36", None), ("bush_white", "#4b6a2c", Some("#f1ecdc")), ("bush_rose", "#5d7a33", Some("#e8a9bd"))].into_iter().enumerate() {
         let mut b = Build::default();
         bush(&mut b, Vec3::ZERO, 1.0, 1.3, color, bloom, true, &mut Rng::new(5, i as i64, 0));
@@ -735,7 +669,7 @@ mod tests {
             for i in 0..s.height.len() {
                 s.height[i] = rise.dot(Vec2::new((i % s.n) as f32, (i / s.n) as f32) * 2.0 - 8.0);
             }
-            let mut f = Field { b: Build::default(), s: &s, corner: DVec2::ZERO };
+            let mut f = Field { b: Build::default(), s: &s, corner: DVec2::ZERO, simple: Default::default() };
             for turn in 0..12 {
                 f.card(DVec2::new(1.0, -1.0), turn as f32 * 0.52, 0.6, 0.35, 0.85, [128; 4], turn);
                 f.frond(DVec2::ZERO, turn as f32 * 0.52, 0.8, [128; 4], turn);
