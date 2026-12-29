@@ -839,14 +839,26 @@ impl Network {
     /// A way on foot across the land, as points about 100 m apart: along roads where that is not much
     /// longer, over bridges, around lakes and cliffs. `None` when there is none, or only a very long one.
     pub fn route(&self, l: &Relief, from: DVec2, to: DVec2) -> Option<Vec<DVec2>> {
-        self.route_within(l, from, to, if l.border.is_empty() { Self::effort(from, to) } else { 4 * l.n * l.n })
+        self.route_keeping(l, from, to, 1.0)
+    }
+    /// The same for somebody who likes roads this much: 1 takes them, 0 keeps off them, going beside them
+    /// and crossing where one must. When there is no way like that, it is the way along the roads.
+    pub fn route_keeping(&self, l: &Relief, from: DVec2, to: DVec2, roads: f32) -> Option<Vec<DVec2>> {
+        let all = 4 * l.n * l.n;
+        let most = if !l.border.is_empty() { all } else { Self::effort(from, to) };
+        // Without the pull of a road many more points have to be looked at.
+        let shy = if roads < 1.0 { self.route_within(l, from, to, (most * 4).min(all), roads) } else { None };
+        shy.or_else(|| self.route_within(l, from, to, most, 1.0))
     }
     /// Points to look at for a way without great detours.
     pub fn effort(from: DVec2, to: DVec2) -> usize {
         2500 + (from.distance(to) / 2.0) as usize
     }
     /// The same, given up after looking at `most` points.
-    pub fn route_within(&self, l: &Relief, from: DVec2, to: DVec2, most: usize) -> Option<Vec<DVec2>> {
+    pub fn route_within(&self, l: &Relief, from: DVec2, to: DVec2, most: usize, roads: f32) -> Option<Vec<DVec2>> {
+        // What a metre weighs on a road, along it and on a point of it reached otherwise, and in a great forest.
+        let shy = 1.0 - roads.clamp(0.0, 1.0);
+        let (along, on, forest) = (0.7 + 1.5 * shy, 1.0 + 1.2 * shy, 2.2 - 1.1 * shy);
         let (a, b) = (ashore(l, from).unwrap_or_else(|| l.index(from)), ashore(l, to)?);
         if a == b {
             return Some(vec![to]);
@@ -856,8 +868,9 @@ impl Network {
         let line = search(l, a, &|i| i == b, &|i| l.at(i).distance(to) as f32 * 0.7 - 100.0, most, &|i, o, far| {
             let mark = |i: usize| self.marks.get(i).copied().unwrap_or(0);
             if mark(i) & mark(o) & 4 != 0 && self.links.contains(&(i.min(o) as u32, i.max(o) as u32)) {
-                return Some(far * 0.7);
+                return Some(far * along);
             }
+            let far = if mark(o) & 4 != 0 { far * on } else { far };
             let slope = (l.height[i] - l.height[o]).abs() / far;
             if !l.border.is_empty() {
                 // Over water only on bridges and at fords, and never between two points of it.
@@ -871,7 +884,7 @@ impl Network {
                     return Some(far * 60.0);
                 }
                 if mark(o) & 2 != 0 {
-                    return Some(far * 2.2);
+                    return Some(far * forest);
                 }
             }
             if !up && !l.border.is_empty() && l.is_wall(l.at(o)) {
@@ -883,7 +896,7 @@ impl Network {
             }
             Some(far * (1.0 + (slope / 0.25).powi(2)) + if l.water[o].is_nan() { 0.0 } else { 150.0 })
         })?;
-        let mut out: Vec<DVec2> = line[1..line.len() - 1].iter().map(|i| self.on_road.get(&(*i as u32)).copied().unwrap_or_else(|| l.at(*i))).collect();
+        let mut out: Vec<DVec2> = line[1..line.len() - 1].iter().map(|i| self.on_road.get(&(*i as u32)).copied().filter(|_| shy == 0.0).unwrap_or_else(|| l.at(*i))).collect();
         // Do not walk back to the first point of the grid.
         while out.len() > 1 && out[1].distance(from) < out[1].distance(out[0]) {
             out.remove(0);

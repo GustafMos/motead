@@ -128,9 +128,6 @@ impl Gpu {
             if format != DEPTH || self.reads_depth() {
                 usage |= wgpu::TextureUsages::COPY_SRC;
             }
-            if format != DEPTH {
-                usage |= wgpu::TextureUsages::COPY_DST;
-            }
         }
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
@@ -260,10 +257,6 @@ pub mod entry {
     /// Read with `textureLoad` only.
     pub fn data(b: u32) -> BindGroupLayoutEntry {
         new(b, STAGES, BindingType::Texture { sample_type: TextureSampleType::Float { filterable: false }, view_dimension: TextureViewDimension::D2, multisampled: false })
-    }
-    /// The same for vertices alone: fragments may read 16 textures, and use them all.
-    pub fn vertex_data(b: u32) -> BindGroupLayoutEntry {
-        BindGroupLayoutEntry { visibility: ShaderStages::VERTEX, ..data(b) }
     }
     pub fn depth(b: u32) -> BindGroupLayoutEntry {
         new(b, ShaderStages::FRAGMENT, BindingType::Texture { sample_type: TextureSampleType::Depth, view_dimension: TextureViewDimension::D2, multisampled: false })
