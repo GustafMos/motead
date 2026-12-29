@@ -193,7 +193,9 @@ impl Lands {
         Ok(())
     }
 
-    fn load_chunk(&mut self, crowd: &mut Crowd, c: At) {
+    /// `kept`: the crowd's ground is that of a snapshot just loaded, which is the truth: tiles that are there
+    /// stay as they are. Else a game that loads would lose what it wrote, and part from those who did not load.
+    fn load_chunk(&mut self, crowd: &mut Crowd, c: At, kept: bool) {
         let Some(land) = &self.land else { return };
         self.uses += 1;
         // Only one that was kept from before a change of the ice is loaded as it was.
@@ -208,7 +210,7 @@ impl Lands {
         });
         made.used = self.uses;
         for (at, g) in &made.tiles {
-            if crowd.grid.has(*at) || self.changes.contains_key(at) {
+            if !kept && (crowd.grid.has(*at) || self.changes.contains_key(at)) {
                 if let Some(changed) = self.changes.remove(at) {
                     crowd.grid.restore(*at, changed);
                 }
@@ -243,7 +245,7 @@ impl Lands {
         if let Some(crowd) = crowd {
             for c in touched.into_iter().filter(|c| self.loaded.contains(c)).collect::<Vec<_>>() {
                 self.drop_chunk(crowd, c);
-                self.load_chunk(crowd, c);
+                self.load_chunk(crowd, c, false);
             }
         }
     }
@@ -272,7 +274,7 @@ impl Lands {
         let spots: BTreeSet<(i32, i32)> = self.folk.around.iter().filter_map(|u| crowd.agents.get(*u)).map(|a| a.spot()).map(|p| ((p.x / 16.0).round() as i32, (p.y / 16.0).round() as i32)).collect();
         // Where water froze or thawed, one chunk after the other.
         if let Some(c) = self.stale.pop_first() {
-            self.load_chunk(crowd, c);
+            self.load_chunk(crowd, c, false);
         }
         if spots.is_empty() {
             return;
@@ -280,7 +282,7 @@ impl Lands {
         let spots: Vec<DVec2> = spots.iter().map(|s| DVec2::new(s.0 as f64, s.1 as f64) * 16.0).collect();
         let next = spots.iter().flat_map(|p| self.around(*p, reach)).filter(|(_, c)| !self.loaded.contains(c)).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         if let Some((_, c)) = next {
-            self.load_chunk(crowd, c);
+            self.load_chunk(crowd, c, false);
         } else if tick % 4 == 0 {
             let gone = self.loaded.iter().copied().find(|c| spots.iter().all(|p| to_chunk(*p, *c) > reach + SLACK));
             if let Some(c) = gone {
@@ -536,7 +538,7 @@ impl Lands {
                 "land.load_now" => {
                     for (_, c) in self.around(point(0)?, a[1].as_f64().clamp(1.0, 1500.0)) {
                         if !self.loaded.contains(&c) {
-                            self.load_chunk(crowd, c);
+                            self.load_chunk(crowd, c, false);
                         }
                     }
                     Value::Nil
@@ -648,7 +650,7 @@ impl Module for Lands {
     fn restored(&mut self, w: &mut World) {
         w.with_module::<Crowd, _>(|_, crowd| {
             for c in self.loaded.clone() {
-                self.load_chunk(crowd, c);
+                self.load_chunk(crowd, c, true);
             }
             self.folk.look_around(crowd);
         });

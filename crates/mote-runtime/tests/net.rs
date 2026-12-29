@@ -554,3 +554,13 @@ fn players_talk_to_each_other() {
     assert!(t.games.iter().all(|g| g.session().unwrap().stats.parted == 0));
     assert!(t.games.iter().all(|g| errors(g).is_empty()));
 }
+
+/// An order that the tick calls itself runs for no player, so what differs per player differs per computer there.
+#[test]
+fn an_order_called_from_the_tick_has_no_player() {
+    let dir = project("unasked");
+    let script = "public partial class Town : Node\n{\n    public int Gold, Beats;\n    [PerPlayer] public int Mine => Net.By;\n    [Order] public void Take() => Gold += Mine;\n    public override void _PhysicsProcess(double delta) { if (++Beats > 100) Take(); }\n}\n";
+    std::fs::write(dir.join("Town.cs"), script).unwrap();
+    let g = Game::open(&dir, Options::default()).unwrap();
+    assert!(g.world.log.iter().any(|l| l.message.contains("MOTE124") && l.message.contains("Town.Mine")), "{:?}", g.world.log.iter().map(|l| &l.message).collect::<Vec<_>>());
+}
