@@ -134,3 +134,20 @@ fn boulevards_have_houses_on_both_sides() {
     let (before, after) = (bare(RECIPE), bare(&closed));
     assert!(after < before, "{before} m bare without, {after} m with `fronts`");
 }
+
+#[test]
+fn a_town_passes_into_the_country_but_never_beside_a_high_house() {
+    let recipe = RECIPE
+        .replace(r##"{"name": "cottage", "width": 9, "depth": 7, "height": 4}"##, r##"{"name": "cottage", "width": 9, "depth": 7, "height": 3}, {"name": "tiled", "width": 9, "depth": 7, "height": 3}"##)
+        .replace(r##""houses": [["cottage", 1]], "yards": true}"##, r##""houses": [["tiled", 1]], "outskirts": {"tiled": "cottage"}, "yards": true}"##);
+    let l = Land::new(Recipe::parse(&recipe).unwrap(), 5);
+    let (site, at) = city(&l);
+    let named = |n: &str| l.houses.iter().filter(|h| h.site == site && l.recipe.houses[h.kind].name == n).collect::<Vec<_>>();
+    let (country, town) = (named("cottage"), named("tiled"));
+    assert!(!country.is_empty() && !town.is_empty(), "{} of the country, {} of the town", country.len(), town.len());
+    for c in country {
+        assert!(c.at.distance(at) > 0.5 * 600.0, "one of the country {} m from the middle", c.at.distance(at));
+        let high = l.houses.iter().find(|h| l.recipe.houses[h.kind].height > 9.0 && h.at.distance(c.at) < 26.0);
+        assert!(high.is_none(), "a high house beside the one at {}", c.at);
+    }
+}
