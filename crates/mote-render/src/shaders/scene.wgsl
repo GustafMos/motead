@@ -86,7 +86,7 @@ fn shadow_tap(uv: vec2<f32>, z: f32) -> f32 {
     return textureSampleCompareLevel(shadow_tex, shadow_smp, uv, z);
 }
 fn shadow_soft(uv: vec2<f32>, z: f32) -> f32 {
-    let inv = g.fog_height.w;
+    let inv = 1.0 / vec2<f32>(textureDimensions(shadow_tex));
     let p = uv / inv;
     let base = floor(p + 0.5);
     let s = p.x + 0.5 - base.x;
@@ -94,8 +94,8 @@ fn shadow_soft(uv: vec2<f32>, z: f32) -> f32 {
     let b = (base - 0.5) * inv;
     let uw = vec3<f32>(4.0 - 3.0 * s, 7.0, 1.0 + 3.0 * s);
     let vw = vec3<f32>(4.0 - 3.0 * t, 7.0, 1.0 + 3.0 * t);
-    let u = vec3<f32>((3.0 - 2.0 * s) / uw.x - 2.0, (3.0 + s) / 7.0, s / uw.z + 2.0) * inv;
-    let v = vec3<f32>((3.0 - 2.0 * t) / vw.x - 2.0, (3.0 + t) / 7.0, t / vw.z + 2.0) * inv;
+    let u = vec3<f32>((3.0 - 2.0 * s) / uw.x - 2.0, (3.0 + s) / 7.0, s / uw.z + 2.0) * inv.x;
+    let v = vec3<f32>((3.0 - 2.0 * t) / vw.x - 2.0, (3.0 + t) / 7.0, t / vw.z + 2.0) * inv.y;
     var sum = 0.0;
     sum += uw.x * vw.x * shadow_tap(b + vec2<f32>(u.x, v.x), z);
     sum += uw.y * vw.x * shadow_tap(b + vec2<f32>(u.y, v.x), z);
@@ -134,15 +134,21 @@ fn sun_shadow(p: vec3<f32>, n: vec3<f32>, depth: f32) -> f32 {
     return lit;
 }
 
-/// One face of a spot or omni light. Texels: 4 of world to clip matrix, then its place in the atlas.
-fn local_shadow(first: u32, p: vec3<f32>) -> f32 {
+/// One face of a spot or omni light. Texels: 4 of world to clip matrix, then its place in the atlas. `quick`: for the many
+/// lamps with kept maps.
+fn local_shadow(first: u32, p: vec3<f32>, quick: bool) -> f32 {
     let m = mat4x4<f32>(textureLoad(light_tex, texel(first), 0), textureLoad(light_tex, texel(first + 1u), 0), textureLoad(light_tex, texel(first + 2u), 0), textureLoad(light_tex, texel(first + 3u), 0));
     let place = textureLoad(light_tex, texel(first + 4u), 0);
     let c = m * vec4<f32>(p, 1.0);
     if c.w <= 0.0 { return 1.0; }
     let ndc = c.xyz / c.w;
-    let edge = g.fog_height.w * 3.0;
+    let texel = 1.0 / vec2<f32>(textureDimensions(shadow_tex));
+    let edge = texel * 3.0;
     let uv = clamp(place.xy + (ndc.xy * vec2<f32>(0.5, -0.5) + 0.5) * place.zw, place.xy + edge, place.xy + place.zw - edge);
+    if quick {
+        let d = texel * 0.75;
+        return 0.25 * (shadow_tap(uv - d, ndc.z) + shadow_tap(uv + vec2<f32>(d.x, -d.y), ndc.z) + shadow_tap(uv + vec2<f32>(-d.x, d.y), ndc.z) + shadow_tap(uv + d, ndc.z));
+    }
     return shadow_soft(uv, ndc.z);
 }
 
@@ -211,7 +217,7 @@ fn direct_light(s: Shading, p: vec3<f32>, geometric_n: vec3<f32>, frag: vec2<f32
         let l = to / max(dist, 1e-4);
         let b = textureLoad(light_tex, texel(at + 1u), 0); // color, first shadow face or -1
         let d = textureLoad(light_tex, texel(at + 2u), 0); // direction, cosine of the outer angle or -2
-        let e = textureLoad(light_tex, texel(at + 3u), 0); // 1 / (inner - outer cosine), texel size at 1 m, radius of the lamp
+        let e = textureLoad(light_tex, texel(at + 3u), 0); // 1 / (inner - outer cosine), texel size at 1 m, radius of the lamp, 1 for kept maps
         // Falls like 1 / distance and reaches zero at the range, as Godot's default does.
         let x = dist / a.w;
         let w = max(1.0 - x * x * x * x, 0.0);
@@ -225,9 +231,10 @@ fn direct_light(s: Shading, p: vec3<f32>, geometric_n: vec3<f32>, frag: vec2<f32
         var open = 1.0;
         if b.w >= 0.0 && any(c > vec3<f32>(0.0)) {
             var face = u32(b.w);
-            if d.w < -1.5 { face += cube_face(-l) * 5u; }
             let slope = 1.0 - max(dot(geometric_n, l), 0.0);
-            open = local_shadow(face, p + (geometric_n * (1.0 + 2.0 * slope) + l) * e.y * dist);
+            let q = p + (geometric_n * (1.0 + 2.0 * slope) + l) * e.y * dist;
+            if d.w < -1.5 { face += cube_face(q - a.xyz - d.xyz) * 5u; }
+            open = local_shadow(face, q, e.w > 0.5);
         }
         lamps += c * open;
         falls += max(dot(s.n, l), 0.0) * strength * open * dot(b.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));

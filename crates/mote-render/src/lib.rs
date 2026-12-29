@@ -11,6 +11,7 @@ mod background;
 mod debug;
 mod gpu;
 mod interp;
+mod kept;
 mod meshes;
 mod noise;
 mod particles;

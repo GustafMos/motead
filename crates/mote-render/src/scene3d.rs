@@ -335,6 +335,9 @@ pub struct Lamp {
     /// Direction, outer and inner half angle of a spot light.
     pub spot: Option<(Vec3, f32, f32)>,
     pub shadow: bool,
+    /// Its shadow maps are kept, see `Light3D.shadow_kept`.
+    pub kept: bool,
+    pub id: NodeId,
 }
 
 #[repr(C)]
@@ -361,6 +364,10 @@ pub struct Draw {
     pub skinned: bool,
     pub mirrored: bool,
     pub casts: bool,
+    /// Only there for the shadows of lamps.
+    pub unseen: bool,
+    /// Belongs to the land, which never moves.
+    pub fixed: bool,
     pub depth: f32,
     /// Which indices of the mesh.
     pub part: Range<u32>,
@@ -630,7 +637,7 @@ impl Walk<'_> {
                 return;
             };
             if Frustum::new(self.s.cam.view_proj).sees(pos, range) {
-                self.s.lamps.push(Lamp { pos, range, size: n.f32(Light3D::light_size).max(0.01), color, spot, shadow });
+                self.s.lamps.push(Lamp { pos, range, size: n.f32(Light3D::light_size).max(0.01), color, spot, shadow, kept: n.bool(Light3D::shadow_kept), id });
             }
             return;
         }
@@ -686,6 +693,7 @@ impl Walk<'_> {
                         d.inst.ids[3] = m.era;
                     }
                     d.casts &= m.era != 2;
+                    d.fixed = true;
                 }
             }
         } else if n.is(Model3D::ID) {
@@ -705,7 +713,7 @@ impl Walk<'_> {
             self.meshes.batches.insert(id, b.clone());
             b
         });
-        let casts = n.bool(GeometryInstance3D::cast_shadow) && self.era(id) != 2;
+        let (casts, unseen) = (n.bool(GeometryInstance3D::cast_shadow) && self.era(id) != 2, n.bool(GeometryInstance3D::lamp_shadow_only));
         let off = self.allowed_error(id);
         let pick = self.sh.pick_id(id);
         let cam = self.s.cam;
@@ -725,6 +733,8 @@ impl Walk<'_> {
                 skinned: false,
                 mirrored: f.mirrored,
                 casts,
+                unseen,
+                fixed: false,
                 depth: (f.center - self.s.cam.pos).dot(self.s.cam.forward),
                 part: p.chunks[f.chunk].simplest(allowed(f.center, f.radius) / f.scale), chunk: f.chunk as u32, scale: f.scale, off: allowed(f.center, f.radius),
             });
@@ -780,7 +790,7 @@ impl Walk<'_> {
             inst.ids[3] = self.era(id);
             for (i, c) in p.chunks.iter().enumerate() {
                 self.s.draws.push(Draw {
-                    inst, many: (heap.count > 1).then(|| Flock { insts: insts.clone(), range: 0..heap.count }), mesh: p.mesh, material: p.material, center: heap.center, radius: heap.radius, skinned: false, mirrored: false, casts,
+                    inst, many: (heap.count > 1).then(|| Flock { insts: insts.clone(), range: 0..heap.count }), mesh: p.mesh, material: p.material, center: heap.center, radius: heap.radius, skinned: false, mirrored: false, casts, unseen: false, fixed: false,
                     depth: (heap.center - self.s.cam.pos).dot(self.s.cam.forward), part: c.simplest(metres / heap.scale), chunk: i as u32, scale: heap.scale, off: metres,
                 });
             }
@@ -800,6 +810,7 @@ impl Walk<'_> {
 
     fn push(&mut self, id: NodeId, parts: &[crate::meshes::NodePart], x: Mat4, tint: Vec4) {
         let casts = self.w.node(id).bool(GeometryInstance3D::cast_shadow) && self.era(id) != 2;
+        let unseen = self.w.node(id).bool(GeometryInstance3D::lamp_shadow_only);
         let off = self.allowed_error(id);
         let (pick, era) = (self.sh.pick_id(id), self.era(id));
         let mirrored = x.determinant() < 0.0;
@@ -817,6 +828,8 @@ impl Walk<'_> {
                 skinned: false,
                 mirrored,
                 casts,
+                unseen,
+                fixed: false,
                 depth: (center - self.s.cam.pos).dot(self.s.cam.forward),
                 part: c.simplest(metres / scale), chunk: i as u32, scale, off: metres,
             });
