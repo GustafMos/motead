@@ -301,7 +301,10 @@ fn a_mesh_of_a_project_can_leave_out_its_last_triangles_far_away() {
     assert_eq!((m.indices.len(), m.chunks.len()), (6, 1));
     assert!(m.chunks[0].indices.is_empty());
     assert_eq!((&m.chunks[0].levels[0].indices[..], m.chunks[0].levels[0].error), (&[0, 1, 2][..], 0.04));
-    for bad in [serde_json::json!([{"count": 4, "off": 1}]), serde_json::json!([{"count": 9, "off": 1}]), serde_json::json!([{"count": 3, "off": 0}])] {
+    // Or have others there.
+    let m = mesh(serde_json::json!([{"indices": [0, 1, 5], "off": 0.1}])).unwrap();
+    assert_eq!((&m.chunks[0].levels[0].indices[..], m.chunks[0].levels[0].error), (&[0, 1, 5][..], 0.1));
+    for bad in [serde_json::json!([{"indices": [0, 1], "off": 1}]), serde_json::json!([{"indices": [0, 1, 6], "off": 1}]), serde_json::json!([{"count": 4, "off": 1}]), serde_json::json!([{"count": 9, "off": 1}]), serde_json::json!([{"count": 3, "off": 0}])] {
         assert!(mesh(bad).unwrap_err().contains("`far`"));
     }
 }

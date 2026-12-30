@@ -633,10 +633,11 @@ fn stone(b: &mut Build, r: &RockAt, corner: DVec2, fine: u32) {
 /// Single plants, trees and stones as meshes, for scenes that place their own. They need the same shaders.
 pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)> {
     let flat = Surface::level(DVec2::splat(-8.0), 2.0, 9);
-    let mut out = vec![];
+    let (mut out, mut far) = (vec![], vec![]);
     let mut low = |name: &str, make: &dyn Fn(&mut Field)| {
         let mut f = Field { b: Build::default(), s: &flat, corner: DVec2::ZERO, simple: Default::default(), near: true };
         make(&mut f);
+        far.push(f.simple);
         out.push((name.to_string(), f.b));
     };
     let o = DVec2::ZERO;
@@ -680,6 +681,13 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
         out.push((format!("rock{i}"), b));
     }
     let mut out: Vec<_> = out.into_iter().map(|(n, b)| (n, mote_model::Mesh::new(b.v, b.idx))).collect();
+    // Modelled ones bring their simpler shapes along, for about the distances at which the land takes those.
+    for ((_, m), simple) in out.iter_mut().zip(far) {
+        let levels: Vec<_> = simple.into_iter().zip([0.02, 0.07]).filter(|(i, _)| !i.is_empty()).map(|(indices, error)| mote_model::Level { error, indices }).collect();
+        if !levels.is_empty() {
+            m.chunks = vec![mote_model::Chunk { indices: vec![], levels }];
+        }
+    }
     use crate::draw::Dress;
     for t in &recipe.trees {
         out.push((t.name.clone(), crate::draw::tree(t, 3, true, Dress::Whole)));
