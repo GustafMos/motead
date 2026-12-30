@@ -576,6 +576,17 @@ fn surface_shaders_and_displacement() {
     near(&i, 199, 90, [0, 255, 0], 1);
 }
 
+/// The shaders of a project may ask for the shadow of the sun, also while the ids for picking are drawn.
+#[test]
+fn a_shader_that_reads_the_sun_can_be_picked() {
+    let mut g = game("", "[Node3D] Root\n  [DirectionalLight3D] Sun\n    shadow_enabled = true\n  [Camera3D] C\n    position = [0, 0, 3]\n  [MeshInstance3D] M\n    mesh = \"quad\"\n    material = {\"transparency\": \"blend\", \"shader\": \"m.wgsl\"}\n");
+    g.files.0.borrow_mut().insert("m.wgsl".into(), b"fn surface(in: SurfaceIn, base: Surface) -> Surface {\n    var s = base;\n    s.albedo = vec3<f32>(sun_shadow(in.world_position, vec3<f32>(0.0, 1.0, 0.0), in.depth));\n    return s;\n}\n"[..].into());
+    g.draw();
+    assert_eq!(g.problems(), Vec::<String>::new());
+    let quad = g.at("M");
+    assert_eq!(g.r.pick(160.0, 90.0).unwrap(), Some(quad));
+}
+
 /// In a window somebody plays in, a shader that nobody prepared must not hold up the picture.
 #[test]
 fn pipelines_can_be_made_beside_the_game() {
