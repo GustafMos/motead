@@ -145,8 +145,11 @@ impl Walk<'_> {
     fn troupe(&mut self, id: NodeId, style: &Style, units: Vec<(&Placed, Mat4)>, time: f64, crowds: &mut Crowds) {
         let Some((model, parts)) = self.meshes.of_model(self.w, self.sh, id, CrowdInstance3D::model) else { return };
         let n = self.w.node(id);
-        let simple = if n.str(CrowdInstance3D::far_model).is_empty() { None } else { self.simple(id, &model) };
+        let simple = if n.str(CrowdInstance3D::far_model).is_empty() { None } else { self.version(id, &model, CrowdInstance3D::far_model) };
         let far_pixels = n.f32(CrowdInstance3D::far_pixels);
+        // Loaded only once somebody is that large.
+        let close_pixels = if n.str(CrowdInstance3D::close_model).is_empty() { f32::MAX } else { n.f32(CrowdInstance3D::close_pixels) };
+        let mut fine: Option<Option<ModelParts>> = None;
         let (moves, grips, shape) = (n.v(CrowdInstance3D::moves), n.v(CrowdInstance3D::grips), [n.f32(CrowdInstance3D::model_turn), n.f32(CrowdInstance3D::model_scale)]);
         let same = crowds.troupes.get(&id).is_some_and(|t| Arc::ptr_eq(&t.cast.model, &model) && t.shape == shape && same_map(&t.moves, moves) && same_map(&t.grips, grips));
         if !same {
@@ -212,7 +215,11 @@ impl Walk<'_> {
                 crowds.held.entry(*c).or_default().insert(u.id, in_metres(m * baked.nodes[*i] * *on, u.scale));
             }
             let color = to_linear(u.color);
-            let parts = simple.as_ref().filter(|_| pixels < far_pixels).unwrap_or(&parts);
+            let parts = if pixels > close_pixels {
+                fine.get_or_insert_with(|| self.version(id, &model, CrowdInstance3D::close_model)).as_ref()
+            } else {
+                simple.as_ref().filter(|_| pixels < far_pixels)
+            }.unwrap_or(&parts);
             for (i, node) in rigid.iter().enumerate() {
                 let node = &model.nodes[*node];
                 let mesh = node.mesh.expect("filtered");
@@ -227,15 +234,15 @@ impl Walk<'_> {
         }
     }
 
-    /// The parts of the version for far away. It is moved by the joints of the full one, so it has to be built alike.
-    fn simple(&mut self, id: NodeId, full: &Model) -> Option<ModelParts> {
-        let (far, parts) = self.meshes.of_model(self.w, self.sh, id, CrowdInstance3D::far_model)?;
+    /// The parts of the version for far away or close by. It is moved by the joints of the full one, so it has to be built alike.
+    fn version(&mut self, id: NodeId, full: &Model, which: usize) -> Option<ModelParts> {
+        let (far, parts) = self.meshes.of_model(self.w, self.sh, id, which)?;
         let bones = |m: &Model| m.skins.iter().map(|s| s.joints.iter().map(|j| m.nodes[*j].name.clone()).collect::<Vec<_>>()).collect::<Vec<_>>();
         let shapes = |m: &Model| m.meshes.iter().map(|m| m.parts.len()).collect::<Vec<_>>();
         if bones(&far) == bones(full) && shapes(&far) == shapes(full) {
             return Some(parts);
         }
-        self.sh.error(id, "far_model needs the bones, meshes and materials of model".into());
+        self.sh.error(id, format!("{} needs the bones, meshes and materials of model", if which == CrowdInstance3D::far_model { "far_model" } else { "close_model" }));
         None
     }
 

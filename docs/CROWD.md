@@ -71,6 +71,8 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
   its fingers; `"fingers": "few"` in [KIT.md](KIT.md) makes the smallest set.
 - `tint` names the materials that take the unit's color. `model_scale` and `model_turn` fit the model in.
 - `far_model` is a simpler file with the same bones, drawn for units lower than `far_pixels` (90) in the picture.
+- `close_model` is a finer file with the same bones, drawn for units higher than `close_pixels` (300). It is loaded when
+  the first unit is that large, so give it to a body before the camera comes near, not in the same moment.
 - Not possible yet: legs that walk under arms that aim, and faces (morph targets).
 
 **Cost**: units that show the same picture of a move share its joints, so the graphics card gets one texture

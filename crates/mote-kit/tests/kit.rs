@@ -218,3 +218,36 @@ fn animals_bring_their_moves_and_differ() {
     let one = |seed: u32| build(&format!(r#"{{"kind": "animal", "breed": "house-cat", "seed": {seed}, "triangles": 500, "texture": 128}}"#)).unwrap();
     assert!(one(1) != one(2));
 }
+
+/// Hands are never made simpler with the rest: a few triangles for a whole person used to leave splinters of them.
+#[test]
+fn hands_keep_five_fingers() {
+    for (triangles, least) in [(2500, 180), (12000, 700)] {
+        let files = mote_core::MemoryAssets::default();
+        files.0.borrow_mut().insert("a.glb".into(), build(&format!(r#"{{"kind": "person", "outfit": "town", "fingers": true, "triangles": {triangles}}}"#)).unwrap().into());
+        let model = mote_model::parse(&files, "a.glb").unwrap();
+        let skin = &model.skins[0];
+        let names: Vec<&str> = skin.joints.iter().map(|j| model.nodes[*j].name.as_str()).collect();
+        let mut of_hand = 0;
+        for finger in ["Thumb", "Index", "Middle", "Ring", "Little"] {
+            let tip = format!("Left{finger}Distal");
+            let bone = names.iter().position(|n| *n == tip).unwrap() as u32;
+            let n = held(&model, bone);
+            assert!(n >= 5, "{tip} has {n} corners of triangles with {triangles} triangles");
+        }
+        for (i, n) in names.iter().enumerate() {
+            if n.starts_with("Left") && ["Hand", "Thumb", "Index", "Middle", "Ring", "Little"].iter().any(|p| n.contains(p)) { of_hand += held(&model, i as u32) / 3; }
+        }
+        assert!(of_hand >= least, "a hand of {of_hand} triangles with {triangles}");
+    }
+}
+
+/// How many corners of triangles belong to a bone more than to any other.
+fn held(model: &mote_model::Model, bone: u32) -> usize {
+    let mesh = &model.meshes.iter().find(|m| m.name == "body").unwrap().parts[0].mesh;
+    mesh.indices.iter().filter(|&&i| {
+        let s = mesh.skin[i as usize];
+        let most = (0..4).max_by(|&a, &b| s.weights[a].total_cmp(&s.weights[b])).unwrap();
+        s.joints[most] as u32 == bone
+    }).count()
+}

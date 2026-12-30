@@ -168,6 +168,8 @@ impl Build {
         let t = (y - AGES[k - 1].0) / (AGES[k].0 - AGES[k - 1].0);
         let ages = [(AGES[k - 1].1, 1.0 - t), (AGES[k].1, t)];
         let three = |v: f32, what: &str| [(format!("min{what}"), (-v).max(0.0)), (format!("average{what}"), 1.0 - v.abs()), (format!("max{what}"), v.max(0.0))];
+        // Grown people are drawn a little taller than they are measured, with longer legs and a smaller head.
+        let ideal = 0.35 + 0.55 * ((y - 12.0) / 8.0).clamp(0.0, 1.0);
         let mut mix: Vec<(String, f32)> = vec![];
         for (sex, s) in [("female", 1.0 - self.man), ("male", self.man)] {
             for (age, a) in ages {
@@ -179,7 +181,7 @@ impl Build {
                         mix.push((format!("{sex}-{age}-{m}-{w}"), s * a * mv * wv));
                     }
                 }
-                mix.push((format!("{sex}-{age}-averagemuscle-averageweight-idealproportions"), s * a * 0.35));
+                mix.push((format!("{sex}-{age}-averagemuscle-averageweight-idealproportions"), s * a * ideal));
             }
         }
         let mut p = d.base.clone();

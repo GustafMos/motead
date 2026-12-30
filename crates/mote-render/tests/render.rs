@@ -752,7 +752,15 @@ fn a_crowd_of_models_looks_like_single_ones() {
     crowd.w.set(robots, "far_pixels", 4096.into()).unwrap();
     crowd.w.set(robots, "far_model", "robot.glb".into()).unwrap();
     assert!(crowd.draw().rgba == b.rgba);
+    // So does the one for close by.
+    crowd.w.set(robots, "close_model", "robot.glb".into()).unwrap();
+    crowd.w.set(robots, "close_pixels", 1.into()).unwrap();
+    assert!(crowd.draw().rgba == b.rgba);
     assert!(crowd.problems().is_empty());
+    // A file that is not there is told, and the usual model stays.
+    crowd.w.set(robots, "close_model", "other.glb".into()).unwrap();
+    crowd.draw();
+    assert!(!crowd.problems().is_empty());
 }
 
 /// A roof opens over what the camera should see, only there, and keeps its shadow.
