@@ -125,8 +125,12 @@ public static partial class Crowd
     public static void Throw(int id, Vector3 velocity, double up = 0) { using var c = new Call("crowd.throw"u8, 3); c.Add(id); c.Add(velocity); c.Add(up); c.Run(); }
     /// <summary>Forget the ground of an area, in blocks of 32 m. Units there stay where they are.</summary>
     public static void UnloadCells(Vector3 corner, Vector3 size) { using var c = new Call("crowd.unload_cells"u8, 2); c.Add(corner); c.Add(size); c.Run(); }
+    /// <summary>Metres a unit has walked by itself; starts again after 4096. Its legs go by it: with <c>together</c> in a move of <c>CrowdInstance3D</c>, that move is <c>walked / (metres of a round * scale of the unit)</c> rounds on. For what moves in step with a unit, such as the horse under a rider; ask in <c>_Process</c>, when units have made their step.</summary>
+    public static float Walked(int id) { using var c = new Call("crowd.walked"u8, 1); c.Add(id); return c.Float(); }
     /// <summary>Middle of the wall cell that stops the unit.</summary>
     public static Vector3 WallOf(int id) { using var c = new Call("crowd.wall_of"u8, 1); c.Add(id); return c.Vec3(); }
+    /// <summary>Which way a unit looks, in radians, as in <c>carry</c>.</summary>
+    public static float Yaw(int id) { using var c = new Call("crowd.yaw"u8, 1); c.Add(id); return c.Float(); }
 }
 
 /// <summary>Functions of <c>display</c>.</summary>

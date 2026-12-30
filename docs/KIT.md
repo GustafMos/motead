@@ -117,7 +117,9 @@ Tried with walking, running, sitting, kneeling, crawling, aiming and the zombie 
 
 To change a person during the game, for example after losing an arm, build both and exchange the model.
 
-Skirts, aprons and coats follow the thighs. Not good yet: a very deep crouch pulls a skirt up. Eyes are painted, so
+Skirts, aprons and coats follow the thighs. What hangs behind has the bones `CoatBack`, `LeftCoatBack` and
+`RightCoatBack`, which rest with hips and thighs, and below them, for the hem, `CoatHem`, `LeftCoatHem` and
+`RightCoatHem`. A move with bones of these names can turn them, to lay a coat over the back of a horse. Not good yet: a very deep crouch pulls a skirt up. Eyes are painted, so
 `eyeLook...` shapes do not turn them, and a blink squeezes the eye shut instead of drawing a lid over it. Hair
 is one shape with shallow furrows, not single locks, and a full beard ends at a visible edge in front of the ear. Face shapes move only when
 an animation inside the file moves them; scripts cannot set them yet.
