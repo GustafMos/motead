@@ -193,6 +193,8 @@ pub struct Pass3d {
     id_sprites: Vec<SpriteCall>,
     id_depth: Option<Target>,
     frame_bind: Option<wgpu::BindGroup>,
+    /// The lighting of the last frame: the ids are drawn with the same shaders, and one that asks for the sun's shadow needs it.
+    light_bind: Option<wgpu::BindGroup>,
     /// How far the wind has blown, and the time up to which.
     blown: Option<(Vec2, f32)>,
 }
@@ -289,7 +291,7 @@ fn mesh_pipeline(gpu: &Gpu, layouts: &[wgpu::PipelineLayout; 2], module: &wgpu::
     let targets = [format.map(|format| wgpu::ColorTargetState { format, blend: key.blend.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: if pass == Pass::VeilDepth { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL } })];
     gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("mesh"),
-        layout: Some(&layouts[!matches!(pass, Pass::Main | Pass::Veil) as usize]),
+        layout: Some(&layouts[!matches!(pass, Pass::Main | Pass::Veil | Pass::Id) as usize]),
         vertex: wgpu::VertexState { module, entry_point: Some(if key.skinned { "vs_skinned" } else { "vs_main" }), compilation_options: Default::default(), buffers: &buffers },
         primitive: wgpu::PrimitiveState {
             topology: if pass == Pass::Wire { wgpu::PrimitiveTopology::LineList } else { wgpu::PrimitiveTopology::TriangleList },
@@ -355,6 +357,7 @@ impl Pass3d {
             id_sprites: vec![],
             id_depth: None,
             frame_bind: None,
+            light_bind: None,
             blown: None,
         }
     }
@@ -756,6 +759,7 @@ impl Pass3d {
         stats.draws += 1 + sprite_calls.len() as u32;
         stats.instances += sprite_calls.iter().map(|c| c.range.len() as u32).sum::<u32>();
         self.frame_bind = Some(frame);
+        self.light_bind = Some(lighting);
         stats
     }
 
@@ -768,9 +772,10 @@ impl Pass3d {
             self.id_sprites[i].pipeline = self.sprite_pipeline(gpu, Pass::Id, self.id_sprites[i].depth_test, 1);
         }
         self.id_depth = Some(gpu.target("id depth", target.size, DEPTH, 1));
-        let (Some(frame), Some(depth)) = (&self.frame_bind, &self.id_depth) else { return };
+        let (Some(frame), Some(light), Some(depth)) = (&self.frame_bind, &self.light_bind, &self.id_depth) else { return };
         let mut p = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: Some("ids"), color_attachments: &[color_attachment(&target.view, None)], depth_stencil_attachment: Some(depth_attachment(&depth.view, 0.0)), ..Default::default() });
         p.set_viewport(area[0] as f32, area[1] as f32, area[2] as f32, area[3] as f32, 0.0, 1.0);
+        p.set_bind_group(2, light, &[]);
         p.set_bind_group(0, frame, &[0]);
         self.run(&mut p, meshes, self.ids.iter());
         self.run_sprites(&mut p, self.id_sprites.iter());
