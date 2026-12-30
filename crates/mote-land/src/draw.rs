@@ -152,19 +152,24 @@ pub(crate) fn mark_at(marks: &Marks, at: DVec2) -> f32 {
     let of = |x: i32, z: i32| marks.get(&(c.x as i32 + x, c.y as i32 + z)).map_or(0.0, |v| *v as f32 / 255.0);
     lerp(lerp(of(0, 0), of(1, 0), f.x), lerp(of(0, 1), of(1, 1), f.x), f.y)
 }
-/// The second byte of the shade is what is left without a mark, so that everything else has none.
+/// The second byte of the shade is what is left without a mark, so that everything else has none. In low plants it is
+/// their height (`Field::stands`), so there the mark is added to the handedness, which mesh.wgsl takes apart again.
 fn write_marks(mesh: &mut Arc<Mesh>, k: Key, marks: &Marks) {
     let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
-    let left = |v: &Vertex| 255 - byte(mark_at(marks, corner + DVec2::new(v.position[0] as f64, v.position[2] as f64)));
-    if mesh.vertices.iter().all(|v| left(v) == v.shade[1]) {
+    let marked = |v: &Vertex| {
+        let mark = mark_at(marks, corner + DVec2::new(v.position[0] as f64, v.position[2] as f64));
+        let mut v = *v;
+        if v.shade[2..] == [255; 2] { v.shade[1] = 255 - byte(mark) } else { v.tangent[3] = 1.0 + mark }
+        v
+    };
+    if mesh.vertices.iter().all(|v| marked(v) == *v) {
         return;
     }
-    let mut vertices = mesh.vertices.clone();
-    for v in &mut vertices {
-        v.shade[1] = left(v);
-    }
+    let vertices = mesh.vertices.iter().map(marked).collect();
     // A mesh of its own, or the graphics card would keep the old one.
-    *mesh = Arc::new(Mesh::new(vertices, mesh.indices.clone()));
+    let mut own = Mesh::new(vertices, mesh.indices.clone());
+    own.chunks = mesh.chunks.clone();
+    *mesh = Arc::new(own);
 }
 /// A marked tree stands without leaves and needles, but for some that got away.
 fn is_bare(custom: &[f32; 4]) -> bool {
@@ -2625,6 +2630,21 @@ mod tests {
     const SMALL: &str = r##"{"size": 8000, "bands": [{"name": "hills", "at": 0.5, "height": 300, "relief": 150, "woods": 0.5, "trees": [["spruce", 1], ["beech", 1]], "names": ["Upper"]}],
         "houses": [{"name": "hut", "width": 9, "depth": 7, "height": 4}], "trees": [{"name": "spruce", "height": 15, "width": 5, "pointed": true, "evergreen": true, "color": "#2f4a2e"}, {"name": "beech", "height": 14, "width": 8, "color": "#4a6a2f"}],
         "places": [{"kind": "village", "count": 8, "layout": "along", "radius": 130, "people": 150, "apart": 900, "houses": [["hut", 1]]}]}"##;
+
+    /// A mark on low plants leaves their height alone, which the wind needs, and their simpler levels.
+    #[test]
+    fn a_mark_does_not_shrink_plants() {
+        let mut v = vec![vertex(Vec3::ONE, Vec3::Y, Vec2::ZERO, [0; 4]); 2];
+        v[1].shade = [255, 30, 128, 128];
+        let mut m = Mesh::new(v, vec![0, 1, 1]);
+        m.chunks = vec![mote_model::Chunk { indices: vec![0, 1, 1], levels: vec![].into() }];
+        let mut m = Arc::new(m);
+        let marks: Marks = Arc::new((-2..3).flat_map(|x| (-2..3).map(move |z| ((x, z), 255))).collect());
+        write_marks(&mut m, (LEAF, 0, 0), &marks);
+        assert_eq!((m.vertices[0].shade[1], m.vertices[0].tangent[3]), (0, 1.0));
+        assert_eq!((m.vertices[1].shade[1], m.vertices[1].tangent[3]), (30, 2.0));
+        assert_eq!(m.chunks.len(), 1);
+    }
 
     /// Nothing of the walls under a tile's sides stands up out of the ground where a road has worn it down.
     #[test]
