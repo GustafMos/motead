@@ -712,7 +712,11 @@ impl Land {
         if built {
             let works = self.built();
             for i in works.near.within(lo, hi) {
-                let Built::Way { a, b, half, kind, line } = works.all[i as usize] else { continue };
+                let it = works.all[i as usize];
+                if let Built::Deck { .. } = it {
+                    out.decks.push(it);
+                }
+                let Built::Way { a, b, half, kind, line } = it else { continue };
                 if near(a, b, half[0].max(half[1])) {
                     out.add(5 << 60 | line >> 4, Piece { a, b, half, kind, deep: half.map(|h| h.min(1.0)) });
                 }
@@ -903,7 +907,10 @@ impl Land {
         // Feet stand where a road is drawn, also where wheels have worn it down.
         let ways = self.ways(corner, corner + CHUNK as f64, true);
         let height = |i: usize| {
-            let worn = ways.at(corner + DVec2::new((i % n) as f64, (i / n) as f64) * STEP as f64);
+            let p = corner + DVec2::new((i % n) as f64, (i / n) as f64) * STEP as f64;
+            // Floors keep their height, however near the road is.
+            let indoors = self.near_houses.at(p).iter().any(|h| self.houses[*h as usize].distance(p) < 0.5) || self.built().has_floor(p, 0.3);
+            let worn = ways.at(p).filter(|_| !indoors);
             iced.unwrap_or(s).height[i] + worn.map_or(0.0, |w| w.rise * soft(lerp(s.stony[i] * 0.5, 1.0, s.paved[i])))
         };
         (0..TILES * TILES).map(|t| {

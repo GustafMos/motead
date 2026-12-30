@@ -2654,11 +2654,13 @@ mod tests {
         let chunk = (village / CHUNK as f64).floor();
         let corner = chunk * CHUNK as f64;
         let c = (chunk.x as i32, chunk.y as i32);
-        let feet = land.tiles(c, &land.walked(c), None);
+        let bare = land.walked(c);
+        let feet = land.tiles(c, &bare, None);
         let across = (TILE / STEP) as usize;
         let none = BTreeSet::new();
         let size = CELLS as i32;
-        let (mut worn, mut off) = (0, 0.0f32);
+        let house = |p: DVec2| land.houses.iter().map(|h| h.distance(p)).fold(f32::MAX, f32::min);
+        let (mut worn, mut off, mut indoors) = (0, 0.0f32, 0);
         for i in 0..(CHUNK / size).pow(2) {
             let k = (size, c.0 * CHUNK / size + i % (CHUNK / size), c.1 * CHUNK / size + i / (CHUNK / size));
             let drawn = tile(&land, k, Gone { hidden: &none, down: &none }, &[], &BTreeMap::new()).ground;
@@ -2677,11 +2679,17 @@ mod tests {
                 let r = (q - t * TILE as f64) / STEP as f64;
                 assert!(r.x < across as f64 && r.y < across as f64);
                 let h = g.heights[r.x as usize + r.y as usize * mote_crowd::HEIGHTS];
+                if house(at) < 0.5 {
+                    // A floor stays as high as it was, however near the road is.
+                    assert_eq!(h, bare.height[q.x as usize / STEP as usize + q.y as usize / STEP as usize * bare.n]);
+                    indoors += 1;
+                    continue;
+                }
                 worn += (land.ways(at - 1.0, at + 1.0, true).at(at).map_or(0.0, |s| s.rise) < -0.1) as usize;
                 off = off.max((h - y).abs());
             }
         }
-        assert!(worn > 20, "only {worn} points on worn roads");
+        assert!(worn > 20 && indoors > 0, "only {worn} points on worn roads, {indoors} in houses beside them");
         assert!(off < 0.03, "feet are {off} m off the ground");
     }
 
