@@ -256,7 +256,9 @@ Nothing to do for these; they work with every `.glb` and `.gltf` as it is.
   become fewer and larger, so trees stay full. Physics always uses the whole mesh.
   A mesh made by a script or a `.mesh` file can bring its own: put what is always seen first and the fine parts
   last, such as the single tiles of a roof, and say `"far": [{"count": 3000, "off": 0.04}]`. From where 0.04
-  metres are less than `model_error` pixels, only the first 3000 indices are drawn.
+  metres are less than `model_error` pixels, only the first 3000 indices are drawn. With `"indices": [...]` in place
+  of `count` other triangles are drawn there, for shapes that must be simpler as a whole, such as the plants which
+  the example `plants` of mote-land writes.
   Shadow maps take the simpler version sooner, from 2.5 times that error.
 - **Pieces that repeat are cheap.** The same mesh in many nodes, or written several times into one file,
   is kept once and drawn together.

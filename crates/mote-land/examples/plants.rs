@@ -16,14 +16,19 @@ fn main() -> Result<(), String> {
     let bright = |c: u8| { let c = c as f32 / 255.0; if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 } };
     for (name, m) in singles(&recipe) {
         let v = &m.vertices;
-        let file = json!({
+        // Modelled ones know how much light comes to each leaf.
+        let modelled = !m.chunks.is_empty();
+        let mut file = json!({
             "positions": v.iter().map(|v| v.position.map(short)).collect::<Vec<_>>(),
             "normals": v.iter().map(|v| v.normal.map(short)).collect::<Vec<_>>(),
             "uvs": v.iter().map(|v| v.uv.map(short)).collect::<Vec<_>>(),
             "colors": v.iter().map(|v| [short(bright(v.color[0])), short(bright(v.color[1])), short(bright(v.color[2])), short(v.color[3] as f32 / 255.0)]).collect::<Vec<_>>(),
-            "shades": v.iter().map(|v| [1.0, short(v.shade[1] as f32 / 255.0), short(v.shade[2] as f32 / 255.0), short(v.shade[3] as f32 / 255.0)]).collect::<Vec<_>>(),
+            "shades": v.iter().map(|v| [if modelled { short(v.shade[0] as f32 / 255.0) } else { 1.0 }, short(v.shade[1] as f32 / 255.0), short(v.shade[2] as f32 / 255.0), short(v.shade[3] as f32 / 255.0)]).collect::<Vec<_>>(),
             "indices": m.indices,
         });
+        if modelled {
+            file["far"] = m.chunks[0].levels.iter().map(|l| json!({"indices": l.indices, "off": short(l.error)})).collect();
+        }
         std::fs::write(format!("{out}/{name}.mesh"), file.to_string()).map_err(|e| e.to_string())?;
         println!("{name}: {} triangles", m.indices.len() / 3);
     }

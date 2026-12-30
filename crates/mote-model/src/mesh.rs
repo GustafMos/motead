@@ -173,6 +173,14 @@ impl Mesh {
         let mut levels = vec![];
         for l in v.field("far").as_list().iter() {
             let (count, off) = (l.field("count").as_i64(), l.field("off").as_f32());
+            let own: Vec<u32> = l.field("indices").as_list().iter().map(|i| i.as_i64().clamp(0, u32::MAX as i64) as u32).collect();
+            if !own.is_empty() {
+                if own.len() % 3 != 0 || own.iter().any(|i| *i as usize >= pos.len()) || !(off > 0.0) {
+                    return Err(format!("custom mesh: `far` needs `indices` below {}, a multiple of 3 of them, and `off` in metres above 0", pos.len()));
+                }
+                levels.push(crate::Level { error: off, indices: own });
+                continue;
+            }
             if count < 3 || count % 3 != 0 || count as usize > indices.len() || !(off > 0.0) {
                 return Err(format!("custom mesh: `far` needs a `count` of indices from 3 to {}, a multiple of 3, and `off` in metres above 0, not {count} and {off}", indices.len()));
             }
