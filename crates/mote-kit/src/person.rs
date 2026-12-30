@@ -738,10 +738,12 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let hem = if bare { hips.y + (knee - hips.y) * k.skirt + 0.1 * u } else { knee + 0.02 * u };
         let drape = Drape::new(&move |q| (outer(q) - 0.002 * u).max(q.x.abs() - xh), waist, hem.max(0.05 * u), hips.z, far, if bare { 0.19 } else { 0.05 });
         let (r, s) = (far + 0.12 * u, seed as f32);
+        // Few triangles cut corners, so the bib lies far enough out that the shirt does not come through.
+        let off = if k.triangles < 4000 { 0.011 } else { 0.007 } * u;
         pieces.push(Piece {
             f: Box::new(move |q| {
-                let bib = (outer(q) - 0.003 * u).max(q.x.abs() - 0.105 * u).max(chest.y - 0.02 * u - q.y).max(q.y - chest.y - 0.06 * u).max(neck.z - q.z);
-                let bib = bib.min((outer(q) - 0.003 * u).max(q.x.abs() - 0.105 * u).max(waist - q.y).max(q.y - chest.y - 0.06 * u).max(neck.z - q.z));
+                let bib = (outer(q) - off).max(q.x.abs() - 0.105 * u).max(chest.y - 0.02 * u - q.y).max(q.y - chest.y - 0.06 * u).max(neck.z - q.z);
+                let bib = bib.min((outer(q) - off).max(q.x.abs() - 0.105 * u).max(waist - q.y).max(q.y - chest.y - 0.06 * u).max(neck.z - q.z));
                 let band = (outer(q) - 0.004 * u).max((q.y - waist).abs() - 0.014 * u).max(q.x.abs() - xh);
                 (drape.at(q, 0.013 * u, s) - 0.007 * u).max(hips.z + 0.03 * u - q.z).max(q.x.abs() - 0.18 * u).min(bib).min(band)
             }),
