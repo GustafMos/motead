@@ -209,13 +209,17 @@ public sealed class ScriptGenerator : IIncrementalGenerator
         List<string> Methods(INamedTypeSymbol t, StringBuilder o)
         {
             var info = new List<string>();
-            var cases = new StringBuilder();
+            // Overloads share a name, and the first case that matches wins: those that take exactly so many arguments
+            // go first, then those that fill some in by default, then those that leave extra arguments unused.
+            var exact = new StringBuilder();
+            var filled = new StringBuilder();
+            var extra = new List<(int Count, string Case)>();
             foreach (var m in Own(t))
             {
                 if (m.Parameters.Any(p => p.RefKind != RefKind.None || p.IsParams || Values.TypeName(p.Type) == null)) continue;
                 // Small methods are inlined here, and their exceptions then appear in this frame.
                 var at = m.Locations[0].GetLineSpan();
-                cases.AppendLine($"#line {at.StartLinePosition.Line + 1} \"{at.Path}\"");
+                var line = $"#line {at.StartLinePosition.Line + 1} \"{at.Path}\"\n";
                 var least = m.Parameters.Count(p => !p.HasExplicitDefaultValue);
                 var count = m.Parameters.Length;
                 // Arguments left out take the default through a named call per count; there are few.
@@ -223,14 +227,16 @@ public sealed class ScriptGenerator : IIncrementalGenerator
                 {
                     var call = $"@{m.Name}({string.Join(", ", m.Parameters.Take(n).Select((p, i) => $"Gen.Arg<{p.Type.Code()}>(args, {i}, static a => {Values.From(p.Type, "a")})"))})";
                     var value = !m.ReturnsVoid && Values.TypeName(m.ReturnType) != null;
-                    cases.AppendLine($"            case \"{m.Name}\" when args.Length {(n == count ? ">=" : "==")} {n}: {(value ? $"result = {Values.ToVariant(m.ReturnType, call)}" : call)}; return true;");
+                    var body = $"{(value ? $"result = {Values.ToVariant(m.ReturnType, call)}" : call)}; return true;";
+                    (n == count ? exact : filled).Append(line).AppendLine($"            case \"{m.Name}\" when args.Length == {n}: {body}");
+                    if (n == count) extra.Add((n, $"{line}            case \"{m.Name}\" when args.Length > {n}: {body}\n"));
                 }
                 var result = m.ReturnsVoid || Values.TypeName(m.ReturnType) is not { } r ? "" : " -> " + r;
                 info.Add($"new(\"{m.Name}\", {Values.Quote(Signature(m.Parameters) + result)}, {Values.Quote(Values.Doc(m))}, {Values.Quote($"{System.IO.Path.GetFileName(at.Path)}:{at.StartLinePosition.Line + 1}")})");
             }
             if (info.Count > 0)
             {
-                o.AppendLine($"    /// <summary>For the engine.</summary>\n    protected override bool __Call(string method, Variant[] args, out Variant result)\n    {{\n        result = default;\n        switch (method)\n        {{\n{cases}#line default\n        }}\n        return base.__Call(method, args, out result);\n    }}");
+                o.AppendLine($"    /// <summary>For the engine.</summary>\n    protected override bool __Call(string method, Variant[] args, out Variant result)\n    {{\n        result = default;\n        switch (method)\n        {{\n{exact}{filled}{string.Concat(extra.OrderByDescending(e => e.Count).Select(e => e.Case))}#line default\n        }}\n        return base.__Call(method, args, out result);\n    }}");
                 o.AppendLine($"    /// <summary>Method names for Call and CallDeferred.</summary>\n    public new static class MethodName\n    {{\n{string.Concat(Own(t).Select(m => m.Name).Distinct().Select(n => $"        public const string @{n} = \"{n}\";\n"))}    }}");
             }
             return info;

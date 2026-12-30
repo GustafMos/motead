@@ -47,6 +47,10 @@ public partial class Hero : Node2D
     public int? Count(bool any) => any ? 7 : null;
     public List<int?> Gaps() => new() { 1, null };
 
+    /// <summary>One name, two methods: a call reaches the one that takes what it passes.</summary>
+    public int Held() => 1;
+    public string Held(string by) => by;
+
     /// <summary>All 64 bits of a look arrive, and an <c>int</c> still fits.</summary>
     public string Looks()
     {

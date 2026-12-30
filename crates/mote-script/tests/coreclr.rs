@@ -68,6 +68,10 @@ fn lifecycle(host: Rc<CSharpHost>) {
     assert_eq!(["Seen", "Count"].map(|m| call(&mut w, hero, m, &[true.into()])), [Vec2::new(3.0, 4.0).into(), Value::Int(7)]);
     assert_eq!(["Seen", "Count"].map(|m| call(&mut w, hero, m, &[false.into()])), [nothing.clone(), nothing]);
     assert_eq!(call(&mut w, hero, "Gaps", &[]).to_json(), json!([1, null]));
+    assert_eq!(call(&mut w, hero, "Held", &["asker".into()]).as_str(), "asker");
+    assert_eq!(call(&mut w, hero, "Held", &[]), Value::Int(1));
+    // Extra arguments are still left unused, by the one that takes the most.
+    assert_eq!(call(&mut w, hero, "Held", &["a".into(), "b".into()]).as_str(), "a");
     assert_eq!(call(&mut w, hero, "Looks", &[]).as_str(), format!("16 {}", 16 + (1i64 << 40)));
     let e = w.call(hero, "TakeDamage", &["x".into()]).unwrap_err();
     assert!(e.contains("argument 1") && e.contains("whole number") || e.contains("expected"), "{e}");
