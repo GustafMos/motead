@@ -1109,7 +1109,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     });
     let masked = |p: Vec3| { let q = q_of(p); k.gas_mask && q.z > -0.24 && q.y < 0.34 && p.y > lips.y - 0.18 * hs };
     // What is below a shirt and trousers or a skirt is never seen.
-    let lowest = if bare { hips.y - 0.05 * u } else { ankle + 0.03 * u };
+    let lowest = if bare { hips.y - 0.05 * u } else if k.boots && !shod { boot_top + 0.06 * u } else { ankle + 0.03 * u };
     let dressed = |i: usize| { let p = body.p[i]; p.y > lowest && (p.y < nape.y - 0.05 * u || p.y < neck.y && p.x.abs() > 0.105 * u) && (arm_share(i as u32) < 0.5 || p.y > waist && along(p) < cuff - 0.2) };
     let cover: Vec<bool> = part.clone().map(|i| cut_off(body.p[i]) > -0.005 * u || masked(body.p[i]) || dressed(i) || shod && body.p[i].y < ankle || well_under(body.p[i], if rough && body.p[i].y > chin { 0.012 } else { -0.005 } * u, usize::MAX)).collect();
     let stockings = k.stockings.as_deref().map(lin).or((bare && grown).then(|| lin("#8f7860")));
@@ -1947,8 +1947,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // Cloth is smooth between its edges.
         // On an edge the light falls as on the side that looks away from the body.
         let away = |p: Vec3| { let g = |a: Vec3| s1.at(p + a) - s1.at(p - a); let e = 0.01 * u; vec3(g(Vec3::X * e), g(Vec3::Y * e), g(Vec3::Z * e)) };
+        // Cloth spans the hollows of the trunk, so there its edges look to the front or the back, whatever the body below does.
+        let trunk = |p: Vec3| if p.y > waist - 0.1 * u && p.y < neck.y && p.x.abs() < edge + 0.02 * u { ((p.z - chest.z) / (0.06 * u)).clamp(-1.0, 1.0) } else { 0.0 };
         let mut normals: Vec<Vec3> = points.iter().zip(&edges).map(|(&p, e)| match e {
-            Some([a, b]) => { let w = away(p); let good = |n: &Vec3| n.dot(w) + 0.6 * n.y; if good(a) > good(b) { *a } else { *b } }
+            Some([a, b]) => { let w = away(p).normalize_or(Vec3::Y) + Vec3::Z * 2.0 * trunk(p); let good = |n: &Vec3| n.dot(w) + 0.6 * n.y; if good(a) > good(b) { *a } else { *b } }
             None => normal(p),
         }).collect();
         for _ in 0..if piece.step > hair_step { 5 } else { 3 } {

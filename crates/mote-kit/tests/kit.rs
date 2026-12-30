@@ -253,6 +253,18 @@ fn hands_keep_five_fingers() {
     }
 }
 
+#[test]
+fn bare_shins_reach_the_feet() {
+    let files = mote_core::MemoryAssets::default();
+    files.0.borrow_mut().insert("a.glb".into(), build(r#"{"kind": "person", "outfit": "worker", "barefoot": true, "triangles": 2500}"#).unwrap().into());
+    let model = mote_model::parse(&files, "a.glb").unwrap();
+    let mesh = &model.meshes.iter().find(|m| m.name == "body").unwrap().parts[0].mesh;
+    for y in [0.15, 0.2, 0.25, 0.3] {
+        let through = mesh.indices.chunks(3).filter(|t| t.iter().any(|&i| mesh.vertices[i as usize].position[1] < y) && t.iter().any(|&i| mesh.vertices[i as usize].position[1] > y)).count();
+        assert!(through >= 6, "{through} triangles at {y} m");
+    }
+}
+
 /// How many corners of triangles belong to a bone more than to any other.
 fn held(model: &mote_model::Model, bone: u32) -> usize {
     let mesh = &model.meshes.iter().find(|m| m.name == "body").unwrap().parts[0].mesh;
