@@ -1947,8 +1947,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // Cloth is smooth between its edges.
         // On an edge the light falls as on the side that looks away from the body.
         let away = |p: Vec3| { let g = |a: Vec3| s1.at(p + a) - s1.at(p - a); let e = 0.01 * u; vec3(g(Vec3::X * e), g(Vec3::Y * e), g(Vec3::Z * e)) };
+        // Cloth spans the hollows of the trunk, so there its edges look to the front or the back, whatever the body below does.
+        let trunk = |p: Vec3| if p.y > waist - 0.1 * u && p.y < neck.y && p.x.abs() < edge + 0.02 * u { ((p.z - chest.z) / (0.06 * u)).clamp(-1.0, 1.0) } else { 0.0 };
         let mut normals: Vec<Vec3> = points.iter().zip(&edges).map(|(&p, e)| match e {
-            Some([a, b]) => { let w = away(p); let good = |n: &Vec3| n.dot(w) + 0.6 * n.y; if good(a) > good(b) { *a } else { *b } }
+            Some([a, b]) => { let w = away(p).normalize_or(Vec3::Y) + Vec3::Z * 2.0 * trunk(p); let good = |n: &Vec3| n.dot(w) + 0.6 * n.y; if good(a) > good(b) { *a } else { *b } }
             None => normal(p),
         }).collect();
         for _ in 0..if piece.step > hair_step { 5 } else { 3 } {
