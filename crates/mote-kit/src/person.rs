@@ -1673,7 +1673,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                     let row = if style == Hair::Rows { let t = (a * 20.0).fract(); (0.45 + 0.75 * sin(t * PI)) * (0.85 + 0.25 * sin(w * 90.0 + (t - 0.5).abs() * 5.0)) } else { 1.0 };
                     (0.45 + 1.25 * speck) * row
                 } else {
-                    (0.76 + 0.32 * coarse.at(a, w) + 0.16 * thin.at(a, w * 1.7 + 3.0)) * if sharp { 0.72 + 0.6 * strand.at(a + 0.02 * sin(w * 5.0), w * 1.3) } else { 1.0 }
+                    (0.76 + 0.32 * coarse.at(a, w) + 0.16 * thin.at(a, w * 1.7 + 3.0)) * if sharp { 0.87 + 0.26 * strand.at(a + 0.004 * sin(w * 5.0), w * 0.8) } else { 1.0 }
                 }
             });
         }
