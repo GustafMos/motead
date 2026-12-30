@@ -1517,7 +1517,11 @@ impl World {
     /// twenty times the room as values.
     pub fn read_resource(&self, path: &str, schema: &str) -> Result<Value, String> {
         let bytes = self.assets.read(path).ok_or_else(|| format!("resource file `{path}` not found"))?;
-        let text = std::str::from_utf8(&bytes).map_err(|_| format!("{path}: not UTF-8 text"))?;
+        World::parse_resource(path, &bytes, schema)
+    }
+    /// The same with bytes that were read already, also on another thread.
+    pub fn parse_resource(path: &str, bytes: &[u8], schema: &str) -> Result<Value, String> {
+        let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8 text"))?;
         let json = serde_json::from_str(&strip_comments(text)).map_err(|e| format!("{path}: {e}"))?;
         resource_def(schema).ok_or("unknown resource schema")?.check(Value::from_json(&json)).map_err(|e| format!("{path}: {e}"))
     }

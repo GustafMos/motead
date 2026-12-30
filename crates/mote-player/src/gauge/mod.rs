@@ -144,6 +144,8 @@ pub struct Gauge {
     t: f64,
     /// Times count from then on.
     from: f64,
+    /// Nobody saw the last picture.
+    unseen: bool,
     cost: Cost,
     /// Lately: when, and milliseconds.
     times: VecDeque<(f64, f64)>,
@@ -176,6 +178,7 @@ impl Gauge {
             ui: None,
             t: 0.0,
             from: SETTLE,
+            unseen: false,
             cost: Cost::default(),
             times: VecDeque::new(),
             now: Sum::default(),
@@ -216,6 +219,10 @@ impl Gauge {
     /// A picture begins, so many seconds after the last one.
     pub fn begin(&mut self, s: &mut Session, seconds: f64) {
         self.t += seconds;
+        // However long that one took.
+        if std::mem::take(&mut self.unseen) {
+            self.from = self.t + 0.5;
+        }
         let clock = s.game.options.clock;
         if let Some(r) = &mut s.renderer {
             r.clock = Some(clock);
@@ -235,14 +242,12 @@ impl Gauge {
     }
 
     /// The picture is done. `game` and `picture`: milliseconds of all ticks, and of drawing with the wait. Without
-    /// `drawn` the window is hidden, and nothing counts until it is back.
+    /// `drawn` nobody sees the game, and nothing counts until it is back.
     pub fn end(&mut self, s: &mut Session, game: f64, picture: f64, drawn: bool) {
         let wait = s.renderer.as_ref().map_or(0.0, |r| r.timing().wait);
         let parts = s.game.world.meter.as_mut().map(|m| std::mem::take(&mut m.parts)).unwrap_or_default();
         self.cost = Cost { whole: 0.0, game, parts, picture: (picture - wait).max(0.0), wait };
-        if !drawn {
-            self.from = self.t + 0.5;
-        }
+        self.unseen = !drawn;
         self.watch(&s.game.world);
         if self.t >= self.fresh_at {
             self.fresh_at = self.t + FRESH;

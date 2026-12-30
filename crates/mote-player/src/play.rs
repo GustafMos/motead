@@ -82,6 +82,8 @@ pub struct ScriptedReport {
 pub struct Play {
     pub session: Session,
     pub mute: bool,
+    /// A loading screen hides the game, so nobody feels how long a picture takes.
+    pub covered: bool,
     pacer: Pacer,
     pub(crate) queue: Vec<InputEvent>,
     mouse: Option<(f32, f32)>,
@@ -105,6 +107,7 @@ impl Play {
         let mut p = Play {
             session,
             mute: false,
+            covered: false,
             pacer,
             queue: vec![],
             mouse: None,
@@ -322,7 +325,7 @@ impl Play {
         let res = if draw { self.draw() } else { Ok(()) };
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
         if let Some(g) = &mut self.gauge {
-            g.end(&mut self.session, ticked - start, clock() - begun, draw);
+            g.end(&mut self.session, ticked - start, clock() - begun, draw && !self.covered);
         }
         res
     }

@@ -120,6 +120,17 @@ impl AssetSource for One<'_> {
     }
 }
 
+/// A few files that were read already.
+struct Few(Vec<(String, Arc<[u8]>)>);
+impl AssetSource for Few {
+    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
+        self.0.iter().find(|f| f.0 == path).map(|f| f.1.clone())
+    }
+    fn list(&self) -> Vec<String> {
+        self.0.iter().map(|f| f.0.clone()).collect()
+    }
+}
+
 /// Parsed model file, from the cache when possible. Failures are cached too.
 pub fn load(assets: &Rc<dyn AssetSource>, path: &str) -> Result<Arc<Model>, String> {
     MODELS.with_borrow_mut(|c| {
@@ -146,6 +157,85 @@ pub fn custom(w: &World, path: &str) -> Result<Arc<Mesh>, String> {
     let m = w.read_resource(path, "mesh").and_then(|v| Mesh::from_value(&v)).map(Arc::new);
     CUSTOM.with_borrow_mut(|c| c.insert(path.into(), (source, m.clone())));
     m
+}
+
+/// A file that [`ahead`] can read before a picture needs it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Need {
+    Model(String),
+    /// Of a `custom` mesh.
+    Mesh(String),
+}
+
+/// The files of models and meshes that nodes show and that nobody has read yet, each once.
+pub fn needs(w: &World) -> Vec<Need> {
+    use nodes::{CrowdInstance3D as C, MeshInstance3D as M, Model3D as D};
+    let mut seen = std::collections::HashSet::new();
+    let mut all = vec![];
+    let mut add = |n: Need| {
+        let (Need::Model(path) | Need::Mesh(path)) = &n;
+        if path.is_empty() || path.starts_with("made/") || seen.contains(&n) {
+            return;
+        }
+        let read = match &n {
+            Need::Model(p) => MODELS.with_borrow(|c| c.get(p).is_some_and(|m| m.0.ptr_eq(&Rc::downgrade(&w.assets)))),
+            Need::Mesh(p) => CUSTOM.with_borrow(|c| c.get(p).is_some_and(|m| m.0.ptr_eq(&Rc::downgrade(&w.assets)))),
+        };
+        seen.insert(n.clone());
+        if !read {
+            all.push(n);
+        }
+    };
+    for id in w.of_type(M::ID) {
+        let n = w.node(id);
+        match (n.str(M::mesh), n.v(M::custom)) {
+            ("file", _) => add(Need::Model(split(n.str(M::mesh_file)).0.into())),
+            ("custom", Value::Str(p)) => add(Need::Mesh(p.to_string())),
+            _ => {}
+        }
+    }
+    w.of_type(D::ID).into_iter().for_each(|id| add(Need::Model(w.node(id).str(D::model).into())));
+    w.of_type(C::ID).into_iter().for_each(|id| [C::model, C::far_model].into_iter().for_each(|m| add(Need::Model(w.node(id).str(m).into()))));
+    all
+}
+
+/// Read these files on all cores of the processor and keep them as [`load`] and [`custom`] do. What does not work this
+/// way, such as a model in several files, is left for them.
+pub fn ahead(w: &World, needs: &[Need]) {
+    enum Done {
+        Model(Result<Model, String>),
+        Mesh(Result<Arc<Mesh>, String>),
+    }
+    // Files are read here, because their source belongs to this thread.
+    let files: Vec<Few> = needs.iter().map(|n| Few(match n {
+        Need::Model(p) => vec![p.clone(), extra::file(p)],
+        Need::Mesh(p) => vec![p.clone()],
+    }.into_iter().filter_map(|p| w.assets.read(&p).map(|b| (p, b))).collect())).collect();
+    let one = |i: usize| match &needs[i] {
+        Need::Model(p) => Done::Model(load::load(&files[i], p, true)),
+        Need::Mesh(p) => Done::Mesh(files[i].read(p).ok_or_else(String::new).and_then(|b| World::parse_resource(p, &b, "mesh")).and_then(|v| Mesh::from_value(&v)).map(Arc::new)),
+    };
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || std::iter::from_fn(|| Some(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)).filter(|i| *i < needs.len())).map(|i| (i, one(i))).collect::<Vec<_>>();
+    #[cfg(target_arch = "wasm32")]
+    let done = work();
+    #[cfg(not(target_arch = "wasm32"))]
+    let done = std::thread::scope(|s| {
+        let others: Vec<_> = (1..std::thread::available_parallelism().map_or(1, |n| n.get()).min(needs.len())).map(|_| s.spawn(work)).collect();
+        let mut done = work();
+        done.extend(others.into_iter().flat_map(|t| t.join().unwrap_or_default()));
+        done
+    });
+    let source = Rc::downgrade(&w.assets);
+    for (i, d) in done {
+        match (&needs[i], d) {
+            (Need::Model(p), Done::Model(Ok(m))) => drop(MODELS.with_borrow_mut(|c| c.insert(p.clone(), (source.clone(), Ok(Arc::new(Model { library: library(&w.assets), ..m })))))),
+            (Need::Mesh(p), Done::Mesh(Ok(m))) => drop(CUSTOM.with_borrow_mut(|c| c.insert(p.clone(), (source.clone(), Ok(m))))),
+            // The usual way says what is wrong.
+            (Need::Model(p), _) => drop(load(&w.assets, p)),
+            (Need::Mesh(p), _) => drop(custom(w, p)),
+        }
+    }
 }
 
 /// A model without the cache and without what was worked out for it before, for tools.

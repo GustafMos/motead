@@ -323,7 +323,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let hair = blend(&k.hair, if k.age == Age::Old { &["#8e8a84", "#b5b1a9", "#6f6a64"] } else if k.features == Features::European { &HAIRS } else { &["#17130f", "#221a14"] }, &mut kin);
     // In a dark face the white of the eyes is in the shade of the lids, or the eyes seem to glow.
     let fair = ((skin.x + skin.y + skin.z) / 3.0 / 0.30).min(1.0);
-    let lip_red = if k.features == Features::African || fair < 0.45 { lin("#74332f") } else { lin("#a3473f") };
+    let lip_red = if k.features == Features::African || fair < 0.45 { (skin * vec3(1.0, 0.58, 0.58)).lerp(lin("#74332f"), 0.3) } else { lin("#a3473f") };
     let (shirt, jacket, legs, shoes) = (pick(&k.shirt, if k.age == Age::Baby { &["#a9b4bd", "#c4bda9", "#b7a7a2"] } else { &SHIRTS }), pick(&k.jacket, &JACKETS), pick(&k.legs, &LEGS), pick(&k.shoes, &SHOES));
     let man = k.figure.map_or_else(|| if rng.chance(0.5) { 0.0 } else { 1.0 }, Figure::man);
     // What is either one or the other follows the nearer side; shapes and measures are mixed.
@@ -834,6 +834,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             let mut t = match style { Hair::Short => 0.035, Hair::Side => 0.045 + 0.035 * step_at(0.15, 0.5, q.y), Hair::Balding => 0.028, Hair::Bun => 0.05, Hair::Coils => 0.045 + 0.025 * step_at(0.1, 0.5, q.y), Hair::Curls => if woman { 0.16 } else { 0.115 }, Hair::Rows => 0.035, _ => 0.075 };
             t += (-0.03 - t) * bare_top(q);
             if style == Hair::Side { t += 0.03 * step_at(-0.02, 0.1, q.x) * step_at(-0.1, 0.1, q.z) * step_at(0.3, 0.5, q.y); }
+            // Over the ears it is cut short, or it stands out there like a cap.
+            if !waves && !tight_curls && style != Hair::Bun { t *= 1.0 - 0.6 * step_at(0.24, 0.08, q.y) * step_at(0.15, 0.25, q.x.abs()); }
             // The parting.
             if !matches!(style, Hair::Short | Hair::Balding | Hair::Coils | Hair::Curls | Hair::Rows) { t -= 0.022 * bump(q.x, -0.11, 0.02) * step_at(0.25, 0.4, q.y) * step_at(-0.5, -0.3, q.z); }
             let rise = match style { Hair::Bun => 0.20, Hair::Curls => 0.42, Hair::Coils => 0.28, _ => 0.15 };
@@ -1255,8 +1257,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         (at, n.normalize_or(v.n), c, four(&w[..count]))
     }).collect();
     // The head has an ordered skin of its own, with a picture: the face is painted, not built from colored points.
-    let detail = if k.triangles >= 4000 { (160, 112) } else if k.triangles >= 1500 { (96, 64) } else { (64, 48) };
-    let side_px: usize = if k.triangles >= 4000 { 512 } else if k.triangles >= 1500 { 128 } else { 64 };
+    let detail = if k.triangles >= 18000 { (224, 160) } else if k.triangles >= 4000 { (160, 112) } else if k.triangles >= 1500 { (96, 64) } else { (64, 48) };
+    let side_px: usize = if k.triangles >= 18000 { 1024 } else if k.triangles >= 4000 { 512 } else if k.triangles >= 1500 { 128 } else { 64 };
     let high_px = side_px * 2;
     let fe = face.cell();
     let eye_r = { let far = body.p[eyes.clone()].iter().take(half).map(|p| (*p - eye[0]).length()); far.fold(f32::MAX, f32::min) * 0.975 };
@@ -1312,7 +1314,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     // Round the mouth the light follows the roundness of the lips, not the slit between them and its folds.
     let calm_face = face.soft(2);
     let at_mouth = |p: Vec3| { let q = q_of(p); step_at(1.0, 0.55, vec3(q.x / 0.26, (q.y - lips_q.y) / 0.14, 0.0).length()) * step_at(-0.05, 0.05, q.z) };
-    sheet.normals(&|p| slope(&on_face, p, fe).lerp(slope(&|p| calm_face.at(p), p, fe * 1.5), at_mouth(p) * 0.85).normalize_or(Vec3::Y));
+    // The same round the eyes, whose lids end in small folds.
+    let eye_q = eye.map(q_of);
+    let at_eyes = |p: Vec3| { let q = q_of(p); eye_q.iter().map(|e| step_at(1.0, 0.6, vec3((q.x - e.x) / 0.15, (q.y - e.y) / 0.10, 0.0).length())).fold(0.0, f32::max) * step_at(-0.05, 0.05, q.z) };
+    sheet.normals(&|p| slope(&on_face, p, fe).lerp(slope(&|p| calm_face.at(p), p, fe * 1.5), (at_mouth(p) * 0.85).max(at_eyes(p) * 0.9)).normalize_or(Vec3::Y));
     // What every point of it is on the body: a triangle and the shares of its corners.
     let head_t: Vec<[u32; 3]> = head_t.iter().copied().filter(|t| t.iter().all(|&i| d.mark("inside-mouth", i as usize) < 0.5)).collect();
     let finder = Finder::new(&body.p, &head_t, 0.012 * u);
@@ -1486,8 +1491,50 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let young = matches!(k.age, Age::Baby | Age::Child);
     let wash = lin("#75766c");
     let blood = lin("#3a100b");
-    // Skin at a place of the head; the eyes come on top. Also how much of an eye is there, and how high in it.
-    let skin_at = |uv: Vec2, (p, n): (Vec3, Vec3)| -> (Vec3, f32, f32) {
+    // The lids of both eyes: for places from the nose outwards, the heights between which the ball is free of skin, all as
+    // parts of the way out of the ball. A body has only a few points there, so the lines are evened out.
+    const LIDS: usize = 41;
+    let lid_lines: Vec<(Vec<Vec3>, f32, f32)> = if k.gas_mask { vec![] } else { eye.iter().zip([1.0f32, -1.0]).map(|(e, x)| {
+        let line: Vec<Vec3> = (0..LIDS).map(|i| {
+            let ux = (i as f32 / (LIDS - 1) as f32 * 2.0 - 1.0) * 0.96;
+            // Of all open rows the one where the ball lies freest: folds beside the lids can be open too, but only by a hair.
+            let (mut best, mut row) = (Vec3::ZERO, vec3(9.0, 0.0, 0.0));
+            for j in 0..=50 {
+                let v = j as f32 * 0.018 - 0.60;
+                let deep = 1.0 - ux * ux - v * v;
+                let free = if deep < 0.02 || j == 50 { 0.0 } else {
+                    let way = vec3(ux * x, v, deep.sqrt());
+                    let out = (way + Vec3::Z * 0.7).normalize();
+                    [0.3f32, 0.9, 1.5, 2.1, 2.7, 3.5, 4.5].iter().map(|t| skin_finder.nearest(&body.p, &lid_t, *e + way * eye_r + out * t * 0.001 * (hs / 0.21)).map_or(1.0, |f| f.2)).fold(1.0, f32::min) / (hs / 0.21)
+                };
+                if free > 0.0003 { row = vec3(row.x.min(v), v, row.z + free.min(0.0015)); } else { if row.z > best.z { best = row; } row = vec3(9.0, 0.0, 0.0); }
+            }
+            best.with_z(if best.z > 0.0025 { 1.0 } else { 0.0 })
+        }).collect();
+        let at = |i: usize| (i as f32 / (LIDS - 1) as f32 * 2.0 - 1.0) * 0.96;
+        // The longest row of open places.
+        let (mut ends, mut from) = ((0, 0), None);
+        for i in 0..=LIDS { if i < LIDS && line[i].z > 0.0 { from.get_or_insert(i); } else if let Some(a) = from.take() { if i - a > ends.1 - ends.0 { ends = (a, i); } } }
+        let smooth: Vec<Vec3> = (0..LIDS).map(|i| {
+            let (s, w) = (ends.0..ends.1).fold((Vec3::ZERO, 1e-9), |(s, w), j| { let k = line[j].z * bump(at(i), at(j), 0.17) + 1e-6; (s + line[j] * k, w + k) });
+            s / w
+        }).collect();
+        (smooth, at(ends.0) - 0.06, at(ends.1.max(1) - 1) + 0.06)
+    }).collect() };
+    // The upper and the lower lid at a place, and how far it is from the corners.
+    let lids = |n: usize, ux: f32| -> (f32, f32, f32) {
+        let (line, a, b) = &lid_lines[n];
+        let t = ((ux / 0.96 + 1.0) * 0.5 * (LIDS - 1) as f32).clamp(0.0, LIDS as f32 - 1.001);
+        let l = line[t as usize].lerp(line[t as usize + 1], t.fract());
+        // Awake: an eye that the shape of a face nearly closes is opened a little.
+        let (mid, half) = ((l.x + l.y) * 0.5, ((l.y - l.x) * 0.5).max(if rot > 0.0 { 0.0 } else { 0.24 }));
+        let taper = (ux - a).min(b - ux);
+        let wide = (taper / 0.42).clamp(0.0, 1.0);
+        let wide = (wide * (2.0 - wide)).sqrt();
+        (mid + half * wide, mid - half * wide, taper)
+    };
+    // Skin at a place of the head; the eyes come on top.
+    let skin_at = |uv: Vec2, (p, n): (Vec3, Vec3)| -> Vec3 {
         let q = q_of(p);
         let (ear, light) = (sheet.mix(&ear_l, uv.x, uv.y), sheet.mix(&shade_l, uv.x, uv.y));
         let mut c = skin * (0.95 + 0.10 * tone.at(p.x + p.z * 0.7 + 7.0, p.y + 7.0));
@@ -1497,7 +1544,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         c = c.lerp(c * vec3(1.10, 0.72, 0.66), warm * (1.0 - rot));
         // A shade in the corners of the eyes.
         let socket = bump(q.x.abs(), ex, 0.10) * bump(q.y, 0.0, 0.06) * front;
-        c *= 1.0 - (if woman { 0.10 } else { 0.16 } + 0.60 * rot) * socket;
+        c *= 1.0 - (if woman { 0.05 } else { 0.09 } + 0.60 * rot) * socket;
         let lips_on = if rims[0].len() > 3 && q.z > 0.0 && q.x > lip_ends.0 && q.x < lip_ends.1 && (q.y - ly.y).abs() < 0.12 {
             // Both lines run together in the corners.
             let (mid, wide) = (seam_at(q.x), ((q.x - lip_ends.0).min(lip_ends.1 - q.x) / 0.045).clamp(0.0, 1.0).sqrt());
@@ -1510,8 +1557,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             c = c.lerp(c * 0.45 + hair * 0.25, area * if beard == Beard::Stubble { 0.50 } else { 0.35 } * (0.85 + 0.3 * tone.at(p.x * 3.0 + 3.0, p.y * 3.0 + 3.0)));
         }
         // Under a beard the skin has its color, so that no edge shows.
-        c = c.lerp(hair * 0.74, 0.92 * step_at(-0.0095, -0.003, beard_thick(p, false)) * (1.0 - lips_on));
-        c = c.lerp(if woman && grown && rot == 0.0 { lip_red } else { skin * vec3(0.80, 0.50, 0.46) }, lips_on * 0.78);
+        // Single hairs reach beyond it.
+        let reach = 0.0045 * (hairs.at(p.x + p.z + 9.0, p.y * 0.5 + 9.0) - 0.5);
+        c = c.lerp(hair * 0.86, 0.94 * step_at(-0.0105, -0.002, beard_thick(p, false) + reach) * (1.0 - lips_on));
+        c = c.lerp(if woman && grown && rot == 0.0 { lip_red } else { skin * vec3(0.80, 0.52, 0.48) }, lips_on * if woman { 0.78 } else { 0.62 });
         if k.age == Age::Old && q.z > 0.0 {
             // What the years drew: from the nose past the mouth, bags under the eyes, crow's feet and the forehead.
             let (x, fine_) = (q.x.abs(), if side_px >= 512 { 0.0085 } else { 0.017 });
@@ -1532,15 +1581,16 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             c *= 1.0 - 0.42 * deep.min(1.0) * if side_px >= 512 { 1.0 } else { 0.7 };
         }
         // The line between the lips.
-        c *= 1.0 - 0.62 * bump(q.y, seam_at(q.x), 0.0065) * step_at(seam_l - 0.012, seam_l + 0.02, q.x) * step_at(seam_r + 0.012, seam_r - 0.02, q.x) * step_at(0.0, 0.05, q.z);
+        c *= 1.0 - 0.62 * bump(q.y, seam_at(q.x), 0.0065) * step_at(lip_ends.0 - 0.006, lip_ends.0 + 0.030, q.x) * step_at(lip_ends.1 + 0.006, lip_ends.1 - 0.030, q.x) * step_at(0.0, 0.05, q.z);
         if let Some((full, slant, arch, high)) = brows {
             let t = (q.x.abs() - ex + 0.073) / 0.180;
             let thick = full * (0.55 + 0.9 * t * (1.0 - t) * 2.0 - 0.5 * t * t).max(0.12);
             let y = high + slant * (t - 0.5) + arch * (1.0 - (t - 0.55) * (t - 0.55) * 2.4);
-            // Hairs that lean outwards, denser in the middle of the brow.
-            let streak = hairs.at(p.x.abs() + (q.y - y) * hs * 0.6 + 2.0, p.y * 0.3 + 2.0);
-            let on = step_at(thick * 1.15, thick * 0.35, (q.y - y).abs()) * step_at(-0.06, 0.06, t) * step_at(1.06, 0.86, t) * step_at(0.0, 0.1, q.z);
-            c = c.lerp(brow_color, (on * (0.62 + 0.5 * streak)).min(0.92));
+            // Short hairs that lean outwards over a soft ground, thinning out at both ends.
+            let streak = hairs.at((p.x.abs() - (q.y - y) * hs * (0.5 + t)) + 2.0, p.y * 0.3 + 2.0) - 0.5;
+            let off = (q.y - y).abs() / thick + 0.5 * streak;
+            let on = step_at(1.45, 0.45, off) * step_at(-0.10, 0.10, t + 0.10 * streak) * step_at(1.10, 0.78, t) * step_at(0.0, 0.1, q.z);
+            c = c.lerp(brow_color, (on * (0.90 + 0.28 * streak)).clamp(0.0, 0.92));
         }
         // Where hair grows, the scalp has its color: the hair itself begins a little further in.
         if has_hair || baby {
@@ -1565,44 +1615,45 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         c = c.lerp(grime, k.dirt * 0.16 * (0.6 + 0.8 * tone.at(p.x + 17.0, p.y + p.z + 17.0))) * (least + (1.0 - least) * light);
         // Under the chin and the nose less light arrives.
         c *= 1.0 - 0.14 * step_at(-0.2, -0.9, n.y);
-        // An eye: where the ball is nearer than any skin.
-        let mut eyed = (0.0, 0.0);
-        if !k.gas_mask {
-            for (e, x) in eye.into_iter().zip([1.0f32, -1.0]) {
-                let r = p - e;
-                if r.length() > eye_r + 0.004 * hs.max(0.12) || r.z < 0.0 { continue }
-                // Open where nothing lies in front of the ball.
-                let way = r.normalize();
-                let out = (way + Vec3::Z * 0.7).normalize();
-                let free = [0.3f32, 0.9, 1.5, 2.1, 2.7, 3.5, 4.5].iter().map(|t| skin_finder.nearest(&body.p, &lid_t, e + way * eye_r + out * t * 0.001 * (hs / 0.21)).map_or(1.0, |f| f.2)).fold(1.0, f32::min);
-                let open = step_at(0.00022, 0.00034, free / (hs / 0.21));
-                // The fold under the lower lid lies as deep, but is no eye.
-                let open = open * step_at(-0.46, -0.38, way.y);
-                if open <= 0.0 { continue }
-                let look = vec3(x * 0.03, -0.02, 1.0).normalize();
-                let a = libm::acosf(way.dot(look).clamp(-1.0, 1.0));
-                // From afar one sees mostly the iris.
-                let iris = if side_px < 256 { 0.56 } else { 0.46 };
-                let mut ball = eye_white * (0.98 - 0.30 * (a - 0.5).max(0.0));
-                let rim = step_at(iris - 0.10, iris, a);
-                let ring = eye_color * (1.15 - 0.55 * rim) * (0.92 + 0.16 * sin(libm::atan2f(way.y, way.x) * 11.0 + seed as f32));
-                ball = ball.lerp(ring, step_at(iris + 0.035, iris - 0.015, a));
-                ball = ball.lerp(if rot > 0.0 { eye_white * 0.4 } else { Vec3::splat(0.006) }, step_at(0.215, 0.165, a));
-                // A small light in it, and the shade of the upper lid.
-                let spark = (way - vec3(x * 0.03 + 0.20, 0.20, 1.0).normalize()).length();
-                if rot == 0.0 { ball = ball.lerp(Vec3::splat(0.35 + 0.40 * fair), 0.8 * step_at(0.075, 0.04, spark)); }
-                ball *= 1.0 - 0.5 * step_at(-0.05, 0.42, way.y);
-                c = c.lerp(ball * (0.75 + 0.25 * light), open);
-                eyed = (open, way.y);
+        // An eye, between the lines of its two lids.
+        for (n, (e, x)) in eye.into_iter().zip([1.0f32, -1.0]).enumerate() {
+            let r = p - e;
+            if k.gas_mask || r.length() > eye_r * 1.4 || r.z < 0.0 { continue }
+            let way = r.normalize();
+            let (ux, v) = (way.x * x, way.y);
+            let (top, low, taper) = lids(n, ux);
+            let edge = if side_px >= 512 { 0.035 } else { 0.08 };
+            let open = if taper > 0.0 { step_at(-edge, edge, (top - v).min(v - low)) } else { 0.0 };
+            if side_px >= 256 {
+                // The lid folds a little above its edge; lashes darken the edge itself, below only a trace of them.
+                let near = step_at(-0.04, 0.12, taper);
+                c *= 1.0 - 0.30 * near * (1.0 - open) * bump(v, top + 0.24, 0.05);
+                let lash = if woman && grown { (0.085, 0.92) } else { (0.055, 0.72) };
+                let dark = near * (lash.1 * step_at(lash.0, lash.0 * 0.4, (v - top).abs()) + 0.22 * bump(v, low - 0.02, 0.05)).min(1.0) * (1.0 - rot);
+                c = c.lerp(lin("#1d1410"), dark * (1.0 - open * 0.6));
             }
+            if open <= 0.0 { continue }
+            let look = vec3(x * 0.03, { let (a, b, _) = lids(n, 0.03); a * 0.55 + b * 0.45 }, 1.0).normalize();
+            let a = libm::acosf(way.dot(look).clamp(-1.0, 1.0));
+            // From afar one sees mostly the iris.
+            let iris = if side_px < 256 { 0.56 } else { 0.48 };
+            let mut ball = eye_white * (0.98 - 0.30 * (a - 0.5).max(0.0));
+            let rim = step_at(iris - 0.10, iris, a);
+            let ring = eye_color * (1.10 - 0.60 * rim) * (0.94 + 0.12 * sin(libm::atan2f(way.y, way.x) * 11.0 + seed as f32));
+            ball = ball.lerp(ring, step_at(iris + 0.035, iris - 0.015, a));
+            ball = ball.lerp(if rot > 0.0 { eye_white * 0.4 } else { Vec3::splat(0.006) }, step_at(0.215, 0.165, a));
+            // A small light in it, and the shade of the upper lid.
+            let spark = (way - (look + vec3(0.17, 0.15, 0.0)).normalize()).length();
+            if rot == 0.0 { ball = ball.lerp(Vec3::splat(0.35 + 0.40 * fair), 0.8 * step_at(0.085, 0.045, spark)); }
+            ball *= 1.0 - 0.5 * step_at(0.30, 0.0, top - v);
+            c = c.lerp(ball * (0.75 + 0.25 * light), open);
         }
-        (c, eyed.0, eyed.1)
+        c
     };
     let to_file = |c: Vec3| Vec3::from_array((c * 1.0).to_array().map(|v| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * powf(v, 1.0 / 2.4) - 0.055 }));
     let s_px = side_px as f32;
     let head_rows = (band * high_px as f32) as usize;
     let mut picture: Vec<Vec3> = Vec::with_capacity(side_px * high_px);
-    let mut eye_px = vec![(0.0f32, 0.0f32); side_px * head_rows];
     // Every place of the picture lies where its triangle shows it, so that what is painted sits right on few triangles too.
     let mut shown: Vec<Option<(Vec3, Vec3)>> = vec![None; side_px * head_rows];
     for t in &head_tris {
@@ -1623,36 +1674,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     for y in 0..head_rows {
         for x in 0..side_px {
             let uv = vec2((x as f32 + 0.5) / s_px, (y as f32 + 0.5) / head_rows as f32);
-            let (c, open, high) = skin_at(uv, shown[y * side_px + x].unwrap_or_else(|| sheet.at(uv.x, uv.y)));
-            picture.push(c);
-            eye_px[y * side_px + x] = (open, high);
-        }
-    }
-    // Lashes: a dark line where the lid meets the eye, stronger above.
-    if side_px >= 256 {
-        let r = (side_px / 170).max(1) as isize;
-        let mut soft: Vec<f32> = eye_px.iter().map(|e| e.0).collect();
-        for (dx, dy) in [(1isize, 0isize), (0, 1)] {
-            let old = soft.clone();
-            for y in 0..head_rows as isize {
-                for x in 0..side_px as isize {
-                    let mut sum = 0.0;
-                    for o in -r..=r {
-                        let (a, b) = ((x + dx * o).rem_euclid(side_px as isize), (y + dy * o).clamp(0, head_rows as isize - 1));
-                        sum += old[b as usize * side_px + a as usize];
-                    }
-                    soft[y as usize * side_px + x as usize] = sum / (2 * r + 1) as f32;
-                }
-            }
-        }
-        let lash = lin("#1d1410");
-        for i in 0..soft.len() {
-            if soft[i] <= 0.0 || soft[i] >= 1.0 { continue }
-            let (open, _) = eye_px[i];
-            // Whether the eye is below this place: then it is the upper lid.
-            let below = (i + side_px * r as usize * 2 < soft.len() && soft[i + side_px * r as usize * 2] > soft[i]) as u8 as f32;
-            let line = (soft[i] * (1.0 - open) * 2.4).min(1.0) * (0.30 + if woman && grown { 0.6 } else { 0.38 } * below) * (1.0 - rot);
-            picture[i] = picture[i].lerp(lash, line) * (1.0 - 0.25 * open * (1.0 - soft[i]));
+            picture.push(skin_at(uv, shown[y * side_px + x].unwrap_or_else(|| sheet.at(uv.x, uv.y))));
         }
     }
     let (coarse, thin) = (Noise { cell: vec2(1.0 / 9.0, 0.9), seed: seed + 18, octaves: 3, wrap: 9 }, Noise { cell: vec2(1.0 / 37.0, 0.6), seed: seed + 19, octaves: 2, wrap: 37 });
@@ -1662,6 +1684,9 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let tuft = Noise { cell: vec2(1.0 / n as f32, 1.28 / n as f32), seed: seed + 32, octaves: 1, wrap: n };
     let coil = Noise { cell: vec2(1.0 / m as f32, 1.3 / m as f32), seed: seed + 31, octaves: 1, wrap: m };
     let strand = Noise { cell: vec2(1.0 / 170.0, 0.5), seed: seed + 33, octaves: 1, wrap: 170 };
+    // On fair hair every furrow shows more.
+    let calm = 1.0 - 0.55 * hair.dot(vec3(0.3, 0.6, 0.1)).sqrt().min(1.0);
+    let single = Noise { cell: vec2(1.0 / 420.0, 0.35), seed: seed + 34, octaves: 1, wrap: 420 };
     for y in head_rows..high_px {
         for x in 0..side_px {
             let (a, v) = ((x as f32 + 0.5) / s_px, (y as f32 + 0.5) / high_px as f32);
@@ -1673,7 +1698,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                     let row = if style == Hair::Rows { let t = (a * 20.0).fract(); (0.45 + 0.75 * sin(t * PI)) * (0.85 + 0.25 * sin(w * 90.0 + (t - 0.5).abs() * 5.0)) } else { 1.0 };
                     (0.45 + 1.25 * speck) * row
                 } else {
-                    (0.76 + 0.32 * coarse.at(a, w) + 0.16 * thin.at(a, w * 1.7 + 3.0)) * if sharp { 0.87 + 0.26 * strand.at(a + 0.004 * sin(w * 5.0), w * 0.8) } else { 1.0 }
+                    1.0 + calm * ((0.80 + 0.24 * coarse.at(a, w) + 0.16 * thin.at(a, w * 1.7 + 3.0)) * if sharp { 0.84 + 0.16 * strand.at(a + 0.004 * sin(w * 5.0), w * 0.8) + 0.16 * single.at(a + 0.002 * sin(w * 9.0), w * 0.6) } else { 1.0 } - 1.0)
                 }
             });
         }
@@ -1790,11 +1815,11 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let hair_skin = hair_field.as_ref().map(|f| {
         let end = if waves { if style == Hair::Long { 1.10 } else { 0.80 } } else { 0.50 } * hs;
         let keys = [(0.0f32, 90.0f32, 0.0f32), (0.30, 20.0, 0.0), (0.50, -25.0, 0.0), (0.75, -25.0, end * 0.5), (1.0, -25.0, end)];
-        (skin_of(f, &bare, &|p| hat_at(p) + 0.004 * u, hat_piece.unwrap_or(usize::MAX), keys, if k.triangles >= 4000 { (128, 80) } else { (64, 48) }, (all * if waves { 0.16 } else { 0.12 }) as usize, 0.05, if waves { 8 } else { 2 }), if waves { Hang::Skin(12) } else { Hang::Bone(hb) }, Vec3::ONE)
+        (skin_of(f, &bare, &|p| hat_at(p) + 0.004 * u, hat_piece.unwrap_or(usize::MAX), keys, if k.triangles >= 18000 { (224, 128) } else if k.triangles >= 4000 { (128, 80) } else { (64, 48) }, (all * if waves { 0.16 } else { 0.12 }) as usize, 0.05, if waves { 8 } else { 2 }), if waves { Hang::Skin(12) } else { Hang::Bone(hb) }, Vec3::ONE)
     });
     let beard_skin = beard_field.as_ref().map(|f| {
         let keys = [(0.0f32, 90.0f32, 0.0f32), (0.08, 0.0, 0.0), (0.30, -30.0, 0.0), (0.85, -30.0, 0.5 * hs), (1.0, -30.0, 0.62 * hs)];
-        (skin_of(f, &bare, &|_| 1.0, usize::MAX, keys, (96, 64), (all * 0.05) as usize, 0.035, 1), Hang::Bone(hb), Vec3::splat(0.9))
+        (skin_of(f, &bare, &|_| 1.0, usize::MAX, keys, if k.triangles >= 18000 { (176, 112) } else { (96, 64) }, (all * 0.06) as usize, 0.035, 1), Hang::Bone(hb), Vec3::splat(0.9))
     });
     let mut head_used = hv.len() / 3 + hat_skin.as_ref().map_or(0, |h| h.1.len()) + brim.len();
     for ((sheet, tris), hang, tint) in hair_skin.into_iter().chain(beard_skin) {

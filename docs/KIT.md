@@ -83,7 +83,7 @@ The head is made differently, because a face shows every fault:
   their points, so there are no slivers and no points that belong to nothing. These skins are never made simpler
   afterwards; `triangles` decides how fine their fields are.
 - The face is **painted**, not built: eyes, lashes, brows, lips, cheeks, hair roots, the color under a beard, and for
-  the dead the veins and sores are one picture inside the file, 512 x 1024 from 4,000 triangles up (about 40 KB),
+  the dead the veins and sores are one picture inside the file, 512 x 1024 from 4,000 triangles up (about 40 KB), 1024 x 2048 from 18,000 up for portraits,
   128 x 256 below that (about 5 KB) and 64 x 128 below 1,500 (about 2 KB). Its lowest strip holds strands of hair
   that repeat sideways.
 - The lips are cut along their line, so a mouth can open and no point falls into the slit. Teeth and tongue are
