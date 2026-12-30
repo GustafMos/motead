@@ -168,8 +168,8 @@ pub static RESOURCES: &[ResourceDef] = &[
         name: "synth",
         doc: "Sound effect made from numbers, so games have audio without files. See docs/AUDIO.md.",
         fields: fields! {
-            "Ready sound to start from; the other fields then change it. Names: jump, double_jump, coin, hit, hurt, explosion, laser, footstep, power_up, power_down, ui_click, ui_hover, ui_confirm, ui_back, ui_error, whoosh, bounce, splash, door, engine, heartbeat, kick, snare, hihat, bass, lead, pad, pluck, bell, organ." preset: Str = "\"\"";
-            "sine, square, saw, triangle or noise." wave: Str = "\"square\"";
+            "Ready sound to start from; the other fields then change it. Names: jump, double_jump, coin, hit, hurt, explosion, laser, footstep, power_up, power_down, ui_click, ui_hover, ui_confirm, ui_back, ui_error, whoosh, bounce, splash, door, engine, heartbeat, kick, snare, hihat, bass, lead, pad, pluck, bell, organ, violin, clarinet, harmonica, accordion, tamburica." preset: Str = "\"\"";
+            "sine, square, saw, triangle, noise, harmonics (the sines of `partials`) or string (plucked)." wave: Str = "\"square\"";
             "Start pitch in hertz." freq: Float = "440";
             "End pitch in hertz; 0 keeps the pitch." freq_end: Float = "0";
             "Seconds the pitch takes from `freq` to `freq_end`; 0 uses the whole sound. Short times make kicks and punches." freq_time: Float = "0";
@@ -183,6 +183,9 @@ pub static RESOURCES: &[ResourceDef] = &[
             "Seconds to silence after the note ends, when `sustain` is above 0." release: Float = "0.05";
             "Pulse width of `square`, 0..1." duty: Float = "0.5";
             "Vibrato as [hertz, depth 0..1]." vibrato: Vec2 = "[0, 0]";
+            "Seconds before the vibrato sets in, as a player does on a long note; 0 is at once." vibrato_delay: Float = "0";
+            "For `harmonics`: the loudness of the 1st, 2nd, 3rd... harmonic." partials: List = "[]";
+            "For `harmonics`: where the body of an instrument rings, as [[hertz, strength], ...]." formants: List = "[]";
             "Second oscillator this many cents higher, for a wide sound; 0 is off." detune: Float = "0";
             "Frequency modulation as [frequency factor, strength]: whole factors sound like brass, others like bells." fm: Vec2 = "[0, 0]";
             "Share of noise mixed in, 0..1." noise: Float = "0";
