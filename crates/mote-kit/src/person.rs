@@ -514,6 +514,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     };
 
     let smooth = k.gas_mask.then(|| face.soft(16));
+    // What falls from the waist of a coat: a belt and a strap lie on it as well.
+    let falls: std::cell::OnceCell<std::rc::Rc<Drape>> = Default::default();
     let mut pieces: Vec<Piece> = vec![];
     // Narrow things: with few triangles, what lies under them must not be cut away, or holes show at their sides.
     let mut bands: Vec<usize> = vec![];
@@ -662,23 +664,24 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         });
     }
     let coat = k.coat > 0.0;
-    let thick = if coat { 0.024 } else { 0.017 };
+    let thick = if coat { 0.024 } else { 0.019 };
     let jacket_f = move |q: Vec3| jacket_shape(q) - thick * u;
     if has_jacket {
         let low = if coat { hips.y + 0.02 * u } else { hips.y - 0.07 * u };
         let from = if k.belt.is_some() { chest.y + 0.06 * u } else if coat { chest.y + 0.0 } else { waist + 0.13 * u };
         let slope = if coat || k.belt.is_some() { 0.36 } else { 0.27 };
         let hem = hips.y + (knee - hips.y) * k.coat;
-        let drape = coat.then(|| Drape::new(&move |q| jacket_f(q).max(q.x.abs() - xh), waist + 0.02 * u, hem.max(0.03 * u), hips.z, far, 0.10));
+        let drape = coat.then(|| std::rc::Rc::new(Drape::new(&move |q| jacket_f(q).max(q.x.abs() - xh), waist + 0.02 * u, hem.max(0.03 * u), hips.z, far, 0.10)));
         let s = seed as f32 * 1.7;
-        let belted = k.belt.is_some();
+        if let Some(d) = &drape { let _ = falls.set(d.clone()); }
+        let (belted, vested) = (k.belt.is_some(), k.vest.is_some());
         let f = move |q: Vec3| {
             let out = open(q, from, slope);
             // Lapels lie along the opening, a collar round the neck.
             let lapel = if q.z > neck.z - 0.03 * u && q.y > from - 0.01 * u { 0.0100 * step_at(-0.066 * u, -0.056 * u, out - 0.018 * u * step_at(chest.y - 0.02 * u, chest.y + 0.08 * u, q.y)) * step_at(nape.y + 0.02 * u, nape.y - 0.05 * u, q.y) } else { 0.0 };
             let sl = sleeve(q, 1.9);
             // Taken in at the waist: more where a belt pulls it.
-            let nip = if sl >= -0.5 { 0.0 } else if belted { 0.008 * bump(q.y, waist, 0.04 * u) } else { 0.006 * bump(q.y, waist + 0.02 * u, 0.07 * u) };
+            let nip = if sl >= -0.5 { 0.0 } else if belted { 0.008 * bump(q.y, waist, 0.04 * u) } else { (if vested { 0.003 } else { 0.006 }) * bump(q.y, waist + 0.02 * u, 0.07 * u) };
             let on = under.as_ref().map_or(9.0, |d| d.at(q, 0.0, 0.0).max(low - 0.02 * u - q.y)) - 0.014 * u;
             let trunk = (joined(jacket_f(q), on, 0.01 * u) - (lapel * u - nip * u + fold(q))).max(sl).max(if sl > -0.5 { -1.0 } else { low - q.y }).max(out).max((q - nape).dot(up_neck) + 0.002 * u);
             let mut d = trunk;
@@ -708,12 +711,13 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         });
     }
     // Everything that lies on the outermost clothes.
-    let outer = move |q: Vec3| if has_jacket { jacket_f(q) - 0.002 * u } else { joined(shirt_shape(q), if q.y < waist + 0.05 * u { legs_shape(q) } else { 9.0 }, 0.01 * u) - if k.vest.is_some() { 0.016 } else { 0.011 } * u };
+    let falls = &falls;
+    let outer = move |q: Vec3| if has_jacket { falls.get().map_or(9.0, |d| d.at(q, 0.010 * u, seed as f32 * 1.7)).min(jacket_f(q)) - if coat { 0.008 } else { 0.003 } * u } else { joined(shirt_shape(q), if q.y < waist + 0.05 * u { legs_shape(q) } else { 9.0 }, 0.01 * u) - if k.vest.is_some() { 0.016 } else { 0.011 } * u };
     if let Some(c) = &k.belt {
         bands.push(pieces.len());
         pieces.push(Piece {
             f: Box::new(move |q| (outer(q) - 0.002 * u).max((q.y - waist).abs() - 0.021 * u).max(q.x.abs() - xh)),
-            lo: vec3(-xh, waist - 0.03 * u, lo.z) - pad * 0.3, hi: vec3(xh, waist + 0.03 * u, hi.z) + pad, step: step * 0.8, color: lin(c),
+            lo: vec3(-xh - 0.02 * u, waist - 0.05 * u, lo.z - pad * 2.0), hi: vec3(xh + 0.02 * u, waist + 0.05 * u, hi.z + pad * 2.0), step: step * 0.8, color: lin(c),
             paint: Box::new(move |q| if q.x.abs() < 0.024 * u && q.z > hips.z { 3.0 } else { 1.0 }), hang: Hang::Skin(8),
         });
     }
@@ -722,7 +726,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // Down to the hip, where front and back meet: ending at the waist it would hang in the air on a coat without a belt.
         let (a, b) = (vec3(arms[0].0.x * 0.62, nape.y, 0.0), vec3(-0.13 * u, waist, 0.0));
         let n = vec3(a.y - b.y, b.x - a.x, 0.0).normalize();
-        pieces.push(Piece { f: Box::new(move |q| (outer(q) - 0.007 * u).max((q - a).dot(n).abs() - 0.017 * u).max(waist - 0.20 * u - q.y).max(q.x.abs() - arms[0].0.x)), lo: tlo, hi: thi, step: step * 0.8, color: lin(c), paint: plain(), hang: Hang::Skin(5) });
+        pieces.push(Piece { f: Box::new(move |q| (outer(q) - 0.007 * u).max((q - a).dot(n).abs() - 0.017 * u).max(waist - 0.27 * u - q.y).max(q.x.abs() - if q.y < waist { far + 0.05 * u } else { arms[0].0.x })), lo: tlo, hi: thi, step: step * 0.8, color: lin(c), paint: plain(), hang: Hang::Skin(5) });
     }
     if let Some(c) = &k.armband {
         bands.push(pieces.len());
