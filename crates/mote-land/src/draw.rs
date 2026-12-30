@@ -771,6 +771,47 @@ fn worn(v: [Vertex; 4], ways: &Ways, corner: DVec2, size: f64) -> Vec<Vertex> {
         v
     }).collect()
 }
+/// Walls hanging down from the sides of a tile hide the cracks beside coarser tiles. Their tops are the points the ground
+/// has there: where it is worn down, a wall left at the old height would stand up out of the road.
+fn skirts(v: &mut Vec<Vertex>, idx: &mut Vec<u32>, fine_at: &BTreeMap<(usize, usize), u32>, deep: f32) {
+    let (n, last, row) = (CELLS + 1, CELLS, PARTS + 1);
+    for side in 0..4 {
+        for i in 0..CELLS {
+            // The square along this side, its two corners, and where the points between them are if it is cut finer.
+            let at = |i: usize| match side {
+                0 => i,
+                1 => (last - i) + last * n,
+                2 => (last - i) * n,
+                _ => last + i * n,
+            };
+            let square = match side {
+                0 => (i, 0),
+                1 => (last - 1 - i, last - 1),
+                2 => (0, last - 1 - i),
+                _ => (last - 1, i),
+            };
+            let tops: Vec<usize> = match fine_at.get(&square) {
+                Some(first) => (0..row).map(|k| *first as usize + match side {
+                    0 => k,
+                    1 => (PARTS - k) + PARTS * row,
+                    2 => (PARTS - k) * row,
+                    _ => PARTS + k * row,
+                }).collect(),
+                None => vec![at(i), at(i + 1)],
+            };
+            let first = v.len() as u32;
+            for top in &tops {
+                let mut p = v[*top];
+                p.position[1] -= deep;
+                v.push(p);
+            }
+            for (k, pair) in tops.windows(2).enumerate() {
+                let (a, b, c) = (pair[0] as u32, pair[1] as u32, first + k as u32);
+                idx.extend([a, b, c, b, c + 1, c]);
+            }
+        }
+    }
+}
 /// 1 at the wall of a house, 0 seven metres from any.
 fn near_wall(land: &Land, p: DVec2) -> f32 {
     let d = land.near_houses.at(p).iter().map(|h| land.houses[*h as usize].distance(p)).fold(7.0, f32::min);
@@ -811,6 +852,8 @@ fn tile(land: &Land, k: Key, gone: Gone, mown: &[Mown], thin: &Thin) -> Tile {
     }
     let (low, high) = v.iter().map(|v| v.position[1]).fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
     let mut idx: Vec<u32> = Vec::with_capacity((CELLS * CELLS + CELLS * 4) * 6);
+    // Squares cut finer for a road, by the number of their first point.
+    let mut fine_at: BTreeMap<(usize, usize), u32> = BTreeMap::new();
     for z in 0..CELLS {
         for x in 0..CELLS {
             let a = (x + z * n) as u32;
@@ -832,6 +875,7 @@ fn tile(land: &Land, k: Key, gone: Gone, mown: &[Mown], thin: &Thin) -> Tile {
             let near = points.iter().map(|p| s.road[*p]).fold(f32::MAX, f32::min);
             if fine && near < RISES + step as f32 * 0.75 {
                 let first = v.len() as u32;
+                fine_at.insert((x, z), first);
                 v.extend(worn(q.map(|q| v[q as usize]), &ways, corner + DVec2::new(x as f64, z as f64) * step, step));
                 let row = PARTS as u32 + 1;
                 for k in (0..row * (row - 1)).filter(|k| k % row < row - 1) {
@@ -845,23 +889,9 @@ fn tile(land: &Land, k: Key, gone: Gone, mown: &[Mown], thin: &Thin) -> Tile {
             idx.extend([a, d, b, a, c, d]);
         }
     }
-    // Skirts hide the cracks beside coarser tiles.
-    let last = n - 1;
-    let edges: [Box<dyn Fn(usize) -> usize>; 4] = [Box::new(|i| i), Box::new(move |i| (last - i) + last * n), Box::new(move |i| (last - i) * n), Box::new(move |i| last + i * n)];
-    for e in &edges {
-        for i in 0..n {
-            let mut p = v[e(i)];
-            p.position[1] -= step as f32 * 1.2 + 0.5;
-            v.push(p);
-        }
-        let first = (v.len() - n) as u32;
-        for i in 0..last {
-            let (a, b, c, d) = (e(i) as u32, e(i + 1) as u32, first + i as u32, first + i as u32 + 1);
-            idx.extend([a, b, c, b, d, c]);
-        }
-    }
+    skirts(&mut v, &mut idx, &fine_at, step as f32 * 1.2 + 0.5);
     let size = k.0 as f64;
-    let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown, thin).done()).flatten();
+    let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown, thin)).flatten();
     let rocks = (k.0 <= ROCKS).then(|| stones(land, &s, corner, size, k.0 == LEAF).done()).flatten();
     Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(land, &s, step, |b| if k.0 <= HIDING { breakers(land, corner, size, b); collars(land, &s, corner, size, b) }), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, gone, false)).flatten(), works: (k.0 <= MODELED).then(|| houses(land, k, corner, gone, true)).flatten(), low, high }
 }
@@ -2561,6 +2591,29 @@ mod tests {
     const SMALL: &str = r##"{"size": 8000, "bands": [{"name": "hills", "at": 0.5, "height": 300, "relief": 150, "woods": 0.5, "trees": [["spruce", 1], ["beech", 1]], "names": ["Upper"]}],
         "houses": [{"name": "hut", "width": 9, "depth": 7, "height": 4}], "trees": [{"name": "spruce", "height": 15, "width": 5, "pointed": true, "evergreen": true, "color": "#2f4a2e"}, {"name": "beech", "height": 14, "width": 8, "color": "#4a6a2f"}],
         "places": [{"kind": "village", "count": 8, "layout": "along", "radius": 130, "people": 150, "apart": 900, "houses": [["hut", 1]]}]}"##;
+
+    /// Nothing of the walls under a tile's sides stands up out of the ground where a road has worn it down.
+    #[test]
+    fn skirts_stay_under_worn_ground() {
+        let n = CELLS + 1;
+        let flat = |x: f32, y: f32, z: f32| vertex(Vec3::new(x, y, z), Vec3::Y, Vec2::ZERO, [0; 4]);
+        let mut v: Vec<Vertex> = (0..n * n).map(|i| flat((i % n) as f32, 0.0, (i / n) as f32)).collect();
+        // The first square is cut finer and worn down in the middle of its sides.
+        let row = PARTS + 1;
+        let first = v.len() as u32;
+        v.extend((0..row * row).map(|i| { let (x, z) = (i % row, i / row); flat(x as f32 / PARTS as f32, if x % PARTS == 0 && z % PARTS == 0 { 0.0 } else { -0.17 }, z as f32 / PARTS as f32) }));
+        let ground = v.len();
+        let mut idx = vec![];
+        skirts(&mut v, &mut idx, &[((0, 0), first)].into(), 2.0);
+        for t in idx.chunks(3) {
+            for &a in t.iter().filter(|a| (**a as usize) < ground) {
+                let p = v[a as usize].position;
+                assert!(!(p[0] > 0.0 && p[0] < 1.0 && p[2] == 0.0 || p[2] > 0.0 && p[2] < 1.0 && p[0] == 0.0) || p[1] < -0.1, "{p:?}");
+            }
+        }
+        // Along the worn sides there is a piece of wall for every part.
+        assert_eq!(idx.len(), (CELLS * 4 + 2 * (PARTS - 1)) * 6);
+    }
 
     /// Marks flow from square to square, reach what is drawn already and what is made later alike, and can be taken back.
     #[test]

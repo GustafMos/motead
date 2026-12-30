@@ -12,6 +12,7 @@ use mote_core::sig;
 use mote_core::value::Reader;
 use mote_core::world::{Args, CallResult, GlobalDef, Phase};
 use mote_core::{anim, Module, NodeId, Value, World};
+use crate::fx::{Room, Wear, MAX_ECHO};
 use serde_json::{json, Value as Json};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
@@ -25,6 +26,8 @@ static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "audio.set_bus_mute", sig: "(bus: Str, mute: Bool = true)", doc: "Silence a bus without changing its volume." },
     GlobalDef { name: "audio.set_bus_low_pass", sig: "(bus: Str, hertz: Float)", doc: "Muffle a bus, as under water or behind a pause menu; 0 is off, 800 is strong." },
     GlobalDef { name: "audio.set_bus_reverb", sig: "(bus: Str, amount: Float)", doc: "Room sound of a bus, 0..1." },
+    GlobalDef { name: "audio.set_room", sig: "(seconds: Float = 1.7, tone_hz: Float = 5500, echo_seconds: Float = 0, echo_strength: Float = 0)", doc: "The room that the reverb of every bus sounds in: how long it rings, how bright, and an echo that comes back after `echo_seconds`. A cellar rings long, an open field hardly, a street between houses echoes. Without values, the usual room." },
+    GlobalDef { name: "audio.set_bus_wear", sig: "(bus: Str, cents: Float = 0, waver_cents: Float = 0, waver_hz: Float = 1, stumble: Float = 0)", doc: "What is wrong with a bus, for a worn instrument or a tired radio: out of tune by `cents`, swinging `waver_cents` to both sides `waver_hz` times a second, faltering for a moment now and then with `stumble` 0..1. Without values it is sound again." },
     GlobalDef { name: "audio.get_devices", sig: "() -> List", doc: "The sound devices of this computer, each with id and name, for a settings page. It looks again in the background with every call, so the first list may be empty and what was plugged in shows a moment later. Empty when the game plays without a device." },
     GlobalDef { name: "audio.get_device", sig: "() -> Str", doc: "The id of the chosen sound device, also while it is unplugged. Empty: the one the system uses." },
     GlobalDef { name: "audio.set_device", sig: "(id: Str = \"\")", doc: "Play through a sound device from `audio.get_devices`; empty for the one the system uses. While it is unplugged the system's is heard, and it is taken again once it is back. The game keeps the choice, for example with `user_data.set`, and sets it at the start." },
@@ -41,6 +44,13 @@ static GLOBALS: &[GlobalDef] = &[
 
 /// A one-shot sound keeps ringing after its node is gone if this many seconds or less are left.
 const RING_OUT: f64 = 3.0;
+/// Sound again when nothing is wrong, however often a second it would swing.
+fn worn([cents, waver_cents, waver_hz, stumble]: [f64; 4]) -> Wear {
+    if cents == 0.0 && waver_cents == 0.0 && stumble == 0.0 {
+        return Wear::default();
+    }
+    Wear { cents: cents as f32, waver_cents: waver_cents as f32, waver_hz: waver_hz as f32, stumble: stumble as f32 }
+}
 /// Seconds an ended voice stays listed, so a mixer that runs a little late can finish it.
 const LINGER: f64 = 0.3;
 const HISTORY: usize = 1024;
@@ -149,6 +159,7 @@ struct BusLive {
     mute: bool,
     low_pass: f64,
     reverb: f64,
+    wear: [f64; 4],
     /// From and to in decibels, seconds passed, seconds in total.
     fade: Option<[f64; 4]>,
 }
@@ -179,6 +190,7 @@ pub struct Audio {
     voices: Vec<Voice>,
     next_id: u64,
     live: BTreeMap<String, BusLive>,
+    room: Room,
 
     // Derived from settings; not saved.
     reported: Option<Rc<Settings>>,
@@ -763,8 +775,9 @@ impl Audio {
         }
         for (name, send) in &self.order {
             let b = &self.live[name];
-            f.buses.push(BusState { gain: if b.mute { 0.0 } else { db_to_gain(b.volume_db) as f32 }, send: *send, low_pass: b.low_pass as f32, reverb: b.reverb as f32 });
+            f.buses.push(BusState { gain: if b.mute { 0.0 } else { db_to_gain(b.volume_db) as f32 }, send: *send, low_pass: b.low_pass as f32, reverb: b.reverb as f32, wear: worn(b.wear) });
         }
+        f.room = self.room;
     }
 
     /// Hand the state to all outputs, then let the monitor hear `ticks` ticks of it.
@@ -1026,6 +1039,14 @@ impl Module for Audio {
         if func.starts_with("voice_chat.") || func.contains("_microphone") {
             return self.voice_global(w, func, &a);
         }
+        if func == "audio.set_room" {
+            let number = |i: usize, lo: f64, hi: f64| -> Result<f32, String> {
+                let x = a[i].as_f64();
+                if (lo..=hi).contains(&x) { Ok(x as f32) } else { Err(format!("{func}: use a value between {lo} and {hi}, got {x}")) }
+            };
+            self.room = Room { seconds: number(0, 0.05, 12.0)?, tone_hz: number(1, 200.0, 20_000.0)?, echo_seconds: number(2, 0.0, MAX_ECHO as f64)?, echo_strength: number(3, 0.0, 0.9)? };
+            return Ok(Value::Nil);
+        }
         let bus = self.bus(w, a[0].as_str())?;
         let number = |i: usize, lo: f64, hi: f64| -> Result<f64, String> {
             let x = a[i].as_f64();
@@ -1038,6 +1059,7 @@ impl Module for Audio {
             "audio.set_bus_mute" => bus.mute = a[1].as_bool(),
             "audio.set_bus_low_pass" => bus.low_pass = number(1, 0.0, 24_000.0)?,
             "audio.set_bus_reverb" => bus.reverb = number(1, 0.0, 1.0)?,
+            "audio.set_bus_wear" => bus.wear = [number(1, -200.0, 200.0)?, number(2, 0.0, 100.0)?, number(3, 0.0, 20.0)?, number(4, 0.0, 1.0)?],
             _ => unreachable!("declared in GLOBALS"),
         }
         Ok(Value::Nil)
@@ -1046,17 +1068,20 @@ impl Module for Audio {
     fn save(&self) -> Vec<u8> {
         let buses: BTreeMap<String, Value> = self.live.iter().map(|(n, b)| {
             let mut v: Vec<Value> = vec![b.volume_db.into(), b.mute.into(), b.low_pass.into(), b.reverb.into()];
+            v.extend(b.wear.map(Value::from));
             v.extend(b.fade.into_iter().flatten().map(Value::from));
             (n.clone(), v.into())
         }).collect();
         let voices: Vec<Value> = self.voices.iter().map(Voice::save).collect();
         let mut out = vec![];
-        Value::from(vec![(self.next_id as i64).into(), voices.into(), buses.into()]).encode(&mut out);
+        let r = self.room;
+        let room: Vec<Value> = [r.seconds, r.tone_hz, r.echo_seconds, r.echo_strength].map(|x| (x as f64).into()).into();
+        Value::from(vec![(self.next_id as i64).into(), voices.into(), buses.into(), room.into()]).encode(&mut out);
         out
     }
 
     fn reset(&mut self, w: &World) {
-        (self.voices, self.live) = Default::default();
+        (self.voices, self.live, self.room) = Default::default();
         self.configure(w);
         self.epoch += 1;
         self.tick = w.tick;
@@ -1064,15 +1089,19 @@ impl Module for Audio {
 
     fn load(&mut self, w: &World, data: &[u8]) -> Result<(), String> {
         let v = Reader::new(data).value().ok_or("damaged audio state")?;
-        let [next, voices, buses] = v.as_list() else { return Err("damaged audio state".into()) };
+        let [next, voices, buses, room] = v.as_list() else { return Err("damaged audio state".into()) };
         let voices = voices.as_list().iter().map(Voice::load).collect::<Option<Vec<_>>>().ok_or("damaged audio state")?;
         self.configure(w);
         self.next_id = next.as_i64() as u64;
         self.voices = voices;
+        if let [seconds, tone_hz, echo_seconds, echo_strength] = room.as_list() {
+            let n = |v: &Value| v.as_f64() as f32;
+            self.room = Room { seconds: n(seconds), tone_hz: n(tone_hz), echo_seconds: n(echo_seconds), echo_strength: n(echo_strength) };
+        }
         for (name, b) in buses.as_map().into_iter().flatten() {
-            if let (Some(live), [db, mute, low, reverb, fade @ ..]) = (self.live.get_mut(name), b.as_list()) {
+            if let (Some(live), [db, mute, low, reverb, cents, waver, hz, stumble, fade @ ..]) = (self.live.get_mut(name), b.as_list()) {
                 let fade = if let [a, b, c, d] = fade { Some([a, b, c, d].map(Value::as_f64)) } else { None };
-                *live = BusLive { volume_db: db.as_f64(), mute: mute.as_bool(), low_pass: low.as_f64(), reverb: reverb.as_f64(), fade };
+                *live = BusLive { volume_db: db.as_f64(), mute: mute.as_bool(), low_pass: low.as_f64(), reverb: reverb.as_f64(), wear: [cents, waver, hz, stumble].map(Value::as_f64), fade };
             }
         }
         // At the next tick mixers compare positions and move only the sounds that differ.

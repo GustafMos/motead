@@ -20,7 +20,7 @@ impl Side {
     fn new(rate: u32) -> Side {
         let talk = Talk::start().unwrap();
         let lives = talk.lives().iter().map(|l| LiveState { live: l.clone(), bus: 0 }).collect();
-        let frame = Frame { epoch: 1, ramp: 0.01, lives, buses: vec![BusState { gain: 1.0, send: 0, low_pass: 0.0, reverb: 0.0 }], ..Default::default() };
+        let frame = Frame { epoch: 1, ramp: 0.01, lives, buses: vec![BusState { gain: 1.0, send: 0, low_pass: 0.0, reverb: 0.0, wear: Default::default() }], ..Default::default() };
         let mut mixer = Mixer::new(rate);
         mixer.sync(&frame);
         Side { talk, wish: Wish { on: true, together: true, ..Default::default() }, mixer, frame, heard: vec![], kinds: [0; 3] }

@@ -102,6 +102,12 @@ A light with `shadow_enabled` is stopped by occluders:
   `shadow_max_distance`. Up to 1024 omni and spot lights in view. Up to 64 shadow map faces go to the
   nearest lights with shadows: a spot uses one, an omni six, so 64 spots or 10 omnis. The rest shine
   without shadows. All maps are drawn every frame; prefer spots, and short ranges.
+- `shadow_kept` is for the many lamps of a house or a street that shall only stop at walls. Their maps hold what stands
+  still, and are drawn again only when that changes or the lamp is carried on, at most two lamps in a frame; a lamp
+  that is new gets its maps at once. People and moving things cast no shadow in them. The nearest 32 such lamps get
+  maps, beside the 64 faces above.
+- `lamp_shadow_only` on a mesh: it is not drawn and the sun ignores it, but lamps with shadows stop at it. A house that
+  is cut open for the camera keeps its light inside with whole walls of this kind.
 - `cloud_shadows` in the environment, 0 to 1, lets soft shadows of clouds drift over the land with the wind.
 - `wetness` in the environment, 0 to 1, says how wet rain has made the world. The engine cannot know what is under a
   roof, so it changes nothing by itself: a shader reads it as `g.wind.w`, darkens and smooths what the rain reaches,
@@ -145,8 +151,14 @@ On a model of a file, `"keep": true` leaves its colors and images as they are an
 
 Colors are linear here. `SurfaceIn`: `world_position`, `local_position`, `normal`, `view`, `uv`,
 `color`, `screen_uv`, `depth`, `time`, `custom` (values of the instance), `mark` (see `Land.Mark`). `Surface`: `albedo`, `alpha`, `metallic`, `roughness`, `normal`,
-`emission`, `occlusion`, `specular`, `veil`, `unshrouded`. Helpers: `noise3`, `fbm3`, `hash3`, `plane_noise`, `plane_fbm`,
+`emission`, `occlusion`, `specular`, `veil`, `unshrouded`, `mirror`. Helpers: `noise3`, `fbm3`, `hash3`, `plane_noise`, `plane_fbm`,
 and `dreamt()` for places under a fog of war that are only remembered (`SHROUD.md`).
+
+`mirror` is for still water, wet floors and polished stone: above 0 the surface shows the things that stand behind it upside
+down, and the sky where there are none. The number is the part of the light that comes back when one looks straight at it
+(water 0.02, clearer to the eye with 0.1); at a flat angle it is more by itself. It needs `"transparency": "blend"`.
+`roughness` blurs only the sky, and only solid things on the screen can be mirrored. While a thing with such a shader is in
+sight, the solid things are drawn in a pass of their own and copied once; no other scene pays for it.
 
 Noise is costly when a graphics card works it out for every pixel, so `noise3` and the two in the plane look it up in
 textures drawn once at the start. One look-up each: prefer them to noise of your own made from `hash3`. `plane_noise(p)`
@@ -290,7 +302,7 @@ iridescence, are left out unless the file calls them required, which is an error
   They draw shapes as coarse as their texels allow, and nothing smaller than one. `Stats` has the triangles that go into
   them, `Renderer::memory` the megabytes on the graphics card.
 - `shadow_resolution` is limited to half of the largest texture.
-- One sun casts shadows. No reflections of the scene itself, only of the sky.
+- One sun casts shadows. Reflections of the scene itself only through `Surface.mirror`, of what is on the screen.
 
 ## Tests
 

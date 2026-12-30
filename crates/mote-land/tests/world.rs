@@ -429,6 +429,29 @@ fn what_is_built_shapes_the_land_and_can_be_taken_back() {
     assert_eq!(call(&mut w, "crowd.get_cell", &[own.into()]).as_str(), "~");
     assert!(call(&mut w, "land.sketch", &[(middle - Vec3::new(8.0, 0.0, 8.0)).into(), 16.0.into(), 4.into()]).as_list().iter().any(|r| r.as_str().contains('=')));
 
+    // A pond is water like any other: it is on the map, nobody walks through it, and it freezes.
+    let lies = at + Vec3::new(-24.0, 0.0, -30.0);
+    let level = height(&mut w, lies.x, lies.z) + 0.2;
+    let pond = with(&Value::from_json(&serde_json::json!({"kind": "pond"})), vec![("position", Vec3::new(lies.x, level, lies.z).into()), ("size", Vec3::new(30.0, 0.0, 20.0).into())]);
+    let low = with(&pond, vec![("position", Vec3::new(lies.x, 0.2, lies.z).into())]);
+    assert!(w.call_global("land.build", &[vec![low].into()]).is_err());
+    call(&mut w, "land.build", &[vec![floor.clone(), road.clone(), pond.clone()].into()]);
+    let info = call(&mut w, "land.info", &[lies.into()]);
+    assert_eq!((info.field("water").as_str(), info.field("level").as_f32()), ("river", level));
+    assert_eq!(call(&mut w, "land.info", &[(lies + Vec3::X * 26.0).into()]).field("level").as_f32(), 0.0);
+    assert!((1.0..2.6).contains(&(level - height(&mut w, lies.x, lies.z))));
+    assert!(call(&mut w, "land.sketch", &[(lies - Vec3::new(4.0, 0.0, 4.0)).into(), 8.0.into(), 4.into()]).as_list().iter().all(|r| r.as_str() == "~~~~"));
+    assert_eq!(call(&mut w, "crowd.get_cell", &[lies.into()]).as_str(), "~");
+    // A bridge over it is ground for feet, and nothing of it is drawn.
+    let deck = with(&Value::from_json(&serde_json::json!({"kind": "deck"})), vec![("position", Vec3::new(lies.x, level + 1.0, lies.z).into()), ("size", Vec3::new(8.0, 0.0, 30.0).into())]);
+    call(&mut w, "land.build", &[vec![deck, floor.clone(), road.clone(), pond.clone()].into()]);
+    assert_eq!(height(&mut w, lies.x, lies.z), level + 1.0);
+    assert_eq!(call(&mut w, "crowd.height", &[lies.into()]).as_f32(), level + 1.0);
+    assert_ne!(call(&mut w, "crowd.get_cell", &[lies.into()]).as_str(), "~");
+    assert_eq!(call(&mut w, "crowd.get_cell", &[(lies + Vec3::X * 9.0).into()]).as_str(), "~");
+    assert_eq!(look(&w, level + 1.0), 0);
+    call(&mut w, "land.build", &[vec![floor, road].into()]);
+
     // It is part of a save, and one from before it has none.
     let built = w.save_snapshot();
     w.load_snapshot(&bare).unwrap();
@@ -491,4 +514,33 @@ fn a_village_is_not_laid_out_with_a_ruler() {
     let c = ((old.x / 128.0).floor() as i32, (old.y / 128.0).floor() as i32);
     let s = l.walked(c);
     assert!(l.trees(c, &s).iter().any(|t| t.at == old && t.size > 1.3));
+}
+
+#[test]
+fn whoever_keeps_off_the_roads_gets_there_beside_them() {
+    let mut w = world();
+    let v = villages(&mut w);
+    // Metres of a way that lie on or close by a road or street, of so many.
+    let way = |w: &mut World, from: Vec3, to: Vec3, roads: f32| {
+        let mut last = from;
+        let (mut on, mut all) = (0, 0);
+        for p in call(w, "land.route", &[from.into(), to.into(), roads.into()]).as_list().iter().map(|p| p.as_vec3()) {
+            for k in 0..10 {
+                let q = last.lerp(p, k as f32 / 10.0);
+                all += 1;
+                on += call(w, "land.road_near", &[q.into(), 20.0.into()]).as_map().is_some_and(|m| !m.is_empty()) as i32;
+            }
+            last = p;
+        }
+        assert!(all > 0 && flat(last, to) < 1.0, "no way from {from} to {to}");
+        (on, all)
+    };
+    let (mut taken, mut kept_off) = ((0, 0), (0, 0));
+    for to in &v[1..] {
+        let (a, b) = (way(&mut w, v[0], *to, 1.0), way(&mut w, v[0], *to, 0.0));
+        taken = (taken.0 + a.0, taken.1 + a.1);
+        kept_off = (kept_off.0 + b.0, kept_off.1 + b.1);
+    }
+    let share = |(on, all): (i32, i32)| on as f32 / all as f32;
+    assert!(share(kept_off) < share(taken) * 0.5, "{kept_off:?} against {taken:?}");
 }

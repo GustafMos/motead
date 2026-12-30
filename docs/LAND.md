@@ -103,6 +103,9 @@ with the church lies beside the main crossing. Keys of the place:
 - `avenue`, `avenue_corners`: what faces the boulevards and the ring, best of one height. `outer`: closed rows outside of the
   ring too. `grand`: stand once each in the middle of a side of the boulevards. `pavement`: metres of it beside boulevards; from 5 on there is room for trees.
 - `bends`: how many metres the lanes of the centre bend aside at most. Houses follow in steps of a metre.
+- `outskirts`: `{"tiled": "thatched"}`: toward the edge of a town, a house of `houses` named on the left gives way to the one
+  on the right, more often the farther out, so that the town passes into the country. Where a band makes both the same house,
+  nothing changes. One that gave way never stands within 26 m of a house more than three times as high.
 - `fronts`: true builds the row at the wider street first where a block is too narrow for two, so that boulevards are closed on
   both sides. It moves houses, so lands of saved games keep it off. The example `fronts` lists what stays open.
 
@@ -169,6 +172,15 @@ floors for houses, ground that is cleared or paved. Roads look and are walked on
 banks. Ways that meet, also with roads of the recipe, become one surface with a round junction, and `widths` that go
 towards 0 let an end fade into the grass. `Land.RoadNear(point, radius)` finds a road of the recipe to join. The
 list replaces the one before, so taking something away is leaving it out. It is part of saves.
+
+`"pond"` digs an oval of still fresh water: `position.y` is the height of its water, `size` how long and wide it is (from
+6 m), `turn` in degrees. Its bank is uneven, the ground around it runs out over 9 m, and few trees stand there. For
+everything that asks, it is a river without a current: water, ice, reeds, `~` in `Land.Sketch`, fords. The height of the
+water anywhere is `level` in `Land.Info(point)`. Put it at the lowest point of its bank or a little below.
+
+`"deck"` is for a bridge that the game draws itself: a level box, `position.y` as high as its planks. Feet, `Land.Height` and
+the crowd find it there, and the ground and the water below are drawn as if it were not there. The ground is known every
+2 m, so make it 2 m wider than the way over it on each side, and close the cells beside the way with `Crowd.SetCells`.
 
 ```csharp
 Land.Build([
@@ -325,6 +337,15 @@ says who came ("woke", with `to` when they were on the way somewhere) and went (
 square with `Land.Houses`, and cells written over a house are kept by the engine. `Folk.Place` moves somebody at
 once, the kind's `size` makes people differ in height, and a house's `color` is that of its walls. Every second it
 counts all people, so nobody is ever lost unnoticed.
+
+**Fields** are those of a land that nobody works any more (`crops.rs`): the rows are still there where a crop does well, and
+elsewhere it has sown itself. Crops are high and low, thin and bare in patches, laid flat by rain, overgrown with grass, docks and
+poppies, and their edges come and go by metres. Sunflowers (in lands of little `relief`), docks and beet are modelled, not cards:
+their numbers in `uv.x` are 1024 and more, one for a whole plant, and their color says which part a vertex belongs to: red times 15
+is 0 stem, 1 leaf, 2 face of a head, 3 back of a head, 4 leaf of a weed, 5 its seeds, 6 leaf of beet, 7 shade on the ground; green
+is the place along that part (`uv.x` is across it), blue how withered it is. `color.a` is the sort as for cards, so that seasons
+treat them alike. A square with such plants is cut into quarters, each with two simpler versions that the renderer picks by
+distance: a sunflower has 108 triangles, then 58, then 23. The shader should also draw the crop on the ground less evenly.
 
 Each wants a shader of the game's own. What grows where follows from the ground: tall
 grass, flowers and hedges at the edges of fields, reeds and willows (`"wet": true` in the recipe) at water,

@@ -59,6 +59,8 @@ var<private> shown: Known;
 @group(2) @binding(4) var env_tex: texture_2d<f32>;
 @group(2) @binding(5) var irradiance_tex: texture_2d<f32>;
 @group(2) @binding(6) var env_smp: sampler;
+// Alpha is the ambient occlusion. While something mirrors the scene, see-through things find the light of all that is
+// solid in the rest, and it is as large as the picture.
 @group(2) @binding(7) var ssao_tex: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
@@ -84,7 +86,7 @@ fn shadow_tap(uv: vec2<f32>, z: f32) -> f32 {
     return textureSampleCompareLevel(shadow_tex, shadow_smp, uv, z);
 }
 fn shadow_soft(uv: vec2<f32>, z: f32) -> f32 {
-    let inv = g.fog_height.w;
+    let inv = 1.0 / vec2<f32>(textureDimensions(shadow_tex));
     let p = uv / inv;
     let base = floor(p + 0.5);
     let s = p.x + 0.5 - base.x;
@@ -92,8 +94,8 @@ fn shadow_soft(uv: vec2<f32>, z: f32) -> f32 {
     let b = (base - 0.5) * inv;
     let uw = vec3<f32>(4.0 - 3.0 * s, 7.0, 1.0 + 3.0 * s);
     let vw = vec3<f32>(4.0 - 3.0 * t, 7.0, 1.0 + 3.0 * t);
-    let u = vec3<f32>((3.0 - 2.0 * s) / uw.x - 2.0, (3.0 + s) / 7.0, s / uw.z + 2.0) * inv;
-    let v = vec3<f32>((3.0 - 2.0 * t) / vw.x - 2.0, (3.0 + t) / 7.0, t / vw.z + 2.0) * inv;
+    let u = vec3<f32>((3.0 - 2.0 * s) / uw.x - 2.0, (3.0 + s) / 7.0, s / uw.z + 2.0) * inv.x;
+    let v = vec3<f32>((3.0 - 2.0 * t) / vw.x - 2.0, (3.0 + t) / 7.0, t / vw.z + 2.0) * inv.y;
     var sum = 0.0;
     sum += uw.x * vw.x * shadow_tap(b + vec2<f32>(u.x, v.x), z);
     sum += uw.y * vw.x * shadow_tap(b + vec2<f32>(u.y, v.x), z);
@@ -132,15 +134,21 @@ fn sun_shadow(p: vec3<f32>, n: vec3<f32>, depth: f32) -> f32 {
     return lit;
 }
 
-/// One face of a spot or omni light. Texels: 4 of world to clip matrix, then its place in the atlas.
-fn local_shadow(first: u32, p: vec3<f32>) -> f32 {
+/// One face of a spot or omni light. Texels: 4 of world to clip matrix, then its place in the atlas. `quick`: for the many
+/// lamps with kept maps.
+fn local_shadow(first: u32, p: vec3<f32>, quick: bool) -> f32 {
     let m = mat4x4<f32>(textureLoad(light_tex, texel(first), 0), textureLoad(light_tex, texel(first + 1u), 0), textureLoad(light_tex, texel(first + 2u), 0), textureLoad(light_tex, texel(first + 3u), 0));
     let place = textureLoad(light_tex, texel(first + 4u), 0);
     let c = m * vec4<f32>(p, 1.0);
     if c.w <= 0.0 { return 1.0; }
     let ndc = c.xyz / c.w;
-    let edge = g.fog_height.w * 3.0;
+    let texel = 1.0 / vec2<f32>(textureDimensions(shadow_tex));
+    let edge = texel * 3.0;
     let uv = clamp(place.xy + (ndc.xy * vec2<f32>(0.5, -0.5) + 0.5) * place.zw, place.xy + edge, place.xy + place.zw - edge);
+    if quick {
+        let d = texel * 0.75;
+        return 0.25 * (shadow_tap(uv - d, ndc.z) + shadow_tap(uv + vec2<f32>(d.x, -d.y), ndc.z) + shadow_tap(uv + vec2<f32>(-d.x, d.y), ndc.z) + shadow_tap(uv + d, ndc.z));
+    }
     return shadow_soft(uv, ndc.z);
 }
 
@@ -209,7 +217,7 @@ fn direct_light(s: Shading, p: vec3<f32>, geometric_n: vec3<f32>, frag: vec2<f32
         let l = to / max(dist, 1e-4);
         let b = textureLoad(light_tex, texel(at + 1u), 0); // color, first shadow face or -1
         let d = textureLoad(light_tex, texel(at + 2u), 0); // direction, cosine of the outer angle or -2
-        let e = textureLoad(light_tex, texel(at + 3u), 0); // 1 / (inner - outer cosine), texel size at 1 m, radius of the lamp
+        let e = textureLoad(light_tex, texel(at + 3u), 0); // 1 / (inner - outer cosine), texel size at 1 m, radius of the lamp, 1 for kept maps
         // Falls like 1 / distance and reaches zero at the range, as Godot's default does.
         let x = dist / a.w;
         let w = max(1.0 - x * x * x * x, 0.0);
@@ -223,9 +231,10 @@ fn direct_light(s: Shading, p: vec3<f32>, geometric_n: vec3<f32>, frag: vec2<f32
         var open = 1.0;
         if b.w >= 0.0 && any(c > vec3<f32>(0.0)) {
             var face = u32(b.w);
-            if d.w < -1.5 { face += cube_face(-l) * 5u; }
             let slope = 1.0 - max(dot(geometric_n, l), 0.0);
-            open = local_shadow(face, p + (geometric_n * (1.0 + 2.0 * slope) + l) * e.y * dist);
+            let q = p + (geometric_n * (1.0 + 2.0 * slope) + l) * e.y * dist;
+            if d.w < -1.5 { face += cube_face(q - a.xyz - d.xyz) * 5u; }
+            open = local_shadow(face, q, e.w > 0.5);
         }
         lamps += c * open;
         falls += max(dot(s.n, l), 0.0) * strength * open * dot(b.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
@@ -256,6 +265,59 @@ fn ambient_light(s: Shading, roughness: f32, occlusion: f32) -> vec3<f32> {
     }
     let spec_occlusion = clamp(pow(nv + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
     return s.diffuse * diffuse * occlusion * (1.0 - spec * 0.5) + mirror * spec * spec_occlusion;
+}
+
+/// What still water or glass shows in the direction `d` from `p`: the scene where the picture has it, else the sky.
+/// It follows the way of the light through the picture (screen space), so only what is in sight can be mirrored.
+fn mirrored(p: vec3<f32>, d: vec3<f32>, roughness: f32, spot: vec2<f32>) -> vec3<f32> {
+    var far = g.ambient.rgb;
+    if g.ambient.w < 0.5 { far = textureSampleLevel(env_tex, env_smp, sky_uv(d), roughness * g.env.y).rgb * g.env.x; }
+    if abs(f32(textureDimensions(ssao_tex).x) - g.viewport.x) > 0.5 { return far; }
+    // From here to `reach` metres on, but never behind the camera.
+    let z0 = view_depth(p);
+    let toward = dot(d, g.forward.xyz);
+    var reach = 150.0;
+    if toward < 0.0 { reach = min(reach, (z0 - min(0.5, z0 * 0.5)) / -toward); }
+    let a = g.view_proj * vec4<f32>(p, 1.0);
+    let b = g.view_proj * vec4<f32>(p + d * reach, 1.0);
+    let from_ = a.xy / a.w;
+    let way = b.xy / b.w - from_;
+    let z1 = z0 + toward * reach;
+    let flat_ = g.forward.w > 0.5;
+    // Where it leaves the picture.
+    let edge = (sign(way) - from_) / select(way, vec2<f32>(1e-6), abs(way) < vec2<f32>(1e-6));
+    let most = clamp(min(edge.x, edge.y), 0.0, 1.0);
+    let jitter = fract(52.9829189 * fract(dot(floor(spot), vec2<f32>(0.06711056, 0.00583715))));
+    var before = 0.0;
+    var z_before = z0;
+    for (var i = 0; i < 40; i++) {
+        let k = (f32(i) + 0.3 + 0.7 * jitter) / 40.0;
+        let at = most * k * sqrt(k);
+        let z = along_view(z0, z1, at, flat_);
+        let q = from_ + way * at;
+        let solid = scene_depth(vec2<f32>(q.x, -q.y) * 0.5 + 0.5);
+        // Behind it, but not so far that the light passes beyond a thing that only stands before it.
+        if z > solid + 0.02 && z - solid < 1.2 + 1.5 * abs(z - z_before) {
+            var lo = before;
+            var hi = at;
+            for (var j = 0; j < 5; j++) {
+                let mid = 0.5 * (lo + hi);
+                let m = from_ + way * mid;
+                if along_view(z0, z1, mid, flat_) > scene_depth(vec2<f32>(m.x, -m.y) * 0.5 + 0.5) + 0.02 { hi = mid; } else { lo = mid; }
+            }
+            let hit = from_ + way * hi;
+            let rim = smoothstep(vec2<f32>(1.0), vec2<f32>(0.86), abs(hit));
+            let c = textureSampleLevel(ssao_tex, env_smp, vec2<f32>(hit.x, -hit.y) * 0.5 + 0.5, 0.0).rgb;
+            return mix(far, c, rim.x * rim.y);
+        }
+        before = at;
+        z_before = z;
+    }
+    return far;
+}
+/// Depth at a part `t` of the way between two places in the picture.
+fn along_view(z0: f32, z1: f32, t: f32, flat_: bool) -> f32 {
+    return select(1.0 / mix(1.0 / z0, 1.0 / z1, t), mix(z0, z1, t), flat_);
 }
 
 /// Strength of the wind at a place in the world, 0..1: gusts that travel over the land as long, uneven waves.

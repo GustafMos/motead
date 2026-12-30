@@ -39,6 +39,9 @@ audio.play_once({"preset": "laser", "freq": 900})         synth map
 audio.fade_bus("Music", -80, 2)                           also set_bus_volume, get_bus_volume
 audio.set_bus_low_pass("Music", 800)                      muffled behind a pause menu; 0 is off
 audio.set_bus_mute("SFX", true)   audio.set_bus_reverb("SFX", 0.3)
+audio.set_room(3.2, 4000, 0.24, 0.25)                     the room of that reverb: ring, brightness, echo
+audio.set_room()                                          the usual room again
+audio.set_bus_wear("Music", -18, 8, 0.7, 0.3)             a worn instrument: flat, wheezing, faltering
 ```
 
 ## The sound device

@@ -259,6 +259,8 @@ impl Walk<'_> {
                 skinned: skin.is_some(),
                 mirrored: false,
                 casts: style.casts,
+                unseen: false,
+                fixed: false,
                 depth: (center - self.s.cam.pos).dot(self.s.cam.forward),
                 part: c.simplest(metres / scale), chunk: i as u32, scale, off: metres,
             });
