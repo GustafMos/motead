@@ -267,6 +267,20 @@ They are drawn with the other `plants`. The shader knows them by alpha: `color.a
 kind, `color.g` and `color.b` times 255 / 60 the season. It draws the plant itself on upright cards (`uv.x` the
 number of the plant times 2 plus 0 to 1 across, `uv.y` upwards) and hides what is out of season.
 
+A kind can have modelled plants instead of cards. `"shapes": "wild_shapes.json"` beside `share` names a file with a list of them
+by the name of the kind, and each plant takes one of its list:
+
+```json
+{"yarrow": [{"vertices": [0, 0, 0, 100, 0, 0, 12, 60], "levels": [[], [], []]}]}
+```
+
+A plant stands on 0 with y up and is one unit high; `high` sizes it. Every vertex is eight whole numbers: its place times 1000, its
+normal times 100, a number from 0 to 99 for the part it belongs to, and how much light comes there from 0 to 100. `levels` are
+three lists of triangles that share these vertices: close by, farther off, far away. The first is only used within 48 m of the camera,
+so put everything that is small into it: the other two decide how much memory a wide view takes. The shader gets the same alpha, kind and season
+as for cards. For a modelled plant `uv.x` is 2048 or more. Its whole part is twice the number of the plant, and its
+fraction is the part, so that `fract(uv.x) * 100` can pick a colour. `uv.y` is the height from 0 to 1.
+
 `cargo run --release -p mote-land --example flora -- <recipe.json> <seed>` counts how much of each kind there is from north to
 south. Look at that first: a kind that wants two rare things grows nowhere.
 

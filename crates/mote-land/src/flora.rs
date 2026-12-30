@@ -91,6 +91,35 @@ pub struct Flora {
     pub share: f32,
     /// Their order is their number in the shader, so new ones belong at the end.
     pub species: Vec<Species>,
+    /// A JSON file beside the recipe with modelled plants, see [`Shape`]: lists of them by the name of the species. A species
+    /// without any is drawn as cards.
+    #[serde(default)]
+    pub shapes: String,
+    /// What that file holds, by the number of the species.
+    #[serde(skip)]
+    pub forms: Vec<Vec<Shape>>,
+}
+
+/// A modelled plant, one unit high, which stands on 0 with y up.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shape {
+    /// Eight whole numbers for each: its place times 1000, its normal times 100, a number for the shader from 0 to 99 that
+    /// tells what it is a part of, and how much light comes there, 0 to 100.
+    pub vertices: Vec<i16>,
+    /// Triangles close by, farther off, and for far away.
+    pub levels: [Vec<u32>; 3],
+    /// The vertices that the second and third level need, and those levels with them, for squares that are farther off.
+    #[serde(skip)]
+    pub far: (Vec<i16>, [Vec<u32>; 2]),
+}
+impl Shape {
+    fn part(&mut self) {
+        let used: std::collections::BTreeSet<u32> = self.levels[1..].iter().flatten().copied().collect();
+        let new: std::collections::BTreeMap<u32, u32> = used.iter().zip(0..).map(|(i, n)| (*i, n)).collect();
+        let vertices = used.iter().flat_map(|i| self.vertices[*i as usize * 8..][..8].iter().copied()).collect();
+        self.far = (vertices, [1, 2].map(|k| self.levels[k].iter().map(|i| new[i]).collect()));
+    }
 }
 impl Flora {
     pub fn read(bytes: &[u8]) -> Result<Flora, String> {
@@ -107,6 +136,27 @@ impl Flora {
             }
         }
         Ok(f)
+    }
+    /// Take the modelled plants from the file `shapes` names.
+    pub fn shape(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let mut all: std::collections::BTreeMap<String, Vec<Shape>> = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        for (name, shapes) in &all {
+            for s in shapes {
+                let many = s.vertices.len() / 8;
+                if s.vertices.len() % 8 != 0 || s.levels.iter().any(|l| l.len() % 3 != 0 || l.iter().any(|i| *i as usize >= many)) {
+                    return Err(format!("{name}: every vertex has 8 numbers, and every triangle 3 vertices that exist"));
+                }
+                if s.vertices.chunks_exact(8).any(|v| !(0..100).contains(&v[6]) || !(0..=100).contains(&v[7])) {
+                    return Err(format!("{name}: the part must be from 0 to 99 and the light from 0 to 100"));
+                }
+            }
+        }
+        all.values_mut().flatten().for_each(Shape::part);
+        self.forms = self.species.iter().map(|s| all.remove(&s.name).unwrap_or_default()).collect();
+        match all.into_keys().next() {
+            Some(name) => Err(format!("there is no species {name}")),
+            None => Ok(()),
+        }
     }
 }
 
@@ -218,5 +268,34 @@ impl Land {
     pub fn patch_of(&self, id: i64) -> Option<Patch> {
         let (x, z) = Patch::cell_of(id);
         self.patch(x, z).filter(|p| p.id == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flora() -> Flora {
+        Flora::read(br#"{"share": 0.5, "shapes": "shapes.json", "species": [{"name": "yarrow", "on": [["meadow", 1]], "season": [0, 4], "high": [0.4, 0.7]}, {"name": "mint", "on": [["water", 1]], "season": [0, 4], "high": [0.2, 0.4]}]}"#).unwrap()
+    }
+    const CORNERS: &str = "0,0,0, 0,0,100, 12,60, 100,0,0, 0,0,100, 12,60, 0,1000,0, 0,0,100, 40,100";
+
+    #[test]
+    fn modelled_plants_go_to_their_species() {
+        let mut f = flora();
+        f.shape(format!(r#"{{"mint": [{{"vertices": [{CORNERS}], "levels": [[0,1,2],[0,1,2],[]]}}]}}"#).as_bytes()).unwrap();
+        assert!(f.forms[0].is_empty());
+        assert_eq!(f.forms[1][0].vertices.len(), 24);
+        f.shape(format!(r#"{{"mint": [{{"vertices": [{CORNERS}, {CORNERS}], "levels": [[0,1,2],[3,4,5],[]]}}]}}"#).as_bytes()).unwrap();
+        let far = &f.forms[1][0].far;
+        assert_eq!((far.0.len(), &far.1[0]), (24, &vec![0, 1, 2]), "only what is seen from afar");
+    }
+
+    #[test]
+    fn a_wrong_file_of_shapes_says_what_is_wrong() {
+        let say = |name: &str, vertices: &str, near: &str| flora().shape(format!(r#"{{"{name}": [{{"vertices": [{vertices}], "levels": [[{near}],[],[]]}}]}}"#).as_bytes()).unwrap_err();
+        assert!(say("nettle", CORNERS, "0,1,2").contains("no species nettle"));
+        assert!(say("mint", CORNERS, "0,1,3").contains("vertices that exist"));
+        assert!(say("mint", "0,0,0, 0,0,100, 100,60", "").contains("from 0 to 99"));
     }
 }

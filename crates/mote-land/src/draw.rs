@@ -57,6 +57,8 @@ const GRASS: f32 = 290.0;
 const TURF: i32 = 8;
 const TURF_REACH: f32 = 24.0;
 const TURF_MOST: usize = 4;
+/// Within so many metres modelled wild plants have their finest shapes. They would be most of the memory of a wide view.
+const WILD_NEAR: f32 = 48.0;
 /// Above this distance between points, roads and rivers are given as shares.
 const FINE: f64 = 4.0;
 /// Within so many metres of the camera, at detail 1, no picture shows the land less finely than it should. It waits instead, which happens after a jump.
@@ -150,19 +152,24 @@ pub(crate) fn mark_at(marks: &Marks, at: DVec2) -> f32 {
     let of = |x: i32, z: i32| marks.get(&(c.x as i32 + x, c.y as i32 + z)).map_or(0.0, |v| *v as f32 / 255.0);
     lerp(lerp(of(0, 0), of(1, 0), f.x), lerp(of(0, 1), of(1, 1), f.x), f.y)
 }
-/// The second byte of the shade is what is left without a mark, so that everything else has none.
+/// The second byte of the shade is what is left without a mark, so that everything else has none. In low plants it is
+/// their height (`Field::stands`), so there the mark is added to the handedness, which mesh.wgsl takes apart again.
 fn write_marks(mesh: &mut Arc<Mesh>, k: Key, marks: &Marks) {
     let corner = DVec2::new(k.1 as f64, k.2 as f64) * k.0 as f64;
-    let left = |v: &Vertex| 255 - byte(mark_at(marks, corner + DVec2::new(v.position[0] as f64, v.position[2] as f64)));
-    if mesh.vertices.iter().all(|v| left(v) == v.shade[1]) {
+    let marked = |v: &Vertex| {
+        let mark = mark_at(marks, corner + DVec2::new(v.position[0] as f64, v.position[2] as f64));
+        let mut v = *v;
+        if v.shade[2..] == [255; 2] { v.shade[1] = 255 - byte(mark) } else { v.tangent[3] = 1.0 + mark }
+        v
+    };
+    if mesh.vertices.iter().all(|v| marked(v) == *v) {
         return;
     }
-    let mut vertices = mesh.vertices.clone();
-    for v in &mut vertices {
-        v.shade[1] = left(v);
-    }
+    let vertices = mesh.vertices.iter().map(marked).collect();
     // A mesh of its own, or the graphics card would keep the old one.
-    *mesh = Arc::new(Mesh::new(vertices, mesh.indices.clone()));
+    let mut own = Mesh::new(vertices, mesh.indices.clone());
+    own.chunks = mesh.chunks.clone();
+    *mesh = Arc::new(own);
 }
 /// A marked tree stands without leaves and needles, but for some that got away.
 fn is_bare(custom: &[f32; 4]) -> bool {
@@ -278,6 +285,8 @@ pub struct View {
     /// Fine grass close by and the land it was made for, by square.
     turf: BTreeMap<(i32, i32), Option<Arc<Mesh>>>,
     turf_of: u64,
+    /// The plants of the squares close by with the finest wild ones, where there are modelled ones.
+    close: BTreeMap<Key, Option<Arc<Mesh>>>,
     /// Full and simple shapes of trees and their pictures on cards, by kind, for each of `Dress::PARTS`.
     shapes: Vec<[[Arc<Mesh>; 3]; 3]>,
     /// Meshes of houses close by, by kind; none for kinds without.
@@ -395,6 +404,7 @@ impl View {
         }
         // Squares that are not in the picture can wait until they are.
         self.tiles.retain(|k, t| k.0 > TREES || t.0 + 1 >= self.frame || !touched(k, 4.0));
+        self.close.retain(|k, _| !touched(k, 4.0));
         self.woods.retain(|k, t| t.0 + 1 >= self.frame || !touched(k, 4.0));
     }
 
@@ -424,6 +434,7 @@ impl View {
         };
         self.tiles.iter_mut().filter(|(k, _)| touched(k)).for_each(|(k, t)| t.1.mark(*k, &marks));
         self.woods.iter_mut().filter(|(k, _)| touched(k)).for_each(|(k, t)| t.1.mark(*k, &marks));
+        self.close.retain(|k, _| !touched(k));
     }
     pub fn marked(&self, at: DVec2) -> f32 {
         mark_at(&self.marks, at)
@@ -483,10 +494,13 @@ impl View {
             }
             return;
         }
+        if part == "plants" {
+            self.closest(land, eye);
+        }
         let Some(dress) = Dress::PARTS.iter().position(|(name, _)| *name == part) else {
             for k in &self.chosen {
                 let t = &self.tiles[k].1;
-                let mesh = match part { "water" => t.water.as_ref(), "houses" if self.models.is_some() && close(k, t) => t.works.as_ref(), "houses" => t.houses.as_ref(), "plants" => t.plants.as_ref(), "rocks" => t.rocks.as_ref(), _ => Some(&t.ground) };
+                let mesh = match part { "water" => t.water.as_ref(), "houses" if self.models.is_some() && close(k, t) => t.works.as_ref(), "houses" => t.houses.as_ref(), "plants" => self.close.get(k).filter(|_| t.away(*k, eye) < WILD_NEAR).map_or(t.plants.as_ref(), |m| m.as_ref()), "rocks" => t.rocks.as_ref(), _ => Some(&t.ground) };
                 let Some(mut m) = mesh.map(|m| made(m, *k)) else { continue };
                 if part == "plants" {
                     // Tiles with plants reach at least so far.
@@ -517,6 +531,30 @@ impl View {
                 let dress = if !is_bare(&at.custom) { dress } else if part == "branches" { return None } else { BARE };
                 Some((&self.shapes[*s][dress][shape(at)], at))
             }).filter(|(m, _)| !m.indices.is_empty()).map(|(m, at)| Made { mesh: m.clone(), at: *at, solid: None, era: 0 }));
+        }
+    }
+
+    /// Make the plants of the squares around the camera with their finest shapes: one in a picture, or all after a jump.
+    fn closest(&mut self, land: &Land, eye: Vec3) {
+        if !land.recipe.wild.as_ref().is_some_and(|w| w.forms.iter().any(|f| !f.is_empty())) {
+            return;
+        }
+        let away = |k: &Key| self.tiles.get(k).map_or(f32::MAX, |t| t.1.away(*k, eye));
+        let mut near: Vec<Key> = self.chosen.iter().filter(|k| k.0 == LEAF && away(k) < WILD_NEAR).copied().collect();
+        near.sort_by(|a, b| away(a).total_cmp(&away(b)));
+        let gone: Vec<Key> = self.close.keys().filter(|k| away(k) > WILD_NEAR * 1.5).copied().collect();
+        gone.iter().for_each(|k| drop(self.close.remove(k)));
+        let most = if near.iter().any(|k| self.close.contains_key(k)) { 1 } else { usize::MAX };
+        near.retain(|k| !self.close.contains_key(k));
+        for k in near.into_iter().take(most) {
+            let (size, step) = (LEAF as f64, LEAF as f64 / CELLS as f64);
+            let corner = DVec2::new(k.1 as f64, k.2 as f64) * size;
+            let s = land.surface(corner - step, step, CELLS + 3, For::Sight);
+            let mut mesh = plants(land, &s, corner, size, &self.mown, &self.thin, true);
+            if !self.marks.is_empty() {
+                mesh.iter_mut().for_each(|m| write_marks(m, k, &self.marks));
+            }
+            self.close.insert(k, mesh);
         }
     }
 
@@ -677,6 +715,7 @@ impl View {
         match piece {
             Piece::Tile(t) => {
                 self.stale.remove(&k);
+                self.close.remove(&k);
                 self.tiles.insert(k, (self.frame, t));
             }
             Piece::Woods(w) => drop(self.woods.insert(k, (self.frame, w))),
@@ -891,7 +930,7 @@ fn tile(land: &Land, k: Key, gone: Gone, mown: &[Mown], thin: &Thin) -> Tile {
     }
     skirts(&mut v, &mut idx, &fine_at, step as f32 * 1.2 + 0.5);
     let size = k.0 as f64;
-    let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown, thin)).flatten();
+    let plants = (k.0 == LEAF).then(|| plants(land, &s, corner, size, mown, thin, false)).flatten();
     let rocks = (k.0 <= ROCKS).then(|| stones(land, &s, corner, size, k.0 == LEAF).done()).flatten();
     Tile { plants, rocks, ground: Arc::new(Mesh::new(v, idx)), water: water(land, &s, step, |b| if k.0 <= HIDING { breakers(land, corner, size, b); collars(land, &s, corner, size, b) }), houses: (k.0 <= HOUSES).then(|| houses(land, k, corner, gone, false)).flatten(), works: (k.0 <= MODELED).then(|| houses(land, k, corner, gone, true)).flatten(), low, high }
 }
@@ -2591,6 +2630,21 @@ mod tests {
     const SMALL: &str = r##"{"size": 8000, "bands": [{"name": "hills", "at": 0.5, "height": 300, "relief": 150, "woods": 0.5, "trees": [["spruce", 1], ["beech", 1]], "names": ["Upper"]}],
         "houses": [{"name": "hut", "width": 9, "depth": 7, "height": 4}], "trees": [{"name": "spruce", "height": 15, "width": 5, "pointed": true, "evergreen": true, "color": "#2f4a2e"}, {"name": "beech", "height": 14, "width": 8, "color": "#4a6a2f"}],
         "places": [{"kind": "village", "count": 8, "layout": "along", "radius": 130, "people": 150, "apart": 900, "houses": [["hut", 1]]}]}"##;
+
+    /// A mark on low plants leaves their height alone, which the wind needs, and their simpler levels.
+    #[test]
+    fn a_mark_does_not_shrink_plants() {
+        let mut v = vec![vertex(Vec3::ONE, Vec3::Y, Vec2::ZERO, [0; 4]); 2];
+        v[1].shade = [255, 30, 128, 128];
+        let mut m = Mesh::new(v, vec![0, 1, 1]);
+        m.chunks = vec![mote_model::Chunk { indices: vec![0, 1, 1], levels: vec![].into() }];
+        let mut m = Arc::new(m);
+        let marks: Marks = Arc::new((-2..3).flat_map(|x| (-2..3).map(move |z| ((x, z), 255))).collect());
+        write_marks(&mut m, (LEAF, 0, 0), &marks);
+        assert_eq!((m.vertices[0].shade[1], m.vertices[0].tangent[3]), (0, 1.0));
+        assert_eq!((m.vertices[1].shade[1], m.vertices[1].tangent[3]), (30, 2.0));
+        assert_eq!(m.chunks.len(), 1);
+    }
 
     /// Nothing of the walls under a tile's sides stands up out of the ground where a road has worn it down.
     #[test]
