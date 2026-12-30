@@ -17,6 +17,20 @@ fn world(scene: &str) -> World {
     w
 }
 
+#[test]
+fn placements_lean_with_the_ground() {
+    let place = |v: &[f32]| mote_model::instance_transform(&Value::from_json(&serde_json::json!(v)));
+    let flat = place(&[1.0, 2.0, 3.0, 90.0, 2.0]);
+    assert!(place(&[1.0, 2.0, 3.0, 90.0, 2.0, 0.0, 0.0]).abs_diff_eq(flat, 1e-6));
+    // The ground rises by half a metre per metre along x.
+    let at = Vec3::new(1.0, 2.0, 3.0);
+    let m = place(&[1.0, 2.0, 3.0, 90.0, 1.0, 0.5, 0.0]);
+    for corner in [Vec3::ZERO, Vec3::X, Vec3::Z, Vec3::new(-1.0, 0.0, 1.0)] {
+        let p = m.transform_point3(corner) - at;
+        assert!((p.y - 0.5 * p.x).abs() < 1e-5 && (p.length() - corner.length()).abs() < 1e-5, "{p}");
+    }
+}
+
 const SCENE: &str = "[Node3D] Root\n  [Model3D] Bot\n    model = \"robot.glb\"\n    animation = \"walk\"\n    looping = false\n  [MultiMeshInstance3D] Many\n    instances = [[0, 0, 0], [5, 0, 0, 90, 2]]\n";
 
 /// Outward normals, unit length, counter-clockwise triangles, uvs in range, sizes as asked.

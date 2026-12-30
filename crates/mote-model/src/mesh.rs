@@ -303,13 +303,18 @@ fn lathe(profile: &[(f32, f32, f32, f32, f32)], seg: u32, scale: Vec3) -> Mesh {
     m
 }
 
-/// Position and color of a `MultiMeshInstance3D` placement: `[x, y, z]` or `[x, y, z, turn, scale]`.
+/// Where a placement of a `MultiMeshInstance3D` is: `[x, y, z]`, `[x, y, z, turn, scale]` or `[x, y, z, turn, scale, rise_x, rise_z]`.
 pub fn instance_transform(v: &Value) -> glam::Mat4 {
     if let Value::Vec3(p) = v {
         return glam::Mat4::from_translation(*p);
     }
     let f = |i: usize, d: f32| v.as_list().get(i).map_or(d, Value::as_f32);
-    mote_core::value::trs(Vec3::new(f(0, 0.0), f(1, 0.0), f(2, 0.0)), glam::Quat::from_rotation_y(f(3, 0.0).to_radians()), Vec3::splat(f(4, 1.0)))
+    // On ground that rises it leans as the ground does.
+    let lean = match (f(5, 0.0), f(6, 0.0)) {
+        (0.0, 0.0) => glam::Quat::IDENTITY,
+        (x, z) => glam::Quat::from_rotation_arc(Vec3::Y, Vec3::new(-x, 1.0, -z).normalize()),
+    };
+    mote_core::value::trs(Vec3::new(f(0, 0.0), f(1, 0.0), f(2, 0.0)), lean * glam::Quat::from_rotation_y(f(3, 0.0).to_radians()), Vec3::splat(f(4, 1.0)))
 }
 
 pub fn color_or_white(v: Option<&Value>) -> Vec4 {

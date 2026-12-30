@@ -651,7 +651,7 @@ MeshInstance3D: GeometryInstance3D {
 "Draws one mesh many times."
 MultiMeshInstance3D: MeshInstance3D {
     props {
-        "Placements as [[x, y, z], ...] or [[x, y, z, turn_degrees, scale], ...]." instances: List = list();
+        "Placements as [[x, y, z], ...] or [[x, y, z, turn_degrees, scale], ...]. Two more numbers make one lean with the ground: how far that rises per metre along x and along z." instances: List = list();
         "Color of each instance." instance_colors: List = list();
     }
 }

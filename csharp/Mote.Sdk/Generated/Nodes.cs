@@ -1100,7 +1100,7 @@ public partial class MeshInstance3D : GeometryInstance3D
 public partial class MultiMeshInstance3D : MeshInstance3D
 {
     internal override ushort TypeId => 39;
-    /// <summary>Placements as [[x, y, z], ...] or [[x, y, z, turn_degrees, scale], ...]. Reading gives a copy; assign it again to change it. Default [].</summary>
+    /// <summary>Placements as [[x, y, z], ...] or [[x, y, z, turn_degrees, scale], ...]. Two more numbers make one lean with the ground: how far that rises per metre along x and along z. Reading gives a copy; assign it again to change it. Default [].</summary>
     public List<Variant> Instances { get => Prop.Variant(this, 25).ToList<Variant>(); set => Prop.Set(this, 25, Variant.FromList(value)); }
     /// <summary>Color of each instance. Reading gives a copy; assign it again to change it. Default [].</summary>
     public List<Color> InstanceColors { get => Prop.Variant(this, 26).ToList<Color>(); set => Prop.Set(this, 26, Variant.FromList(value)); }
