@@ -101,7 +101,7 @@ struct Varying {
     @location(8) @interpolate(flat) roughness: f32,
     @location(9) @interpolate(flat) id: u32,
     @location(10) @interpolate(flat) custom: vec4<f32>,
-    @location(11) shade: vec2<f32>,      // light from all around, and what a mark has left
+    @location(11) shade: vec2<f32>,      // light from all around, and how marked it is
     @location(12) @interpolate(flat) era: u32,
 }
 /// The same values as `SurfaceIn.custom`, for `displace`.
@@ -153,7 +153,9 @@ fn place(v: VertexIn, i: InstanceIn, skin: mat3x4<f32>) -> Varying {
     o.pos = g.view_proj * vec4<f32>(o.world, 1.0);
     o.uv = v.uv;
     o.color = v.color;
-    o.shade = v.shade.xy;
+    // Low plants have their height where others have what a mark left; their mark is what is over 1 in the handedness.
+    let low = v.shade.z < 1.0 || v.shade.w < 1.0;
+    o.shade = vec2<f32>(v.shade.x, select(1.0 - v.shade.y, max(abs(v.tangent.w) - 1.0, 0.0), low));
     o.local = v.position;
     o.albedo = i.albedo;
     o.emission = i.emission;
@@ -249,7 +251,7 @@ fn surface_of(v: Varying, front: bool) -> Surface {
     in.depth = view_depth(v.world);
     in.time = g.camera.w;
     in.custom = v.custom;
-    in.mark = 1.0 - v.shade.y;
+    in.mark = v.shade.y;
     shown = known(in.world_position);
     if v.era != 0u && (v.era == 1u) == (dreamt() > 0.5) { discard; }
     return surface(in, s);

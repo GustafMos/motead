@@ -493,7 +493,7 @@ mod tests {
     use super::*;
 
     fn field(s: &Surface) -> Field<'_> {
-        Field { b: Build::default(), s, corner: DVec2::ZERO, simple: Default::default() }
+        Field { b: Build::default(), s, corner: DVec2::ZERO, simple: Default::default(), near: true }
     }
 
     #[test]
