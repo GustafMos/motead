@@ -131,6 +131,10 @@ pub enum For {
 }
 
 const FAR: f32 = 99.0;
+/// How far a road sinks in under its wheels, 1 for earth. `stony` is as drawn, 1 for paving, which hardly does.
+pub(crate) fn soft(stony: f32) -> f32 {
+    1.0 - 0.85 * smoothstep(0.6, 0.9, stony)
+}
 /// Water that runs faster than this never freezes.
 const RUSHES: f32 = 0.6;
 /// Ice that carries: ground without anything on it, a little slower than grass.
@@ -896,10 +900,16 @@ impl Land {
             }
         }
         let tile = TILE as usize;
+        // Feet stand where a road is drawn, also where wheels have worn it down.
+        let ways = self.ways(corner, corner + CHUNK as f64, true);
+        let height = |i: usize| {
+            let worn = ways.at(corner + DVec2::new((i % n) as f64, (i / n) as f64) * STEP as f64);
+            iced.unwrap_or(s).height[i] + worn.map_or(0.0, |w| w.rise * soft(lerp(s.stony[i] * 0.5, 1.0, s.paved[i])))
+        };
         (0..TILES * TILES).map(|t| {
             let (tx, tz) = ((t % TILES) as usize * tile, (t / TILES) as usize * tile);
             let k: Vec<Kind> = (0..tile * tile).map(|i| kinds[tx + i % tile + (tz + i / tile) * size]).collect();
-            let heights = std::array::from_fn::<f32, { HEIGHTS * HEIGHTS }, _>(|i| iced.unwrap_or(s).height[tx / 2 + i % HEIGHTS + (tz / 2 + i / HEIGHTS) * n]);
+            let heights = std::array::from_fn::<f32, { HEIGHTS * HEIGHTS }, _>(|i| height(tx / 2 + i % HEIGHTS + (tz / 2 + i / HEIGHTS) * n));
             ((c.0 * TILES + t % TILES, c.1 * TILES + t / TILES), Given { kinds: k.into_boxed_slice().try_into().expect("whole tile"), heights: Box::new(heights) })
         }).collect()
     }

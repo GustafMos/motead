@@ -800,8 +800,7 @@ fn worn(v: [Vertex; 4], ways: &Ways, corner: DVec2, size: f64) -> Vec<Vertex> {
             if s.edge < 3.0 {
                 v.uv[1] = s.kind;
             }
-            // Paving does not sink in.
-            let soft = 1.0 - 0.85 * smoothstep(0.6, 0.9, v.color[0] as f32 / 255.0);
+            let soft = crate::ground::soft(v.color[0] as f32 / 255.0);
             v.position[1] += s.rise * soft;
             let up = v.normal[1].max(0.05);
             let lean = |k: usize, step: usize| v.normal[k] / up + (rise(here - step) - rise(here + step)) * soft / (2.0 * part as f32);
@@ -2626,6 +2625,7 @@ fn woods(land: &Land, felled: &BTreeSet<i64>, mown: &[crate::draw::Mown], k: Key
 mod tests {
     use super::*;
     use crate::recipe::Recipe;
+    use mote_crowd::{STEP, TILE};
 
     const SMALL: &str = r##"{"size": 8000, "bands": [{"name": "hills", "at": 0.5, "height": 300, "relief": 150, "woods": 0.5, "trees": [["spruce", 1], ["beech", 1]], "names": ["Upper"]}],
         "houses": [{"name": "hut", "width": 9, "depth": 7, "height": 4}], "trees": [{"name": "spruce", "height": 15, "width": 5, "pointed": true, "evergreen": true, "color": "#2f4a2e"}, {"name": "beech", "height": 14, "width": 8, "color": "#4a6a2f"}],
@@ -2644,6 +2644,45 @@ mod tests {
         assert_eq!((m.vertices[0].shade[1], m.vertices[0].tangent[3]), (0, 1.0));
         assert_eq!((m.vertices[1].shade[1], m.vertices[1].tangent[3]), (30, 2.0));
         assert_eq!(m.chunks.len(), 1);
+    }
+
+    /// Whoever walks on a road stands on it as it is drawn, also where wheels have worn it down.
+    #[test]
+    fn feet_stand_on_the_worn_road() {
+        let land = Land::new(Recipe::parse(SMALL).unwrap(), 7);
+        let village = land.network.sites[0].at;
+        let chunk = (village / CHUNK as f64).floor();
+        let corner = chunk * CHUNK as f64;
+        let c = (chunk.x as i32, chunk.y as i32);
+        let feet = land.tiles(c, &land.walked(c), None);
+        let across = (TILE / STEP) as usize;
+        let none = BTreeSet::new();
+        let size = CELLS as i32;
+        let (mut worn, mut off) = (0, 0.0f32);
+        for i in 0..(CHUNK / size).pow(2) {
+            let k = (size, c.0 * CHUNK / size + i % (CHUNK / size), c.1 * CHUNK / size + i / (CHUNK / size));
+            let drawn = tile(&land, k, Gone { hidden: &none, down: &none }, &[], &BTreeMap::new()).ground;
+            let n = CELLS + 1;
+            // The points inside squares cut finer; at the sides of the tile there are walls below the ground.
+            for v in &drawn.vertices[n * n..] {
+                let [x, y, z] = v.position;
+                let at = DVec2::new(k.1 as f64, k.2 as f64) * size as f64 + DVec2::new(x as f64, z as f64);
+                let inside = |v: f32| v > 0.5 && v < size as f32 - 0.5 && v % STEP as f32 == 0.0;
+                if !inside(x) || !inside(z) {
+                    continue;
+                }
+                let q = at - corner;
+                let t = (q / TILE as f64).floor();
+                let g = &feet[t.x as usize + t.y as usize * (CHUNK / TILE) as usize].1;
+                let r = (q - t * TILE as f64) / STEP as f64;
+                assert!(r.x < across as f64 && r.y < across as f64);
+                let h = g.heights[r.x as usize + r.y as usize * mote_crowd::HEIGHTS];
+                worn += (land.ways(at - 1.0, at + 1.0, true).at(at).map_or(0.0, |s| s.rise) < -0.1) as usize;
+                off = off.max((h - y).abs());
+            }
+        }
+        assert!(worn > 20, "only {worn} points on worn roads");
+        assert!(off < 0.03, "feet are {off} m off the ground");
     }
 
     /// Nothing of the walls under a tile's sides stands up out of the ground where a road has worn it down.
