@@ -503,7 +503,12 @@ impl Recipe {
         }
         if !self.flora.is_empty() {
             let bytes = read(&self.flora).ok_or_else(|| format!("flora: there is no file {} beside the recipe", self.flora))?;
-            self.wild = Some(Arc::new(crate::flora::Flora::read(&bytes).map_err(|e| format!("flora: {}: {e}", self.flora))?));
+            let mut flora = crate::flora::Flora::read(&bytes).map_err(|e| format!("flora: {}: {e}", self.flora))?;
+            if !flora.shapes.is_empty() {
+                let bytes = read(&flora.shapes).ok_or_else(|| format!("flora: there is no file {} beside the recipe", flora.shapes))?;
+                flora.shape(&bytes).map_err(|e| format!("flora: {}: {e}", flora.shapes))?;
+            }
+            self.wild = Some(Arc::new(flora));
         }
         for k in 0..self.islands.len() {
             let i = &self.islands[k];

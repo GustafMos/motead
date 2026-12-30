@@ -91,6 +91,24 @@ pub struct Flora {
     pub share: f32,
     /// Their order is their number in the shader, so new ones belong at the end.
     pub species: Vec<Species>,
+    /// A JSON file beside the recipe with modelled plants, see [`Shape`]: lists of them by the name of the species. A species
+    /// without any is drawn as cards.
+    #[serde(default)]
+    pub shapes: String,
+    /// What that file holds, by the number of the species.
+    #[serde(skip)]
+    pub forms: Vec<Vec<Shape>>,
+}
+
+/// A modelled plant, one unit high, which stands on 0 with y up.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shape {
+    /// Eight whole numbers for each: its place times 1000, its normal times 100, a number for the shader from 0 to 99 that
+    /// tells what it is a part of, and how much light comes there, 0 to 100.
+    pub vertices: Vec<i16>,
+    /// Triangles close by, farther off, and for far away.
+    pub levels: [Vec<u32>; 3],
 }
 impl Flora {
     pub fn read(bytes: &[u8]) -> Result<Flora, String> {
@@ -107,6 +125,26 @@ impl Flora {
             }
         }
         Ok(f)
+    }
+    /// Take the modelled plants from the file `shapes` names.
+    pub fn shape(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let mut all: std::collections::BTreeMap<String, Vec<Shape>> = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        for (name, shapes) in &all {
+            for s in shapes {
+                let many = s.vertices.len() / 8;
+                if s.vertices.len() % 8 != 0 || s.levels.iter().any(|l| l.len() % 3 != 0 || l.iter().any(|i| *i as usize >= many)) {
+                    return Err(format!("{name}: every vertex has 8 numbers, and every triangle 3 vertices that exist"));
+                }
+                if s.vertices.chunks_exact(8).any(|v| !(0..100).contains(&v[6]) || !(0..=100).contains(&v[7])) {
+                    return Err(format!("{name}: the part must be from 0 to 99 and the light from 0 to 100"));
+                }
+            }
+        }
+        self.forms = self.species.iter().map(|s| all.remove(&s.name).unwrap_or_default()).collect();
+        match all.into_keys().next() {
+            Some(name) => Err(format!("there is no species {name}")),
+            None => Ok(()),
+        }
     }
 }
 

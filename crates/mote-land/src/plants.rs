@@ -135,6 +135,35 @@ impl Field<'_> {
             v.shade[1..].copy_from_slice(&[byte(high / 4.0), byte((rise.x * 0.25) + 128.0 / 255.0), byte((rise.y * 0.25) + 128.0 / 255.0)]);
         }
     }
+    /// One of the modelled forms of a wild plant, scaled to its height. A `flat` one follows the slope. Its vertices have
+    /// numbers from [`crate::crops::MODELLED`] on in `uv.x`, and the rest of it is their part, below 1.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn shape(&mut self, at: DVec2, turn: f32, high: f32, flat: bool, color: [u8; 4], own: u32, forms: &[crate::flora::Shape]) {
+        use crate::crops::MODELLED;
+        let form = &forms[(own / MODELLED) as usize % forms.len()];
+        let (sin, cos) = libm::sincosf(turn);
+        let rise = self.s.rise(at);
+        let foot = Vec3::new((at.x - self.corner.x) as f32, self.s.value(&self.s.height, at) - 0.02 * high, (at.y - self.corner.y) as f32);
+        let round = |x: f32, y: f32, z: f32| Vec3::new(x * cos - z * sin, y, x * sin + z * cos);
+        let number = ((own % MODELLED + MODELLED) * 2) as f32;
+        let first = self.b.v.len() as u32;
+        for v in form.vertices.chunks_exact(8) {
+            let [x, y, z, a, b, c, part, light] = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| v[i] as f32 / if i < 3 { 1000.0 } else { 100.0 });
+            let mut p = round(x, y, z) * high;
+            if flat {
+                p.y += rise.dot(Vec2::new(p.x, p.z));
+            }
+            let up = y.clamp(0.0, 1.0);
+            let mut v = vertex(foot + p, round(a, b, c).normalize_or(Vec3::Y), Vec2::new(number + part, up), color);
+            v.shade[0] = byte(light * if flat { 1.0 } else { lerp(0.5, 1.0, smoothstep(0.0, 0.6, up)) });
+            self.b.v.push(v);
+        }
+        self.stands(form.vertices.len() / 8, high, rise);
+        self.b.idx.extend(form.levels[0].iter().map(|i| first + i));
+        for (simple, level) in self.simple.iter_mut().zip(&form.levels[1..]) {
+            simple.extend(level.iter().map(|i| first + i));
+        }
+    }
     /// One frond of a fern: up from the root, and over.
     fn frond(&mut self, at: DVec2, turn: f32, long: f32, color: [u8; 4], own: u32) {
         let (sin, cos) = libm::sincosf(turn);
@@ -346,7 +375,10 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
                     continue;
                 }
                 let high = rng.range(kind.high.0, kind.high.1);
-                if kind.flat {
+                let forms = wild.forms.get(p.kind).map_or(&[][..], Vec::as_slice);
+                if !forms.is_empty() {
+                    f.shape(at, rng.range(0.0, 6.28), high, kind.flat, ink, rng.next() as u32, forms);
+                } else if kind.flat {
                     f.lying(at, rng.range(0.0, 6.28), high * kind.wide, high, ink, rng.next() as u32);
                 } else {
                     f.pair(at, rng.range(0.0, 6.28), high * kind.wide, high, rng.range(0.2, 0.45), ink, rng.next() as u32);
@@ -618,8 +650,9 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
         // A few of each. They are seen in every season, whoever places them knows when.
         low(&format!("wild_{}", kind.name), &|f| (0..5).for_each(|i| {
             let high = lerp(kind.high.0, kind.high.1, (i * 2 % 5) as f32 / 4.0);
+            let forms = recipe.wild.as_ref().and_then(|w| w.forms.get(k)).map_or(&[][..], Vec::as_slice);
             let (at, turn, ink) = (DVec2::from_angle(i as f64 * 1.26) * high as f64 * kind.wide as f64 * if i == 0 { 0.0 } else { 0.42 }, i as f32 * 1.7, [k as u8, 0, 240, sort::WILD * 17]);
-            if kind.flat { f.lying(at, turn, high * kind.wide, high, ink, i * 13 + 2) } else { f.pair(at, turn, high * kind.wide, high, 0.3, ink, i * 13 + 2) }
+            if !forms.is_empty() { f.shape(at, turn, high, kind.flat, ink, i * 13 + 2, forms) } else if kind.flat { f.lying(at, turn, high * kind.wide, high, ink, i * 13 + 2) } else { f.pair(at, turn, high * kind.wide, high, 0.3, ink, i * 13 + 2) }
         }));
     }
     let half = std::f32::consts::PI;
