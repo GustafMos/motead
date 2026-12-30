@@ -109,6 +109,17 @@ pub struct Shape {
     pub vertices: Vec<i16>,
     /// Triangles close by, farther off, and for far away.
     pub levels: [Vec<u32>; 3],
+    /// The vertices that the second and third level need, and those levels with them, for squares that are farther off.
+    #[serde(skip)]
+    pub far: (Vec<i16>, [Vec<u32>; 2]),
+}
+impl Shape {
+    fn part(&mut self) {
+        let used: std::collections::BTreeSet<u32> = self.levels[1..].iter().flatten().copied().collect();
+        let new: std::collections::BTreeMap<u32, u32> = used.iter().zip(0..).map(|(i, n)| (*i, n)).collect();
+        let vertices = used.iter().flat_map(|i| self.vertices[*i as usize * 8..][..8].iter().copied()).collect();
+        self.far = (vertices, [1, 2].map(|k| self.levels[k].iter().map(|i| new[i]).collect()));
+    }
 }
 impl Flora {
     pub fn read(bytes: &[u8]) -> Result<Flora, String> {
@@ -140,6 +151,7 @@ impl Flora {
                 }
             }
         }
+        all.values_mut().flatten().for_each(Shape::part);
         self.forms = self.species.iter().map(|s| all.remove(&s.name).unwrap_or_default()).collect();
         match all.into_keys().next() {
             Some(name) => Err(format!("there is no species {name}")),
@@ -274,6 +286,9 @@ mod tests {
         f.shape(format!(r#"{{"mint": [{{"vertices": [{CORNERS}], "levels": [[0,1,2],[0,1,2],[]]}}]}}"#).as_bytes()).unwrap();
         assert!(f.forms[0].is_empty());
         assert_eq!(f.forms[1][0].vertices.len(), 24);
+        f.shape(format!(r#"{{"mint": [{{"vertices": [{CORNERS}, {CORNERS}], "levels": [[0,1,2],[3,4,5],[]]}}]}}"#).as_bytes()).unwrap();
+        let far = &f.forms[1][0].far;
+        assert_eq!((far.0.len(), &far.1[0]), (24, &vec![0, 1, 2]), "only what is seen from afar");
     }
 
     #[test]

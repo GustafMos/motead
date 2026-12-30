@@ -100,6 +100,8 @@ pub(crate) struct Field<'a> {
     pub corner: DVec2,
     /// Triangles of the modelled plants once more, simpler and simplest, see `crops.rs`.
     pub simple: [Vec<u32>; 2],
+    /// It is near enough to need the finest wild plants.
+    pub near: bool,
 }
 impl Field<'_> {
     /// Two cards from one root that lean apart, so that they are seen from above too.
@@ -147,7 +149,8 @@ impl Field<'_> {
         let round = |x: f32, y: f32, z: f32| Vec3::new(x * cos - z * sin, y, x * sin + z * cos);
         let number = ((own % MODELLED + MODELLED) * 2) as f32;
         let first = self.b.v.len() as u32;
-        for v in form.vertices.chunks_exact(8) {
+        let (vertices, levels) = if self.near { (&form.vertices, form.levels.each_ref()) } else { (&form.far.0, [&form.far.1[0], &form.far.1[0], &form.far.1[1]]) };
+        for v in vertices.chunks_exact(8) {
             let [x, y, z, a, b, c, part, light] = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| v[i] as f32 / if i < 3 { 1000.0 } else { 100.0 });
             let mut p = round(x, y, z) * high;
             if flat {
@@ -158,9 +161,9 @@ impl Field<'_> {
             v.shade[0] = byte(light * if flat { 1.0 } else { lerp(0.5, 1.0, smoothstep(0.0, 0.6, up)) });
             self.b.v.push(v);
         }
-        self.stands(form.vertices.len() / 8, high, rise);
-        self.b.idx.extend(form.levels[0].iter().map(|i| first + i));
-        for (simple, level) in self.simple.iter_mut().zip(&form.levels[1..]) {
+        self.stands(vertices.len() / 8, high, rise);
+        self.b.idx.extend(levels[0].iter().map(|i| first + i));
+        for (simple, level) in self.simple.iter_mut().zip(&levels[1..]) {
             simple.extend(level.iter().map(|i| first + i));
         }
     }
@@ -205,7 +208,7 @@ pub(crate) fn turf(land: &Land, corner: DVec2, size: f64, mown: &[crate::draw::M
     let seed = land.seed;
     let step = 2.0;
     let s = &land.surface(corner - step, step, (size / step) as usize + 3, crate::ground::For::Sight);
-    let mut f = Field { b: Build::default(), s, corner, simple: Default::default() };
+    let mut f = Field { b: Build::default(), s, corner, simple: Default::default(), near: true };
     let houses: Vec<_> = land.near_houses.within(corner, corner + size).into_iter().map(|i| land.houses[i as usize]).collect();
     let works = land.built();
     let built = |p: DVec2| mown.iter().any(|m| m.0.distance(p) < m.1) || houses.iter().any(|h| h.distance(p) < 0.4) || works.has_floor(p, 0.4);
@@ -248,10 +251,11 @@ pub(crate) fn turf(land: &Land, corner: DVec2, size: f64, mown: &[crate::draw::M
     f.b
 }
 
-/// The low plants of a square with this corner.
-pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &[crate::draw::Mown], thin: &crate::draw::Thin) -> Option<std::sync::Arc<mote_model::Mesh>> {
+/// The low plants of a square with this corner, `near` with the finest wild ones.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &[crate::draw::Mown], thin: &crate::draw::Thin, near: bool) -> Option<std::sync::Arc<mote_model::Mesh>> {
     let seed = land.seed;
-    let mut f = Field { b: Build::default(), s, corner, simple: Default::default() };
+    let mut f = Field { b: Build::default(), s, corner, simple: Default::default(), near };
     let houses: Vec<_> = land.near_houses.within(corner, corner + size).into_iter().map(|i| land.houses[i as usize]).collect();
     let mown: Vec<_> = mown.iter().filter(|m| m.0.clamp(corner, corner + size).distance(m.0) < m.1).collect();
     let works = land.built();
@@ -631,7 +635,7 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
     let flat = Surface::level(DVec2::splat(-8.0), 2.0, 9);
     let mut out = vec![];
     let mut low = |name: &str, make: &dyn Fn(&mut Field)| {
-        let mut f = Field { b: Build::default(), s: &flat, corner: DVec2::ZERO, simple: Default::default() };
+        let mut f = Field { b: Build::default(), s: &flat, corner: DVec2::ZERO, simple: Default::default(), near: true };
         make(&mut f);
         out.push((name.to_string(), f.b));
     };
@@ -707,7 +711,7 @@ mod tests {
             for i in 0..s.height.len() {
                 s.height[i] = rise.dot(Vec2::new((i % s.n) as f32, (i / s.n) as f32) * 2.0 - 8.0);
             }
-            let mut f = Field { b: Build::default(), s: &s, corner: DVec2::ZERO, simple: Default::default() };
+            let mut f = Field { b: Build::default(), s: &s, corner: DVec2::ZERO, simple: Default::default(), near: true };
             for turn in 0..12 {
                 f.card(DVec2::new(1.0, -1.0), turn as f32 * 0.52, 0.6, 0.35, 0.85, [128; 4], turn);
                 f.frond(DVec2::ZERO, turn as f32 * 0.52, 0.8, [128; 4], turn);

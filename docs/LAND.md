@@ -276,7 +276,8 @@ by the name of the kind, and each plant takes one of its list:
 
 A plant stands on 0 with y up and is one unit high; `high` sizes it. Every vertex is eight whole numbers: its place times 1000, its
 normal times 100, a number from 0 to 99 for the part it belongs to, and how much light comes there from 0 to 100. `levels` are
-three lists of triangles that share these vertices: close by, farther off, far away. The shader gets the same alpha, kind and season
+three lists of triangles that share these vertices: close by, farther off, far away. The first is only used within 48 m of the camera,
+so put everything that is small into it: the other two decide how much memory a wide view takes. The shader gets the same alpha, kind and season
 as for cards. For a modelled plant `uv.x` is 2048 or more. Its whole part is twice the number of the plant, and its
 fraction is the part, so that `fract(uv.x) * 100` can pick a colour. `uv.y` is the height from 0 to 1.
 
