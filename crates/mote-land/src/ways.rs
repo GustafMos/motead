@@ -4,6 +4,7 @@
 //! junction is round and nothing in it says which of them was there first.
 
 use crate::bins::to_line;
+use crate::built::Built;
 use crate::noise::{lerp, smoothstep};
 use mote_core::glam::DVec2;
 
@@ -46,6 +47,8 @@ struct Line {
 #[derive(Default)]
 pub struct Ways {
     lines: Vec<Line>,
+    /// Decks that a game lays over them. No wheel wears down the ground there, nor right before them, or a step would remain.
+    pub(crate) decks: Vec<Built>,
 }
 
 impl Ways {
@@ -88,10 +91,15 @@ impl Ways {
         }
         let road = (sum > 0.0).then(|| (-MELTS * libm::logf(sum), kind / sum, deep / sum)).map(|(d, k, w)| (if least > 30.0 { least } else { d }, k, w));
         match (road, rails) {
-            (Some((edge, kind, deep)), r) if r.is_none_or(|r| edge < r) => Some(Spot { edge, kind, rise: profile(edge) * deep }),
+            (Some((edge, kind, deep)), r) if r.is_none_or(|r| edge < r) => Some(Spot { edge, kind, rise: profile(edge) * deep * self.open(p) }),
             (_, Some(r)) => Some(Spot { edge: r, kind: 2.0, rise: 0.0 }),
             _ => None,
         }
+    }
+
+    /// 0 on a deck, 1 from three metres beside it.
+    fn open(&self, p: DVec2) -> f32 {
+        self.decks.iter().map(|d| smoothstep(0.3, 3.0, d.distance(p))).fold(1.0, f32::min)
     }
 }
 
@@ -125,5 +133,10 @@ mod tests {
             assert!((at(&w, x, z).edge - at(&w, x + 0.02, z).edge).abs() < 0.03);
         }
         assert_eq!(w.at(DVec2::new(0.0, 60.0)), None);
+        // On a deck and at its end the road is as high as the deck, and a little way before it worn as ever.
+        let before = at(&w, -10.0, 0.0).rise;
+        w.decks.push(Built::Deck { at: DVec2::new(-20.0, 0.0), half: DVec2::new(5.0, 4.0), along: DVec2::X, y: 0.0 });
+        assert!(at(&w, -16.0, 0.0).rise == 0.0 && at(&w, -15.0, 0.0).rise == 0.0 && before < -0.1);
+        assert_eq!(at(&w, -10.0, 0.0).rise, before);
     }
 }
