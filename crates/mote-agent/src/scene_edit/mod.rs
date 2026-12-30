@@ -786,7 +786,9 @@ impl Editor {
         let get = |i: usize, d: f64| slot.get(i).and_then(Json::as_f64).unwrap_or(d) as f32;
         let mut c = [get(0, 0.0), get(1, 0.0), get(2, 0.0), get(3, 0.0), get(4, 1.0)];
         f(&mut c);
-        *slot = json!(c);
+        // How it leans stays.
+        let lean = slot.as_array().into_iter().flatten().skip(5).cloned();
+        *slot = c.into_iter().map(|v| json!(v)).chain(lean).collect();
         self.set(s, "instances", list.into())
     }
 
