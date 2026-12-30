@@ -726,7 +726,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // Down to the hip, where front and back meet: ending at the waist it would hang in the air on a coat without a belt.
         let (a, b) = (vec3(arms[0].0.x * 0.62, nape.y, 0.0), vec3(-0.13 * u, waist, 0.0));
         let n = vec3(a.y - b.y, b.x - a.x, 0.0).normalize();
-        pieces.push(Piece { f: Box::new(move |q| (outer(q) - 0.007 * u).max((q - a).dot(n).abs() - 0.017 * u).max(waist - 0.27 * u - q.y).max(q.x.abs() - if q.y < waist { far + 0.05 * u } else { arms[0].0.x })), lo: tlo, hi: thi, step: step * 0.8, color: lin(c), paint: plain(), hang: Hang::Skin(5) });
+        // Deeper than the body, or the outer side of the strap is cut away where a coat is thickest.
+        pieces.push(Piece { f: Box::new(move |q| (outer(q) - 0.009 * u).max((q - a).dot(n).abs() - 0.017 * u).max(waist - 0.27 * u - q.y).max(q.x.abs() - if q.y < waist { far + 0.05 * u } else { arms[0].0.x })), lo: tlo - Vec3::Z * 0.05 * u, hi: thi + Vec3::Z * 0.05 * u, step: step * 0.8, color: lin(c), paint: plain(), hang: Hang::Skin(5) });
     }
     if let Some(c) = &k.armband {
         bands.push(pieces.len());
