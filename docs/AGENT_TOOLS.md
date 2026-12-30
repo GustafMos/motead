@@ -67,7 +67,7 @@ Ask about the running game: what it is now in words (`state`), what can be done 
 
 ### state
 
-`op`: `state`. What the game is now, in words: every scripted node and body with where it is and its script's fields, groups, user data and the text on screen. Ask this before taking a picture; pictures are for how it looks.
+`op`: `state`. What the game is now, in words: every scripted node and body with where it is and its script's fields (those that hold something first), groups, user data and the text on screen. A script with a method `string GetStateForAgents()` says there in its own words what matters, instead of its fields. Ask this before taking a picture; pictures are for how it looks.
 
 | parameter | type | |
 |---|---|---|
@@ -628,7 +628,8 @@ The project's files: check everything for mistakes, run tests, get a one-page ma
 | parameter | type | |
 |---|---|---|
 | `full` | bool | List all nodes and files instead of counting the plain ones. |
-| `max` | int | Most lines; default 250. |
+| `files` | string | Instead: one line per script file whose path or first comment has this, with its length and that comment. |
+| `max` | int | Most lines; default 250, with `files` 100. |
 
 ```json
 {}
@@ -640,7 +641,7 @@ The project's files: check everything for mistakes, run tests, get a one-page ma
 
 | parameter | type | |
 |---|---|---|
-| `words` | string, required | Words that must all be in the line; upper and lower case do not matter. `Player.Jump` alone shows the code of that method. |
+| `words` | string, required | Words of the line, best all of them: if no line has all, those with most are listed. Upper and lower case do not matter. `Player.Jump` alone shows the code of that method. |
 | `file` | string | Only files whose path has this, such as `scripts/` or `Player`. |
 | `max` | int | Most lines; default 60. |
 

@@ -11,6 +11,9 @@ const TELLING: [&str; 3] = ["script", "groups", "document"];
 
 fn map(s: &mut Session, a: &Args) -> Result<Reply, String> {
     let w = &s.game.world;
+    if !a.text("files").is_empty() {
+        return script_files(w, a.text("files"), a.count("max", 100));
+    }
     let files = w.assets.list();
     let text = |f: &str| w.assets.read(f).and_then(|b| String::from_utf8(b.to_vec()).ok()).unwrap_or_default();
     let st = &w.settings;
@@ -90,15 +93,23 @@ fn map(s: &mut Session, a: &Args) -> Result<Reply, String> {
     let classes = w.host().map(|h| h.classes()).unwrap_or_default();
     let code: Vec<(String, String)> = files.iter().filter(|f| f.ends_with(".cs")).map(|f| (f.clone(), text(f))).collect();
     let mut lines = vec![];
+    // Files of classes that are written in several of them.
+    let mut parts: Vec<(String, Vec<&str>)> = vec![];
     for c in &classes {
+        let own: Vec<&str> = code.iter().filter(|(_, t)| declares_part(t, &c.name)).map(|(f, _)| f.as_str()).collect();
+        // Of a class in several files, the one with its name speaks for it.
+        let named = format!("scripts/{}.cs", c.name);
+        let main = if own.len() > 1 { own.iter().find(|f| **f == named).copied() } else { None };
+        let file = main.unwrap_or(&c.file);
         let mut l = format!("{} : {}", c.name, c.base);
-        if c.file != format!("scripts/{}.cs", c.name) {
-            l += &format!("  {}", c.file);
+        if file != named {
+            l += &format!("  {file}");
         }
         let on = users.get(&c.name).cloned().unwrap_or_default();
         l += &if on.is_empty() { "  (on no node of a scene)".to_string() } else { format!("  on {}{}", on.iter().take(4).cloned().collect::<Vec<_>>().join(", "), if on.len() > 4 { format!(" +{}", on.len() - 4) } else { String::new() }) };
-        if !c.doc.is_empty() {
-            l += &format!("\n    {}", c.doc.lines().next().unwrap_or(""));
+        let doc = if own.len() > 1 { main.map(|m| about(&text(m))).unwrap_or_default() } else { c.doc.lines().next().unwrap_or("").to_string() };
+        if !doc.is_empty() {
+            l += &format!("\n    {}", show::cut(&doc, 160));
         }
         if !c.exports.is_empty() {
             l += &format!("\n    exports {}", c.exports.iter().map(|e| format!("{}={}", e.name, e.default.as_f64().map_or_else(|| compact(&e.default), show::num))).collect::<Vec<_>>().join(" "));
@@ -107,15 +118,36 @@ fn map(s: &mut Session, a: &Args) -> Result<Reply, String> {
             l += &format!("\n    signals {}", c.signals.iter().map(|m| format!("{}{}", m.name, m.ty)).collect::<Vec<_>>().join(" "));
         }
         let names = |t: &str| t.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == c.name);
-        let refs: Vec<&str> = code.iter().filter(|(f, t)| *f != c.file && names(t)).map(|(f, _)| f.rsplit('/').next().unwrap().trim_end_matches(".cs")).collect();
+        let refs: Vec<&str> = code.iter().filter(|(f, t)| *f != c.file && !own.contains(&f.as_str()) && names(t)).map(|(f, _)| stem(f)).collect();
         if !refs.is_empty() {
-            l += &format!("\n    used by {}", refs.join(", "));
+            l += &format!("\n    used by {}", some(&refs, 12));
+        }
+        if own.len() > 1 {
+            l += &format!("\n    written in {} files, listed under SCRIPT FILES", own.len());
+            parts.push((c.name.clone(), own));
         }
         lines.push(l);
     }
-    let known: Vec<&str> = classes.iter().map(|c| c.file.as_str()).collect();
-    lines.extend(code.iter().filter(|(f, _)| !known.contains(&f.as_str())).map(|(f, t)| format!("{f}  {} lines, no node class{}", t.lines().count(), if classes.is_empty() { " loaded" } else { "" })));
+    let in_parts: std::collections::BTreeSet<&str> = parts.iter().flat_map(|p| p.1.iter().copied()).collect();
+    let known: Vec<&str> = classes.iter().map(|c| c.file.as_str()).chain(in_parts.iter().copied()).collect();
+    let rest: Vec<&(String, String)> = code.iter().filter(|(f, _)| !known.contains(&f.as_str())).collect();
+    let line = |f: &str, t: &str| format!("{f}  {} lines  {}", t.lines().count(), show::cut(&about(t), 90));
+    lines.extend(rest.iter().take(SPELLED).map(|(f, t)| line(f, t)));
+    let mut files_of = vec![];
+    for (name, own) in &parts {
+        files_of.push(format!("{name}, {} files:", own.len()));
+        files_of.extend(wrap(own.iter().map(|f| stem(f))));
+    }
+    if rest.len() > SPELLED {
+        lines.push(format!("+{} more files without a node class, listed under SCRIPT FILES", rest.len() - SPELLED));
+        files_of.push("other classes:".into());
+        files_of.extend(wrap(rest[SPELLED..].iter().map(|(f, _)| stem(f))));
+    }
+    if !files_of.is_empty() {
+        files_of.push("What each says about itself: map files=<part of a name or of that line>".into());
+    }
     section("SCRIPTS (scripts/Name.cs, if no other file is told)", lines);
+    section("SCRIPT FILES", files_of);
     section("SCENES (what runs, listens or is an instance)", scene_lines);
 
     section("INTERFACE", files.iter().filter(|f| f.ends_with(".html") || f.ends_with(".css")).map(|f| {
@@ -151,6 +183,78 @@ fn map(s: &mut Session, a: &Args) -> Result<Reply, String> {
     section("OTHER FILES", other.into_iter().map(|((d, e), n)| if n.len() > 12 && !full { format!("{d}/  {} .{e}, such as {}", n.len(), n[..4].join(" ")) } else { format!("{d}/  {}", n.join(" ")) }).collect());
     let lines: Vec<String> = out.lines().map(str::to_string).collect();
     Ok(show::lines(lines, a.count("max", 250), "raise `max`").into())
+}
+
+/// Most script files that the map spells out one by one.
+const SPELLED: usize = 40;
+
+/// One line for each script file whose path or first comment has `part`.
+fn script_files(w: &World, part: &str, max: usize) -> Result<Reply, String> {
+    let part_low = part.to_lowercase();
+    let lines: Vec<String> = w.assets.list().iter().filter(|f| f.ends_with(".cs")).filter_map(|f| {
+        let t = String::from_utf8(w.assets.read(f)?.to_vec()).ok()?;
+        let l = format!("{f}  {} lines  {}", t.lines().count(), show::cut(&about(&t), 120));
+        l.to_lowercase().contains(&part_low).then_some(l)
+    }).collect();
+    if lines.is_empty() {
+        return Err(format!("no script has `{part}` in its path or first comment; `search {part}` looks inside"));
+    }
+    Ok(show::lines(lines, max, "say more of the name, or raise `max`").into())
+}
+
+/// What a script says about itself: its first comment, as one sentence.
+fn about(t: &str) -> String {
+    let mut out = String::new();
+    for l in t.lines().map(str::trim) {
+        let Some(c) = l.strip_prefix("//") else {
+            if out.is_empty() {
+                continue;
+            }
+            break;
+        };
+        let c = c.trim_start_matches('/').replace("<summary>", "").replace("</summary>", "");
+        let c = c.trim();
+        if !c.is_empty() {
+            out += if out.is_empty() { "" } else { " " };
+            out += c;
+        }
+        if let Some(end) = out.find(". ") {
+            out.truncate(end + 1);
+            break;
+        }
+        if l.ends_with("</summary>") {
+            break;
+        }
+    }
+    out
+}
+
+/// Whether this file holds a part of the class.
+fn declares_part(t: &str, class: &str) -> bool {
+    t.match_indices("partial class ").any(|(i, m)| t[i + m.len()..].split(|c: char| !c.is_alphanumeric() && c != '_').next() == Some(class))
+}
+
+fn stem(f: &str) -> &str {
+    f.rsplit('/').next().unwrap().trim_end_matches(".cs")
+}
+
+fn some(names: &[&str], most: usize) -> String {
+    if names.len() <= most {
+        return names.join(", ");
+    }
+    format!("{} +{}", names[..most].join(", "), names.len() - most)
+}
+
+/// Names side by side, in lines of about 100 characters.
+fn wrap<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for n in names {
+        match out.last_mut().filter(|l| l.len() + n.len() < 100) {
+            Some(l) => *l += &format!(" {n}"),
+            None => out.push(format!("  {n}")),
+        }
+    }
+    out
 }
 
 /// Line of a script that declares a field, given in any spelling.
@@ -191,7 +295,7 @@ fn code(files: &[(String, String)], class: &str, name: &str) -> Vec<String> {
 /// method, or the node.
 fn search(s: &mut Session, a: &Args) -> Result<Reply, String> {
     let w = &s.game.world;
-    let words: Vec<String> = a.text("words").split_whitespace().map(str::to_string).collect();
+    let mut words: Vec<String> = a.text("words").split_whitespace().map(str::to_string).collect();
     if words.is_empty() {
         return Err("`words` is empty".into());
     }
@@ -200,7 +304,15 @@ fn search(s: &mut Session, a: &Args) -> Result<Reply, String> {
     let rank = |f: &str| ["cs", "scene", "toml", "html", "css", "json", "wgsl", "test"].iter().position(|e| f.rsplit('.').next() == Some(e));
     let mut list: Vec<String> = w.assets.list().into_iter().filter(|f| rank(f).is_some() && f.contains(only)).collect();
     list.sort_by_key(|f| rank(f));
-    let files: Vec<(String, String)> = list.into_iter().filter_map(|f| Some((f.clone(), String::from_utf8(w.assets.read(&f)?.to_vec()).ok()?))).collect();
+    let read = |list: Vec<String>| -> Vec<(String, String)> { list.into_iter().filter_map(|f| Some((f.clone(), String::from_utf8(w.assets.read(&f)?.to_vec()).ok()?))).collect() };
+    let mut files = read(list);
+    // `search jump speed`: a second word without a path lands in `file`. If that finds nothing, it was a word.
+    if !only.is_empty() && !only.contains(['/', '.']) && lines(&files, &words, false).is_empty() {
+        words.push(only.to_string());
+        let mut all: Vec<String> = w.assets.list().into_iter().filter(|f| rank(f).is_some()).collect();
+        all.sort_by_key(|f| rank(f));
+        files = read(all);
+    }
     let max = a.count("max", 60);
     if let [one] = &words[..] {
         if let Some((class, name)) = one.trim_end_matches("()").split_once('.') {
@@ -215,10 +327,41 @@ fn search(s: &mut Session, a: &Args) -> Result<Reply, String> {
     if out.is_empty() {
         out = lines(&files, &words, false);
     }
+    // Nowhere all of them: the lines with most of them.
+    if out.is_empty() && words.len() > 1 {
+        for n in (1..words.len()).rev() {
+            let some: Vec<Vec<String>> = subsets(&words, n);
+            let mut found: Vec<(usize, Vec<String>)> = some.into_iter().map(|w| lines(&files, &w, true)).zip(0..).map(|(l, i)| (i, l)).filter(|(_, l)| !l.is_empty()).collect();
+            if found.is_empty() {
+                continue;
+            }
+            let sets = subsets(&words, n);
+            let share = (max / found.len()).max(5);
+            out.push(format!("no line has all of {}; lines with {n} of them:", words.join(" ")));
+            for (i, l) in found.drain(..) {
+                out.push(format!("WITH {}", sets[i].join(" ")));
+                out.extend(show::lines(l, share, "search these words alone").lines().map(str::to_string));
+            }
+            break;
+        }
+    }
     if out.is_empty() {
         return Err(format!("no line of the project has {}{}", words.iter().map(|w| format!("`{w}`")).collect::<Vec<_>>().join(" and "), if words.len() > 1 { "; try one of them" } else { "" }));
     }
     Ok(show::lines(out, max, "use more words, or `file=scripts/`").into())
+}
+
+/// All choices of `n` of the words, at most 6.
+fn subsets(words: &[String], n: usize) -> Vec<Vec<String>> {
+    let words = &words[..words.len().min(8)];
+    let mut out = vec![];
+    for bits in 0u32..1 << words.len() {
+        if bits.count_ones() as usize == n {
+            out.push(words.iter().enumerate().filter(|(i, _)| bits & (1 << i) != 0).map(|x| x.1.clone()).collect());
+        }
+    }
+    out.truncate(6);
+    out
 }
 
 /// Where a word begins in a line: also `Speed` in `JumpSpeed` and `speed` in `jump_speed`.
@@ -308,7 +451,7 @@ pub static COMMANDS: &[Command] = &[
     Command {
         name: "map",
         tool: "project",
-        params: &[p("full", "bool", "List all nodes and files instead of counting the plain ones."), p("max", "int", "Most lines; default 250.")],
+        params: &[p("full", "bool", "List all nodes and files instead of counting the plain ones."), p("files", "string", "Instead: one line per script file whose path or first comment has this, with its length and that comment."), p("max", "int", "Most lines; default 250, with `files` 100.")],
         doc: "The project on one page: settings, input, scripts with what they do, exports, signals and who uses them, the nodes that matter in each scene, interface, tests, other files. Read it first in a project you do not know.",
         example: "{}",
         run: map,
@@ -316,7 +459,7 @@ pub static COMMANDS: &[Command] = &[
     Command {
         name: "search",
         tool: "project",
-        params: &[p("words", "string!", "Words that must all be in the line; upper and lower case do not matter. `Player.Jump` alone shows the code of that method."), p("file", "string", "Only files whose path has this, such as `scripts/` or `Player`."), p("max", "int", "Most lines; default 60.")],
+        params: &[p("words", "string!", "Words of the line, best all of them: if no line has all, those with most are listed. Upper and lower case do not matter. `Player.Jump` alone shows the code of that method."), p("file", "string", "Only files whose path has this, such as `scripts/` or `Player`."), p("max", "int", "Most lines; default 60.")],
         doc: "Where something is written: lines of scripts, scenes, settings, interface, data and tests with their class and method or node.",
         example: r#"{"words": "jump"}"#,
         run: search,
