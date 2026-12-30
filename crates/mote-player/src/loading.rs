@@ -51,6 +51,8 @@ struct Shared {
     beat: AtomicU64,
     beats: AtomicU64,
     calm: AtomicU64,
+    /// Something is still being loaded.
+    busy: AtomicBool,
     /// Milliseconds without a sign that mean something. More than [`SILENCE`] where every frame takes long.
     patience: AtomicU64,
     shown: AtomicBool,
@@ -75,7 +77,7 @@ pub struct Loading {
 impl Loading {
     /// `files` opens the project's files on the thread that draws.
     pub fn start(guest: Guest, files: impl FnOnce() -> Option<Rc<dyn AssetSource>> + Send + 'static) -> Loading {
-        let shared = Arc::new(Shared { start: Instant::now(), beat: 0.into(), beats: 0.into(), calm: 0.into(), patience: SILENCE.into(), shown: true.into(), hidden: false.into(), stop: false.into(), told: Default::default() });
+        let shared = Arc::new(Shared { start: Instant::now(), beat: 0.into(), beats: 0.into(), calm: 0.into(), busy: false.into(), patience: SILENCE.into(), shown: true.into(), hidden: false.into(), stop: false.into(), told: Default::default() });
         let s = shared.clone();
         let thread = std::thread::Builder::new().name("loading".into()).spawn(move || run(guest, files, &s)).ok();
         shared.shown.store(thread.is_some(), Relaxed);
@@ -91,6 +93,7 @@ impl Loading {
         let usual = s.patience.load(Relaxed) as f64 * 0.9 + (seconds * 1000.0).min(5000.0) * 5.0 * 0.1;
         s.patience.store((usual as u64).max(SILENCE), Relaxed);
         s.hidden.store(hidden, Relaxed);
+        s.busy.store(!ready, Relaxed);
         s.calm.store(if ready && seconds < QUICK { s.calm.load(Relaxed) + 1 } else { 0 }, Relaxed);
     }
     /// Whether it hides the game now.
@@ -185,7 +188,10 @@ fn run(guest: Guest, files: impl FnOnce() -> Option<Rc<dyn AssetSource>>, s: &Sh
             }
             continue;
         };
-        if beats > *before {
+        if s.busy.load(Relaxed) {
+            // It goes on, however long: a game that is shown half loaded would stop again and again.
+            (*before, *behind) = (beats, None);
+        } else if beats > *before {
             behind.get_or_insert(now);
         }
         let slow = behind.is_some_and(|b| now - b > MOST) && beats >= *before + FRAMES;

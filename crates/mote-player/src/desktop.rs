@@ -150,6 +150,9 @@ struct App {
     failed: Option<String>,
 }
 
+/// Milliseconds of loading between two signs of life, while the loading screen hides the game.
+const LOAD: u64 = 100;
+
 /// Everything that exists while the window is open.
 struct View {
     window: Arc<Window>,
@@ -245,8 +248,8 @@ impl App {
         let recipes = Recipes::new(&s, loading.is_some());
         let mut bar = (0, 0);
         if let Some(l) = &loading {
-            let bodies = renderer.bodies_waiting(&game.world);
-            bar = recipes.prepare(&game, &mut renderer, l, bodies);
+            let loads = renderer.loads_waiting(&game.world);
+            bar = recipes.prepare(&game, &mut renderer, l, loads);
             // What the lists did not know is made beside the game, never in front of the player.
             renderer.set_background(true);
         }
@@ -615,7 +618,8 @@ impl View {
         found.into_iter().for_each(|e| self.play.input(e));
         self.sound();
         let hidden = self.hidden();
-        let covered = self.wait(seconds, hidden);
+        let (covered, more) = self.wait(seconds, hidden);
+        self.play.covered = covered;
         if !hidden && !covered && !self.play.is_scripted() {
             let level = self.painter.draws(seconds, self.play.session.game.world.detail);
             if let Some(g) = &mut self.play.gauge {
@@ -625,7 +629,7 @@ impl View {
                 r.detail = mote_render::Detail::LEVELS[level];
             }
         }
-        match self.play.frame(seconds, !hidden) {
+        match self.play.frame(seconds, !hidden && !more) {
             Ok(()) => self.problem = None,
             Err(e) => {
                 // The system may take a surface away at any time; a new one usually works.
@@ -644,23 +648,26 @@ impl View {
         }
     }
 
-    /// Sign of life for the loading screen. While it hides the game, that loads what nobody saw yet. Whether it does.
-    fn wait(&mut self, seconds: f64, hidden: bool) -> bool {
-        let Some(l) = &self.loading else { return false };
+    /// Sign of life for the loading screen. While it hides the game, that loads what nobody saw yet. Whether it
+    /// does, and whether there is more to load: until then no picture is needed.
+    fn wait(&mut self, seconds: f64, hidden: bool) -> (bool, bool) {
+        let Some(l) = &self.loading else { return (false, false) };
         let covered = l.is_shown();
         let s = &mut self.play.session;
-        let more = covered && s.renderer.as_mut().is_some_and(|r| r.prepare_body(&s.game.world));
+        let left = s.renderer.as_mut().filter(|_| covered).map_or(0, |r| r.load(&s.game.world, LOAD));
+        let more = left > 0;
         if !covered {
             self.bar = (0, 0);
-        } else if more && self.bar.0 < self.bar.1 {
-            self.bar.0 += 1;
+        } else if more || self.bar.1 > 0 {
+            // The world may ask for more on the way; the bar never goes back.
+            self.bar = (self.bar.1.saturating_sub(left).max(self.bar.0), self.bar.1.max(left));
             l.tell("", self.bar.0, self.bar.1);
         }
         l.beat(seconds, !more, hidden);
         if let Some(r) = &s.renderer {
             self.recipes.keep(r, seconds);
         }
-        covered
+        (covered, more)
     }
 
     /// Also after a restart, which makes a new, silent game.

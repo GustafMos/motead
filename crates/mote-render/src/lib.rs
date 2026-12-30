@@ -401,14 +401,31 @@ impl Renderer {
     pub fn pipelines_waiting(&self) -> usize {
         self.e.pass3d.waiting()
     }
-    /// How many bodies of crowds [`Renderer::prepare_body`] has still to load.
-    pub fn bodies_waiting(&self, w: &World) -> usize {
-        self.e.meshes.bodies_waiting(w)
+    /// How many steps [`Renderer::load`] still has: files of models and meshes, and bodies of crowds.
+    pub fn loads_waiting(&self, w: &World) -> usize {
+        mote_model::needs(w).len() + self.e.meshes.bodies_waiting(w)
     }
-    /// Load the next body of a crowd that nobody saw yet, so that its first unit does not make a picture late. False when all are there.
-    pub fn prepare_body(&mut self, w: &World) -> bool {
+    /// Load what no picture showed yet, for about so many milliseconds: first the files of all models and meshes, on
+    /// all cores of the processor, then the bodies of crowds, so that their first unit does not make a picture late.
+    /// Gives how many steps are left.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load(&mut self, w: &World, milliseconds: u64) -> usize {
+        let begun = std::time::Instant::now();
+        let late = || begun.elapsed().as_millis() as u64 >= milliseconds;
+        let needs = mote_model::needs(w);
+        let mut read = 0;
+        for some in needs.chunks(16) {
+            mote_model::ahead(w, some);
+            read += some.len();
+            if late() {
+                break;
+            }
+        }
         let Engine { sh, meshes, .. } = &mut self.e;
-        meshes.next_body(w, sh)
+        if read == needs.len() {
+            while !late() && meshes.next_body(w, sh) {}
+        }
+        needs.len() - read + meshes.bodies_waiting(w)
     }
 
     pub fn set_vsync(&mut self, on: bool) {
