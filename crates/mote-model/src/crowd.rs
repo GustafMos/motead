@@ -25,6 +25,8 @@ pub struct Step {
     /// Metres that one round of the move covers; none when it does not walk.
     pub stride: Option<f32>,
     rate: f32,
+    /// All units are at the same moment who have walked as far.
+    together: bool,
 }
 
 /// Moves by what the feet do. Several of one kind are spread over the units.
@@ -181,8 +183,8 @@ impl Cast {
         for v in if let Value::List(l) = v { l } else { one } {
             let empty = BTreeMap::new();
             let more = v.as_map().unwrap_or(&empty);
-            if let Some(k) = more.keys().find(|k| !matches!(k.as_str(), "move" | "speed" | "rate" | "loop" | "stride")) {
-                problems.push(format!("moves: a move has `{k}`; there are only move, speed, rate, loop and stride"));
+            if let Some(k) = more.keys().find(|k| !matches!(k.as_str(), "move" | "speed" | "rate" | "loop" | "stride" | "legs" | "together")) {
+                problems.push(format!("moves: a move has `{k}`; there are only move, speed, rate, loop, stride, legs and together"));
             }
             match self.step(more.get("move").unwrap_or(v).as_str(), walks, more) {
                 Ok(i) => out.push(i),
@@ -202,6 +204,7 @@ impl Cast {
         if part.is_some() && !(walks && model.human.is_ok()) {
             return Err(format!("`stride` of `{name}` shortens the steps of a person who walks or runs, and this is something else"));
         }
+        let legs = more.get("legs").map(Value::as_f32).filter(|l| *l > 0.0);
         if let Ok(human) = &model.human {
             let own = model.animations.iter().any(|a| a.name == name);
             let read = own.then(|| Move::record(name, clip.length, &model.nodes, &model.order, human, |t| model.sample(name, t)));
@@ -216,6 +219,10 @@ impl Cast {
                     clip = model.shorter(name, human, m, part);
                     stride = stride.map(|s| s * part);
                 }
+                if let Some(legs) = legs {
+                    clip = model.as_on_legs(name, human, m, legs / (human.leg * size));
+                    stride = Some(m.pace * legs * m.seconds).filter(|s| *s > 0.0);
+                }
             }
         }
         if model.human.is_err() && walks {
@@ -227,13 +234,14 @@ impl Cast {
         if let Some(v) = more.get("speed") {
             stride = Some(v.as_f32() * clip.length).filter(|s| *s > 0.0);
         }
+        let together = more.get("together").is_some_and(Value::as_bool);
         if let Some(v) = more.get("loop") {
             loops = v.as_bool();
         }
         if walks && stride.is_none() {
             return Err(format!("no foot of `{name}` stays on the ground, so give the speed in metres per second that fits it: {{\"move\": \"{name}\", \"speed\": 1.4}}"));
         }
-        self.steps.push(Step { name: name.into(), clip, loops: loops || walks, stride, rate: more.get("rate").map_or(1.0, Value::as_f32) });
+        self.steps.push(Step { name: name.into(), clip, loops: loops || walks, stride, rate: more.get("rate").map_or(1.0, Value::as_f32), together });
         Ok(self.steps.len() - 1)
     }
 
@@ -355,7 +363,7 @@ impl Cast {
         let s = &self.steps[i];
         let len = s.clip.length;
         // Units stand and walk each in their own rhythm.
-        let own = (mix(u.id) & 0xffff) as f32 / 65536.0;
+        let own = if s.together { 0.0 } else { (mix(u.id) & 0xffff) as f32 / 65536.0 };
         let round = |t: f64| (t / len.max(1e-3) as f64 + own as f64).rem_euclid(1.0) as f32 * len;
         let t = if fixed && u.age.is_finite() {
             let t = u.age * s.rate;

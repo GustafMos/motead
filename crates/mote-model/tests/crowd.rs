@@ -51,6 +51,16 @@ fn feet_stay_where_they_are_put() {
 }
 
 #[test]
+fn a_move_can_go_by_the_metres_alone() {
+    let (cast, problems) = Cast::new(robot(), &json(r#"{"0": {"stand": "idle", "walk": {"move": "walk", "together": true}}, "1": {"stand": "idle", "walk": "walk"}}"#), 0.0, 1.0);
+    assert!(problems.is_empty(), "{problems:?}");
+    let at = |id, pose, walked| cast.show(&Unit { id, pose, walked, speed: 1.0, ..UNIT }, &mut None, 1.0, 1, 0.0).0 .1;
+    assert_eq!((at(1, 0, 0.0), at(2, 0, 0.0)), (0, 0));
+    assert_eq!(at(1, 0, 0.3), at(2, 0, 0.3));
+    assert_ne!(at(1, 1, 0.3), at(2, 1, 0.3), "else each has its own rhythm");
+}
+
+#[test]
 fn units_share_poses_and_fade_between_moves() {
     let (cast, problems) = Cast::new(robot(), &json(r#"{"0": {"stand": "idle", "walk": "walk"}, "3": "wave"}"#), 0.0, 1.0);
     assert!(problems.is_empty(), "{problems:?}");

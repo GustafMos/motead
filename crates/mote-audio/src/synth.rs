@@ -21,6 +21,10 @@ enum Wave {
     Saw,
     Triangle,
     Noise,
+    /// A sum of sines, one for each entry of `partials`.
+    Harmonics,
+    /// A plucked string.
+    String,
 }
 
 /// A checked synth map with presets and defaults filled in.
@@ -40,6 +44,10 @@ pub struct Patch {
     release: f64,
     duty: f64,
     vibrato: (f64, f64),
+    vibrato_delay: f64,
+    partials: Vec<f32>,
+    /// Frequencies where the body of an instrument makes partials louder: (hertz, how much).
+    formants: Vec<(f64, f32)>,
     detune: f64,
     fm: (f64, f64),
     noise: f32,
@@ -114,6 +122,19 @@ impl Patch {
             Value::Int(_) | Value::Float(_) if (0.001..=100.0).contains(&x.as_f64()) => Ok(x.as_f64()),
             x => Err(format!("synth.arp holds frequency factors such as [1, 1.25, 1.5], got {}", x.to_json())),
         });
+        let partials = get("partials");
+        let partials = partials.as_list().iter().map(|x| match x {
+            Value::Int(_) | Value::Float(_) if (0.0..=4.0).contains(&x.as_f64()) => Ok(x.as_f64() as f32),
+            x => Err(format!("synth.partials holds the loudness of each harmonic, 0..4, such as [1, 0.5, 0.3], got {}", x.to_json())),
+        });
+        let formants = get("formants");
+        let formants = formants.as_list().iter().map(|x| {
+            let pair: Vec<f64> = x.as_list().iter().map(Value::as_f64).collect();
+            match pair[..] {
+                [hz, gain] if (20.0..=20_000.0).contains(&hz) && (0.0..=16.0).contains(&gain) => Ok((hz, gain as f32)),
+                _ => Err(format!("synth.formants holds [hertz, strength] pairs such as [[500, 1], [2800, 0.7]], got {}", x.to_json())),
+            }
+        });
         let p = Patch {
             wave: match get("wave").as_str() {
                 "sine" => Wave::Sine,
@@ -121,7 +142,9 @@ impl Patch {
                 "saw" => Wave::Saw,
                 "triangle" => Wave::Triangle,
                 "noise" => Wave::Noise,
-                w => return Err(format!("synth.wave must be sine, square, saw, triangle or noise, got `{w}`")),
+                "harmonics" => Wave::Harmonics,
+                "string" => Wave::String,
+                w => return Err(format!("synth.wave must be sine, square, saw, triangle, noise, harmonics or string, got `{w}`")),
             },
             freq: num("freq", 1.0, 20_000.0)?,
             freq_end: num("freq_end", 0.0, 20_000.0)?,
@@ -136,6 +159,9 @@ impl Patch {
             release: num("release", 0.0, MAX_SECONDS)?,
             duty: num("duty", 0.0, 1.0)?.clamp(0.02, 0.98),
             vibrato,
+            vibrato_delay: num("vibrato_delay", 0.0, MAX_SECONDS)?,
+            partials: partials.take(64).collect::<Result<_, _>>()?,
+            formants: formants.take(8).collect::<Result<_, _>>()?,
             detune: num("detune", -2400.0, 2400.0)?,
             fm,
             noise: num("noise", 0.0, 1.0)? as f32,
@@ -239,11 +265,14 @@ impl Patch {
     /// This patch alone, without layers and echo, at gain 1.
     fn voice(&self, pitch: f64, gate: Option<f64>) -> Vec<f32> {
         let n = libm::ceil(self.dry_seconds(gate) * RATE as f64) as usize;
-        let rate = (RATE as usize * OVER) as f64;
+        // Harmonics and strings are made once per output sample: they have no jumps to round, and long
+        // chords of them are rendered while the game runs.
+        let over = if matches!(self.wave, Wave::Harmonics | Wave::String) { 1 } else { OVER };
+        let rate = (RATE as usize * over) as f64;
         let fir = decimator();
         // The filter looks half its length ahead, so the sound is not delayed.
         let lead = TAPS / OVER / 2;
-        let mut line = vec![0.0f32; TAPS + (n + lead) * OVER];
+        let mut line = vec![0.0f32; TAPS + (n + lead) * over];
         let mut env = Envelope::new(self, gate);
         let glide = if self.freq_time > 0.0 { self.freq_time } else { self.dry_seconds(gate) };
         let bend = if self.freq_end > 0.0 { libm::log(self.freq_end / self.freq) } else { 0.0 };
@@ -265,13 +294,15 @@ impl Patch {
         let mut rng = self.seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x2545_f491_4f6c_dd1d;
         let (mut p1, mut p2, mut pm, mut noise) = (0.0f64, 0.0f64, 0.0f64, 0.0f32);
         let mut base = self.freq * pitch;
+        let mut tone = Tone::new(self, base);
         for i in 0..n {
             let t = i as f64 / RATE as f64;
             if i % 16 == 0 {
                 let mid = t + 8.0 / RATE as f64;
                 base = self.freq * pitch * libm::exp(bend * (mid / glide).min(1.0));
                 if self.vibrato.1 > 0.0 {
-                    base *= 1.0 + self.vibrato.1 * libm::sin(std::f64::consts::TAU * self.vibrato.0 * mid);
+                    let grown = if self.vibrato_delay > 0.0 { ((mid - self.vibrato_delay) / 0.3).clamp(0.0, 1.0) } else { 1.0 };
+                    base *= 1.0 + grown * self.vibrato.1 * libm::sin(std::f64::consts::TAU * self.vibrato.0 * mid);
                 }
                 if self.low_pass > 0.0 {
                     lp.set(self.low_pass * libm::exp(sweep * (mid / self.dry_seconds(gate)).min(1.0)) / rate, self.resonance);
@@ -284,7 +315,7 @@ impl Patch {
             }
             let step = f.clamp(0.1, 22_000.0) / rate;
             let e = env.next();
-            for o in 0..OVER {
+            for o in 0..over {
                 let mut s1 = step;
                 if self.fm.1 > 0.0 {
                     // Frequency modulation; its index follows the envelope, so bells mellow as they fade.
@@ -296,7 +327,9 @@ impl Patch {
                     }
                 }
                 let mut x = 0.0;
-                if self.wave != Wave::Noise {
+                if let Some(t) = &mut tone {
+                    x = t.next(step);
+                } else if self.wave != Wave::Noise {
                     p1 += s1;
                     p1 -= p1.floor();
                     x = self.osc(p1, s1);
@@ -326,8 +359,11 @@ impl Patch {
                 if self.drive > 0.0 {
                     x = saturate(x * drive) * undrive;
                 }
-                line[TAPS + i * OVER + o] = x;
+                line[TAPS + i * over + o] = x;
             }
+        }
+        if over == 1 {
+            return line[TAPS..TAPS + n].to_vec();
         }
         (0..n)
             .map(|i| {
@@ -344,7 +380,80 @@ impl Patch {
             Wave::Saw => (2.0 * p - 1.0) as f32 - blep(p, step),
             // Remove the constant part that comes with uneven duty.
             Wave::Square => (if p < self.duty { 1.0 } else { -1.0 }) + blep(p, step) - blep((p + 1.0 - self.duty).fract(), step) - (2.0 * self.duty - 1.0) as f32,
-            Wave::Noise => 0.0,
+            Wave::Noise | Wave::Harmonics | Wave::String => 0.0,
+        }
+    }
+}
+
+/// The waves that keep a state of their own.
+enum Tone {
+    /// One round of the sum of all harmonics, made once, and the phase in it.
+    Harmonics(Vec<f32>, f64),
+    /// A delay line of one period that loses a little on the way round.
+    String(Vec<f32>, usize),
+}
+
+impl Tone {
+    fn new(p: &Patch, f: f64) -> Option<Tone> {
+        let mut rng = p.seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x1234_5678_9abc_def1;
+        let mut roll = move || {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            (rng >> 40) as f32 / (1u32 << 24) as f32
+        };
+        match p.wave {
+            Wave::Harmonics => {
+                let mut h: Vec<(f32, f64)> = vec![];
+                for (i, a) in p.partials.iter().enumerate() {
+                    let at = f * (i + 1) as f64;
+                    if at > RATE as f64 * 0.45 {
+                        break;
+                    }
+                    let body: f32 = p.formants.iter().map(|(hz, gain)| {
+                        let off = (libm::log2(at / hz) / 0.35) as f32;
+                        gain * libm::expf(-off * off)
+                    }).sum();
+                    h.push((a * (1.0 + body), roll() as f64));
+                }
+                // As loud whatever the number of harmonics.
+                let all = h.iter().map(|x| x.0 * x.0).sum::<f32>().sqrt().max(1e-6);
+                h.iter_mut().for_each(|x| x.0 *= 0.6 / all);
+                const ROUND: usize = 2048;
+                let table = (0..=ROUND).map(|k| {
+                    let at = k as f64 / ROUND as f64;
+                    h.iter().enumerate().map(|(i, (a, start))| a * sin_turn(at * (i + 1) as f64 + start)).sum()
+                });
+                Some(Tone::Harmonics(table.collect(), 0.0))
+            }
+            Wave::String => {
+                // Half a sample is added by the averaging on the way round.
+                let size = ((RATE as f64 / f - 0.5).round() as usize).max(2);
+                let mut last = 0.0;
+                let line = (0..size).map(|_| {
+                    last += (roll() * 2.0 - 1.0 - last) * 0.55;
+                    last
+                });
+                Some(Tone::String(line.collect(), 0))
+            }
+            _ => None,
+        }
+    }
+
+    fn next(&mut self, step: f64) -> f32 {
+        match self {
+            Tone::Harmonics(table, phase) => {
+                *phase = (*phase + step).fract();
+                let x = *phase * (table.len() - 1) as f64;
+                let (i, t) = (x as usize, x.fract() as f32);
+                table[i] + (table[i + 1] - table[i]) * t
+            }
+            Tone::String(line, at) => {
+                let x = line[*at];
+                line[*at] = 0.498 * (x + line[(*at + 1) % line.len()]);
+                *at = (*at + 1) % line.len();
+                x
+            }
         }
     }
 }
