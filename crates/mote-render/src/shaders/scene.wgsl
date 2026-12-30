@@ -547,39 +547,63 @@ fn dreamt() -> f32 {
 /// They breathe and sway and never travel, so that they are not taken for the smoke of a fire. They hang in the line of
 /// sight and not on what is below them, so nothing shows through, no roof and no street. The fourth number is how thick
 /// they are there.
+///
+/// Seen from above they lie in a plane. Towards the horizon that plane would be drawn out into flat bands, and above it
+/// there is none, so there they rise into a wide bowl around the camera.
 fn unknown(at: vec3<f32>) -> vec4<f32> {
     let eye = g.camera.xyz + g.origin.xyz;
     let ray = at - eye;
     let t = g.camera.w;
-    let far = clamp((g.shroud_more.z + 14.0 - eye.y) / min(ray.y, -0.02 * length(ray.xz) - 0.001), 0.0, 60.0);
-    let p = eye.xz + ray.xz * far;
+    let flat_ = max(length(ray.xz), 1e-3);
+    let falls = -ray.y / flat_;
+    // From close over the clouds, or from within them, there would be nothing but one flat color.
+    let high = max(eye.y - g.shroud_more.z - 14.0, 12.0);
+    // How much of the plane is left: all of it where the ray falls at 18 degrees and more.
+    let plane = smoothstep(0.06, 0.32, falls);
+    let wall = (80.0 + high / 0.32) / sqrt(1.0 + min(falls, 0.0) * min(falls, 0.0));
+    let away = mix(wall, high / max(falls, 0.06), plane);
+    let p = eye.xz + ray.xz / flat_ * away;
+    // Metres above the plane. The noise goes on in that direction too, or everything would be drawn out upwards.
+    let up = select(high - falls * away, 0.0, plane >= 1.0);
     let q = p + vec2<f32>(sin(t * 0.11 + p.y * 0.013), cos(t * 0.083 + p.x * 0.011)) * 5.0;
-    let soft = noise3(vec3<f32>(q.x * 0.012, t * 0.03, q.y * 0.012)) * 0.6 + noise3(vec3<f32>(q.x * 0.029 + 5.0, t * 0.045, q.y * 0.029)) * 0.3 + noise3(vec3<f32>(q.x * 0.071 + 11.0, t * 0.05, q.y * 0.071)) * 0.1;
+    let soft = noise3(vec3<f32>(q.x * 0.012, up * 0.012 + t * 0.03, q.y * 0.012)) * 0.6 + noise3(vec3<f32>(q.x * 0.029 + 5.0, up * 0.029 + t * 0.045, q.y * 0.029)) * 0.3 + noise3(vec3<f32>(q.x * 0.071 + 11.0, up * 0.071 + t * 0.05, q.y * 0.071)) * 0.1;
     let thick = smoothstep(0.22, 0.78, soft);
     let dark = g.shroud_dark.rgb;
     // On top the color pales, as mist does under an evening sky.
     let pale = mix(dark, vec3<f32>(dot(dark, vec3<f32>(0.2, 0.6, 0.2))), 0.25);
     var c = mix(dark * 1.45, pale * 3.3, thick * thick) * (0.93 + 0.07 * sin(t * 0.35 + soft * 9.0));
     // Here and there a breath of rose, as far as there is color at all.
-    let rose = smoothstep(0.45, 0.85, noise3(vec3<f32>(q.x * 0.008 + 70.0, t * 0.02, q.y * 0.008)));
+    let rose = smoothstep(0.45, 0.85, noise3(vec3<f32>(q.x * 0.008 + 70.0, up * 0.008 + t * 0.02, q.y * 0.008)));
     c += max(dark.b - dark.r, 0.0) * vec3<f32>(0.5, 0.1, 0.09) * rose * thick;
     let lights = g.shroud_more.w;
     if lights > 0.0 {
         // A night sky: the billows deepen to indigo, slow veils cross them, and small lights come and go.
-        let veil = noise3(vec3<f32>(q.x * 0.006 + 40.0, t * 0.02, q.y * 0.022 + soft * 1.4));
+        let veil = noise3(vec3<f32>(q.x * 0.006 + 40.0, up * 0.022 + t * 0.02, q.y * 0.022 + soft * 1.4));
         let ribbon = exp(-pow((veil - 0.55) * 7.0, 2.0));
         var night = c * vec3<f32>(0.8, 0.72, 0.95) + dark * vec3<f32>(1.2, 2.6, 2.4) * ribbon;
-        let cell = floor(p * 0.22);
-        let h = hash3(vec3<f32>(cell.x, 5.0, cell.y));
-        if h > 0.86 {
-            let star = vec2<f32>(hash3(vec3<f32>(cell.x, 9.0, cell.y)), hash3(vec3<f32>(cell.y, 2.0, cell.x))) * 0.6 + 0.2;
-            let d = length(fract(p * 0.22) - star);
-            let twinkle = pow(0.5 + 0.5 * sin(t * (0.5 + h) + h * 60.0), 3.0);
-            night += vec3<f32>(0.55, 0.68, 1.0) * max(dark.b, 0.006) * 14.0 * exp(-d * d * 300.0) * (0.25 + 0.75 * twinkle);
+        // In the bowl they keep to the direction, as stars do: in the plane they would be drawn out into dashes.
+        let lie = smoothstep(0.6, 1.0, plane);
+        var light = 0.0;
+        if lie > 0.0 { light += small_light(p * 0.22, 0.0) * lie; }
+        if lie < 1.0 {
+            let around = vec2<f32>(atan2(ray.z, ray.x), atan2(ray.y, flat_)) * 240.0 / 6.2831853;
+            light += small_light(around, 240.0) * (1.0 - lie);
         }
+        night += vec3<f32>(0.55, 0.68, 1.0) * max(dark.b, 0.006) * 14.0 * light;
         c = mix(c, night, lights);
     }
     return vec4<f32>(c, thick);
+}
+/// The small lights of a night, one in some cells of a grid. Where `turn` is not 0, the grid closes after so many cells.
+fn small_light(at: vec2<f32>, turn: f32) -> f32 {
+    var cell = floor(at);
+    if turn > 0.0 { cell.x -= floor(cell.x / turn) * turn; }
+    let h = hash3(vec3<f32>(cell.x, 5.0, cell.y));
+    if h <= 0.86 { return 0.0; }
+    let star = vec2<f32>(hash3(vec3<f32>(cell.x, 9.0, cell.y)), hash3(vec3<f32>(cell.y, 2.0, cell.x))) * 0.6 + 0.2;
+    let d = length(fract(at) - star);
+    let twinkle = pow(0.5 + 0.5 * sin(g.camera.w * (0.5 + h) + h * 60.0), 3.0);
+    return exp(-d * d * 300.0) * (0.25 + 0.75 * twinkle);
 }
 /// Lays the shroud over a light value `c` of a surface with this color and normal.
 fn shrouded(c: vec3<f32>, albedo: vec3<f32>, n: vec3<f32>, at: vec3<f32>) -> vec3<f32> {

@@ -110,8 +110,17 @@ fn chase_sense_and_stale_ids() {
     }
     let d = at(&mut w, &a).distance(at(&mut w, &b));
     assert!((0.6..1.0).contains(&d), "{d}");
+    assert!((call(&mut w, "walked", &[a.clone()]).as_f32() - (8.0 - d)).abs() < 0.1);
     assert_eq!(state(&mut w, &a) & 2, 2);
     assert_eq!(call(&mut w, "near", &[v(9.5, 2.5), 3.0.into()]).as_list(), [b.clone(), a.clone()]);
+    call(&mut w, "stop", &[a.clone()]);
+    call(&mut w, "face", &[a.clone(), v(9.5, 2.5)]);
+    for _ in 0..60 {
+        w.step(vec![]);
+    }
+    let yaw = call(&mut w, "yaw", &[a.clone()]).as_f32();
+    let way = (v(9.5, 2.5).as_vec3() - at(&mut w, &a)).normalize();
+    assert!(way.dot(Vec3::new(-yaw.sin(), 0.0, -yaw.cos())) > 0.99, "{yaw} {way}");
     call(&mut w, "remove", &[b.clone()]);
     let c = call(&mut w, "add", &[v(9.5, 0.5), 1.into()]);
     assert_ne!(b, c);

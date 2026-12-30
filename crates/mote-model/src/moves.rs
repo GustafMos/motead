@@ -97,6 +97,38 @@ impl Move {
         Move { name: name.into(), seconds, loops, travel, pace, keys, turns, hips }
     }
 
+    /// The same move as on legs `part` times as long: the hips as high over the ground and the feet as far below them.
+    /// For what has one height for everybody, such as a saddle. Knees bend or stretch as they must.
+    pub fn as_on_legs(&self, part: f32) -> Move {
+        let mut m = self.clone();
+        m.travel *= part;
+        m.pace *= part;
+        m.hips.iter_mut().for_each(|h| *h = Vec3::new(h.x * part, (1.0 + h.y) * part - 1.0, h.z * part));
+        for l in &LEGS {
+            let half = |bone: usize, k: usize| self.turn(bone, k).map(|q| q * Vec3::NEG_Y * 0.5);
+            let new: Option<Vec<[Quat; 2]>> = (0..self.keys).map(|k| {
+                let (thigh, shin) = (half(l[0], k)?, half(l[1], k)?);
+                let was = thigh + shin;
+                let to = (was * part).clamp_length(0.3, 0.999);
+                let (way, along) = (to.normalize(), to.length() / 2.0);
+                let knee = (thigh - way * thigh.dot(way)).try_normalize().unwrap_or(Vec3::Z);
+                let new = way * along + knee * (0.25 - along * along).max(0.0).sqrt();
+                let a = Quat::from_rotation_arc((thigh * 2.0).normalize(), new.normalize());
+                let b = Quat::from_rotation_arc((shin * 2.0).normalize(), (to - new).normalize());
+                Some([a * self.turn(l[0], k)?, b * self.turn(l[1], k)?])
+            }).collect();
+            let Some(new) = new else { continue };
+            for i in 0..2 {
+                let t = &mut m.turns[l[i]];
+                t.clear();
+                for q in new.iter().map(|q| q[i]) {
+                    t.push(if t.last().is_some_and(|p: &Quat| p.dot(q) < 0.0) { -q } else { q });
+                }
+            }
+        }
+        m
+    }
+
     /// The same walk or run with shorter steps: `part` of the way in the same time. Feet stay on the
     /// ground, knees lift less, the body bobs and leans and the arms swing less.
     pub fn shorter(&self, part: f32) -> Move {
@@ -358,6 +390,12 @@ impl Model {
     pub(crate) fn shorter(&self, name: &str, human: &Human, m: &Move, part: f32) -> Arc<Animation> {
         let mut baked = self.baked.lock().unwrap_or_else(|e| e.into_inner());
         baked.entry(format!("{name} x{part}")).or_insert_with(|| Arc::new(human.bake(self, &m.shorter(part)))).clone()
+    }
+
+    /// A move of a person as on other legs, see [`Move::as_on_legs`].
+    pub(crate) fn as_on_legs(&self, name: &str, human: &Human, m: &Move, part: f32) -> Arc<Animation> {
+        let mut baked = self.baked.lock().unwrap_or_else(|e| e.into_inner());
+        baked.entry(format!("{name} legs{part}")).or_insert_with(|| Arc::new(human.bake(self, &m.as_on_legs(part)))).clone()
     }
 
     /// Error text for an animation that does not exist.

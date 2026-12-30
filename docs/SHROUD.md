@@ -42,6 +42,7 @@ One `Shroud3D` in the scene, moved along with the place the camera looks at: it 
 `side` says whose view it is, `strength` 0 lifts it, for example while somebody looks to the horizon. `fray` is how wide the
 borders are; they waver like ink in water. `lights` turns the unknown into a night sky, with slow veils and small
 lights; a game can raise it at dusk. Put its height where the ground is, the clouds hang over it.
+Towards the horizon they rise into a wide bowl around the camera, so a low view sees billows too and no flat bands.
 
 A world that has changed since somebody knew it:
 

@@ -576,6 +576,17 @@ fn surface_shaders_and_displacement() {
     near(&i, 199, 90, [0, 255, 0], 1);
 }
 
+/// The shaders of a project may ask for the shadow of the sun, also while the ids for picking are drawn.
+#[test]
+fn a_shader_that_reads_the_sun_can_be_picked() {
+    let mut g = game("", "[Node3D] Root\n  [DirectionalLight3D] Sun\n    shadow_enabled = true\n  [Camera3D] C\n    position = [0, 0, 3]\n  [MeshInstance3D] M\n    mesh = \"quad\"\n    material = {\"transparency\": \"blend\", \"shader\": \"m.wgsl\"}\n");
+    g.files.0.borrow_mut().insert("m.wgsl".into(), b"fn surface(in: SurfaceIn, base: Surface) -> Surface {\n    var s = base;\n    s.albedo = vec3<f32>(sun_shadow(in.world_position, vec3<f32>(0.0, 1.0, 0.0), in.depth));\n    return s;\n}\n"[..].into());
+    g.draw();
+    assert_eq!(g.problems(), Vec::<String>::new());
+    let quad = g.at("M");
+    assert_eq!(g.r.pick(160.0, 90.0).unwrap(), Some(quad));
+}
+
 /// In a window somebody plays in, a shader that nobody prepared must not hold up the picture.
 #[test]
 fn pipelines_can_be_made_beside_the_game() {
@@ -1248,4 +1259,32 @@ fn fog_of_war_hides_greys_and_remembers() {
     // Unknown: the same dark clouds over everything, and never quite black.
     let u = [later, plain, once].map(|y| px(&i, x(75), y));
     for p in u { assert!(p[0].max(p[1]).max(p[2]) < 130 && p[2] > 12 && (p[0] - p[2]).abs() < 30, "{u:?}"); }
+}
+
+/// Before a level camera the clouds of the unknown are billows as well. Laid in a plane only, they had no height there:
+/// everything above the horizon was drawn out into upright stripes.
+#[test]
+fn unknown_places_above_the_horizon_have_no_stripes() {
+    let mut g = game("[window]\nwidth = 320\nheight = 240\n", r##"
+[Node3D] Main
+  [Shroud3D] Shroud
+    lights = 1
+  [MeshInstance3D] Wall
+    position = [0, 200, -200]
+    size = [900, 400, 2]
+  [Camera3D] Cam
+    position = [0, 60, 0]
+    fov = 60
+    current = true
+"##);
+    g.steps(2);
+    let i = g.draw();
+    assert_eq!(g.problems(), Vec::<String>::new());
+    let light = |x: u32, y: u32| px(&i, x, y).iter().take(3).sum::<i32>();
+    // From just over the horizon to the upper edge, in columns all over the picture.
+    let spread: Vec<i32> = (0..8).map(|c| {
+        let column: Vec<i32> = (4..112).step_by(6).map(|y| light(20 + c * 40, y)).collect();
+        column.iter().max().unwrap() - column.iter().min().unwrap()
+    }).collect();
+    assert!(spread.iter().filter(|s| **s > 12).count() >= 6, "{spread:?}");
 }

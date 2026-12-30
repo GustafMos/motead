@@ -81,6 +81,17 @@ fn people_have_the_bones_of_animation_packs() {
     assert_eq!(j["skins"].as_array().unwrap().len(), 1);
 }
 
+/// What hangs behind of a coat has bones that a move can turn; trousers need none.
+#[test]
+fn a_coat_has_bones_behind() {
+    let of = |text: &str| head(&mote_kit::build(text).unwrap());
+    let has = |j: &serde_json::Value| ["CoatBack", "LeftCoatBack", "RightCoatBack", "CoatHem", "LeftCoatHem", "RightCoatHem"].iter().filter(|n| j["nodes"].as_array().unwrap().iter().any(|x| x["name"] == **n)).count();
+    let coat = of(r##"{"kind": "person", "coat": 1.2, "triangles": 2500}"##);
+    assert_eq!(has(&coat), 6);
+    assert_eq!(coat["skins"][0]["joints"].as_array().unwrap().len() as u64, coat["accessors"][coat["skins"][0]["inverseBindMatrices"].as_u64().unwrap() as usize]["count"].as_u64().unwrap());
+    assert_eq!(has(&of(r##"{"kind": "person", "figure": "man", "triangles": 2500}"##)), 0);
+}
+
 #[test]
 fn a_missing_leg_keeps_its_bones() {
     let bones = |t: &str| head(&build(t).unwrap())["skins"][0]["joints"].as_array().unwrap().len();

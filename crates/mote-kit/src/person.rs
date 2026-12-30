@@ -212,6 +212,39 @@ struct Piece<'a> {
     hang: Hang,
 }
 
+/// Bones for what of a coat or skirt hangs behind: name, parent, and place from there for a person of 1.75 m. First
+/// a row below the seat, in the middle and at both sides, then the hem below it. They rest with their parent, so cloth
+/// moves with hips and thighs until a move turns them.
+const BEHIND: [(&str, &str, Vec3); 6] = [
+    ("CoatBack", "Hips", vec3(0.0, 0.068, -0.082)), ("LeftCoatBack", "LeftUpperLeg", vec3(0.132, 0.062, -0.164)), ("RightCoatBack", "RightUpperLeg", vec3(-0.132, 0.062, -0.164)),
+    ("CoatHem", "CoatBack", vec3(0.0, -0.112, -0.041)), ("LeftCoatHem", "LeftCoatBack", vec3(0.091, -0.214, 0.153)), ("RightCoatHem", "RightCoatBack", vec3(-0.091, -0.214, 0.153)),
+];
+
+/// Gives part of the weights of hips and thighs, `from`, to the bones behind them, which begin at `first`: how much of
+/// the hips, how much of the thighs, and how much of that goes to the hem. Four bones stay, and at rest nothing moves.
+fn lay_behind((bones, weights): ([u8; 4], [f32; 4]), from: [usize; 3], first: usize, [over, back, low]: [f32; 3]) -> ([u8; 4], [f32; 4]) {
+    let mut all: Vec<(usize, u8, f32)> = vec![];
+    for (b, w) in bones.into_iter().zip(weights) {
+        match from.iter().position(|f| *f == b as usize) {
+            Some(k) => {
+                let part = if k == 0 { over } else { back };
+                all.extend([(k, b, w * (1.0 - part)), (k, (first + k) as u8, w * part * (1.0 - low)), (k, (first + 3 + k) as u8, w * part * low)]);
+            }
+            None => all.push((3 + b as usize, b, w)),
+        }
+    }
+    all.retain(|a| a.2 > 0.0);
+    while all.len() > 4 {
+        // Into the next one that rests with the same bone.
+        let mates = |i: usize| (0..all.len()).filter(|&j| j != i && all[j].0 == all[i].0).max_by(|&a, &b| all[a].2.total_cmp(&all[b].2));
+        let Some((i, to)) = (0..all.len()).filter_map(|i| Some((i, mates(i)?))).min_by(|a, b| all[a.0].2.total_cmp(&all[b.0].2)) else { break };
+        all[to].2 += all[i].2;
+        all.remove(i);
+    }
+    let at = |i: usize| all.get(i).map_or((0, 0.0), |a| (a.1, a.2));
+    (std::array::from_fn(|i| at(i).0), std::array::from_fn(|i| at(i).1))
+}
+
 /// A coat or skirt below the hips: it falls straight down from the widest places of what it lies on.
 struct Drape {
     top: f32,
@@ -2002,7 +2035,15 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             ns.push(n);
             cs.push(if under[i] { c * 0.6 } else if matches!(piece.hang, Hang::Bone(_)) || p.y > chin { c * (0.6 + 0.4 * shade(p, n)) } else { c * (0.30 + 0.70 * shade(p, n)) });
             care.push(if p.y > chin { if rough { 0.7 } else { 1.6 } } else { 1.0 } * if edges[i].is_some() && !far_off { 3.0 } else { 1.0 });
-            ws.push(four(&hung[i * count..(i + 1) * count]));
+            let mut w = four(&hung[i * count..(i + 1) * count]);
+            if matches!(piece.hang, Hang::Skirt) && p.y < hips.y + 0.15 * u {
+                // What hangs behind has bones of its own, so that a move can spread it over the back of a horse. It
+                // begins above the seat, where a saddle is high.
+                let back = step_at(0.10 * u, -0.08 * u, p.z - hips.z);
+                let over = back * step_at(hips.y + 0.15 * u, hips.y + 0.02 * u, p.y);
+                w = lay_behind(w, ["Hips", "LeftUpperLeg", "RightUpperLeg"].map(|n| to_bone[d.bone(n)]), count, [over, back, step_at(hips.y - 0.03 * u, hips.y - 0.20 * u, p.y)]);
+            }
+            ws.push(w);
             from_skin.push(u32::MAX);
         }
         tris.extend(net::cut(&points, &quads).into_iter().filter(|t| !t.iter().all(|&i| under[i as usize])).map(|t| t.map(|i| i + first)));
@@ -2073,7 +2114,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let mut mesh = Mesh::default();
     let (mut joints, mut weights, mut ids) = (vec![], vec![], vec![]);
     let kept: Vec<usize> = (0..count).filter(|&i| to_bone[i] == i).collect();
-    let short = |b: u8| kept.iter().position(|&k| k == b as usize).unwrap_or(0) as u8;
+    let short = |b: u8| if b as usize >= count { kept.len() + b as usize - count } else { kept.iter().position(|&k| k == b as usize).unwrap_or(0) } as u8;
     for i in tris.iter().flatten().map(|&i| i as usize) {
         let p = ps[i];
         mesh.v.push(Vertex { p, n: ns[i], uv: vec2(p.x + p.z, p.y), c: cs[i] });
@@ -2105,6 +2146,14 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let from = parent.map_or(Vec3::ZERO, |p| body.rest[p]);
         s.node(names[i].0, Some(parent.map_or(root, |p| first + short(p as u8) as usize)), Mat4::from_translation(body.rest[i] - from), None);
     }
+    let mut binds: Vec<Mat4> = kept.iter().map(|&i| Mat4::from_quat(body.turn[i]) * Mat4::from_translation(-body.head[i])).collect();
+    if pieces.iter().any(|p| matches!(p.hang, Hang::Skirt)) {
+        for (name, parent, at) in BEHIND {
+            let parent = match BEHIND.iter().position(|b| b.0 == parent) { Some(i) => kept.len() + i, None => short(to_bone[d.bone(parent)] as u8) as usize };
+            s.node(name, Some(first + parent), Mat4::from_translation(at * u), None);
+            binds.push(Mat4::from_translation(-at * u) * binds[parent]);
+        }
+    }
     let m = s.mesh("body", vec![(mesh, look)]);
     s.node("body", Some(root), Mat4::IDENTITY, Some(m));
     let painted = paint::Painted { w: side_px, h: high_px, color: picture, height: vec![], rough: vec![], metal: 0.0, alpha: None, per_metre: 1.0, wraps: true };
@@ -2112,8 +2161,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let head_mesh = s.mesh("head", vec![(Mesh { v: hv }, head_look)]);
     s.node("head", Some(root), Mat4::IDENTITY, Some(head_mesh));
     let also = vec![Hung { mesh: head_mesh, bones: hw.iter().map(|w| w.0.map(short)).collect(), weights: hw.iter().map(|w| w.1).collect(), faces }];
-    let binds = kept.iter().map(|&i| Mat4::from_quat(body.turn[i]) * Mat4::from_translation(-body.head[i])).collect();
-    s.skin = Some(Skin { joints: (0..kept.len()).map(|i| first + i).collect(), bones: joints, weights, binds, faces: vec![], also });
+    s.skin = Some(Skin { joints: (0..binds.len()).map(|i| first + i).collect(), bones: joints, weights, binds, faces: vec![], also });
     Ok(s)
 }
 
