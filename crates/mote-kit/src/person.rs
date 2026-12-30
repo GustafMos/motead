@@ -1109,7 +1109,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     });
     let masked = |p: Vec3| { let q = q_of(p); k.gas_mask && q.z > -0.24 && q.y < 0.34 && p.y > lips.y - 0.18 * hs };
     // What is below a shirt and trousers or a skirt is never seen.
-    let lowest = if bare { hips.y - 0.05 * u } else { ankle + 0.03 * u };
+    let lowest = if bare { hips.y - 0.05 * u } else if k.boots && !shod { boot_top + 0.06 * u } else { ankle + 0.03 * u };
     let dressed = |i: usize| { let p = body.p[i]; p.y > lowest && (p.y < nape.y - 0.05 * u || p.y < neck.y && p.x.abs() > 0.105 * u) && (arm_share(i as u32) < 0.5 || p.y > waist && along(p) < cuff - 0.2) };
     let cover: Vec<bool> = part.clone().map(|i| cut_off(body.p[i]) > -0.005 * u || masked(body.p[i]) || dressed(i) || shod && body.p[i].y < ankle || well_under(body.p[i], if rough && body.p[i].y > chin { 0.012 } else { -0.005 } * u, usize::MAX)).collect();
     let stockings = k.stockings.as_deref().map(lin).or((bare && grown).then(|| lin("#8f7860")));
