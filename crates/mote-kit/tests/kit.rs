@@ -265,6 +265,25 @@ fn bare_shins_reach_the_feet() {
     }
 }
 
+/// The strap over a thick coat used to lose its outer side in the middle of the back, and the coat showed through.
+#[test]
+fn a_strap_crosses_the_whole_back_of_a_coat() {
+    let files = mote_core::MemoryAssets::default();
+    files.0.borrow_mut().insert("a.glb".into(), build(r##"{"kind": "person", "outfit": "farmer", "figure": "man", "age": "adult", "seed": 48, "height": 1.78, "muscle": 0.6, "weight": -0.2, "jacket": "#d8ccb0", "coat": 0.8, "vest": "#2b2430", "boots": true, "strap": "#ff0000", "triangles": 16000, "fingers": false}"##).unwrap().into());
+    let model = mote_model::parse(&files, "a.glb").unwrap();
+    let mesh = &model.meshes.iter().find(|m| m.name == "body").unwrap().parts[0].mesh;
+    for height in [1.10, 1.15, 1.20, 1.25, 1.30, 1.35] {
+        let seen: f32 = mesh.indices.chunks(3).map(|t| {
+            let v = [0, 1, 2].map(|i| &mesh.vertices[t[i] as usize]);
+            let red = v.iter().all(|v| v.color[0] > 50 && v.color[1] < v.color[0] / 10);
+            let p = v.map(|v| glam::Vec3::from(v.position));
+            let (n, y) = ((p[1] - p[0]).cross(p[2] - p[0]) / 2.0, (p[0].y + p[1].y + p[2].y) / 3.0);
+            if red && (y - height).abs() < 0.05 { (-n.z).max(0.0) } else { 0.0 }
+        }).sum();
+        assert!(seen > 0.002, "{seen} square metres of strap around {height} m");
+    }
+}
+
 /// How many corners of triangles belong to a bone more than to any other.
 fn held(model: &mote_model::Model, bone: u32) -> usize {
     let mesh = &model.meshes.iter().find(|m| m.name == "body").unwrap().parts[0].mesh;
