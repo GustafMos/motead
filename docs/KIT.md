@@ -109,8 +109,12 @@ The head is made differently, because a face shows every fault:
 | `dirt` | 0 to 1 |
 | `dead` | `true`, or 0 to 1 for how rotten. Babies and children have no blood, no sores and closed mouths, only pale skin |
 | `faces` | `true` adds the 52 face shapes of face capture (`jawOpen`, `eyeBlinkLeft` ...) as morph targets of the mesh `head` |
-| `fingers` | `false` leaves out the bones of the fingers, `"few"` keeps those of the thumb and of one finger, which the others follow: enough for a fist |
+| `tie` | a color, or `"any"`; the outfit `town` wears one, `"none"` leaves it out |
+| `fingers` | `false` leaves out the bones of the fingers, `"few"` keeps those of the thumb and of two fingers, each of which its neighbour follows: enough for a fist |
 | `triangles` | 300 to 60,000, normally 8,000. For crowds: 2,500 nearby, 1,000 further away, with `fingers` off |
+
+Hands, and arms that no sleeve covers, are made of rings round their bones and never made simpler: five fingers with five
+sides from 1,500 triangles up, nine sides from 10,000 up, and below that a thumb and the four fingers in one.
 
 Looks along +z. Bones have the names of Godot and rest in a T-pose, so every [animation pack](ANIMATION_PACKS.md) fits.
 Tried with walking, running, sitting, kneeling, crawling, aiming and the zombie moves of two packs.

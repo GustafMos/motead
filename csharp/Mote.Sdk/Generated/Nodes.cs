@@ -1120,18 +1120,22 @@ public partial class CrowdInstance3D : MeshInstance3D
     public string FarModel { get => Prop.Str(this, 28); set => Prop.Set(this, 28, value); }
     /// <summary>Height in pixels under which a unit is drawn with <c>far_model</c>. Range 0..4096. Default 90.</summary>
     public float FarPixels { get => Prop.Float(this, 29); set => Prop.Set(this, 29, value); }
+    /// <summary>A finer version of <c>model</c> with the same bones, drawn for units that are large in the picture. It is loaded when the first one is. File: glb, gltf. Default "".</summary>
+    public string CloseModel { get => Prop.Str(this, 30); set => Prop.Set(this, 30, value); }
+    /// <summary>Height in pixels above which a unit is drawn with <c>close_model</c>. Range 0..4096. Default 300.</summary>
+    public float ClosePixels { get => Prop.Float(this, 31); set => Prop.Set(this, 31, value); }
     /// <summary>Moves of the model by pose: <c>{"0": {"stand": "Idle", "walk": "Walk", "run": "Run"}, "1": "Aim"}</c>. A list of moves is spread over the units. A move can also be <c>{"move": "Walk", "speed": 1.3, "rate": 1, "loop": true}</c>; <c>speed</c> is what fits the feet, in metres per second, and is found out for people. <c>trot</c> can stand between walk and run. For people who go slower than a run was recorded, <c>stride</c> 0.4 makes its steps shorter, so that it does not look like slow motion, see docs/CROWD.md. <c>legs</c> 0.94 plays it as on legs of so many metres, for a saddle that is as high for everybody. <c>together</c> true lets it go by the metres alone, for a horse in step with it, see <c>crowd.walked</c>. Without pose 0 the usual names are looked for. Reading gives a copy; assign it again to change it. Default {}.</summary>
-    public Dictionary<string, Variant> Moves { get => Prop.Variant(this, 30).AsDictionary(); set => Prop.Set(this, 30, value); }
+    public Dictionary<string, Variant> Moves { get => Prop.Variant(this, 32).AsDictionary(); set => Prop.Set(this, 32, value); }
     /// <summary>Hands that hold something: <c>{"RightHand": {"move": "Sword_Idle", "look": 4}}</c>. Whatever the arm does, all bones below the named one stay as they are at the start of that move, for units whose <c>look</c> shares a bit. Several for one bone go in a list. Reading gives a copy; assign it again to change it. Default {}.</summary>
-    public Dictionary<string, Variant> Grips { get => Prop.Variant(this, 31).AsDictionary(); set => Prop.Set(this, 31, value); }
+    public Dictionary<string, Variant> Grips { get => Prop.Variant(this, 33).AsDictionary(); set => Prop.Set(this, 33, value); }
     /// <summary>Seconds of cross-fade between moves. Range 0..2. Default 0.2.</summary>
-    public double BlendTime { get => Prop.Double(this, 32); set => Prop.Set(this, 32, value); }
+    public double BlendTime { get => Prop.Double(this, 34); set => Prop.Set(this, 34, value); }
     /// <summary>Names of the materials of the model that take the color of the unit, separated by commas; empty for all. Default "".</summary>
-    public string Tint { get => Prop.Str(this, 33); set => Prop.Set(this, 33, value); }
+    public string Tint { get => Prop.Str(this, 35); set => Prop.Set(this, 35, value); }
     /// <summary>Degrees to turn the model by. People turn the right way by themselves, other models should look along +z. Default 0.</summary>
-    public float ModelTurn { get => Prop.Float(this, 34); set => Prop.Set(this, 34, value); }
+    public float ModelTurn { get => Prop.Float(this, 36); set => Prop.Set(this, 36, value); }
     /// <summary>Factor for the size of the model. Range 0.0001..10000. Default 1.</summary>
-    public float ModelScale { get => Prop.Float(this, 35); set => Prop.Set(this, 35, value); }
+    public float ModelScale { get => Prop.Float(this, 37); set => Prop.Set(this, 37, value); }
 }
 
 /// <summary>Draws one part of the landscape that <c>land.open</c> made, out to the horizon: fine near the camera, coarser far away. Its shader gets measures of the place instead of colors, see LAND.md.</summary>

@@ -5,6 +5,7 @@
 
 use crate::body::{Build, data};
 use crate::glb::{Hung, Look, Scene, Skin};
+use crate::hand::{self, Detail};
 use crate::maths::*;
 use crate::mesh::{Mesh, Vertex};
 use crate::near::{Finder, Near, shares};
@@ -70,6 +71,8 @@ pub struct Person {
     /// Over the left shoulder to the right hip.
     strap: Option<String>,
     armband: Option<String>,
+    /// A necktie. In the outfit `town` one is worn without being named; `"none"` leaves it out.
+    tie: Option<String>,
     gas_mask: bool,
     /// Round glasses; the color of the rims.
     glasses: Option<String>,
@@ -80,7 +83,7 @@ pub struct Person {
     dead: Dead,
     /// Adds the 52 shapes of face capture.
     faces: bool,
-    /// Bones for the fingers: all, none, or `few`, where the four fingers of a hand move as one.
+    /// Bones for the fingers: all, none, or `few`, where the four fingers of a hand move two by two.
     fingers: Fingers,
     /// About how many triangles.
     /// Colors times this, for a game that lights its people once more: 0.5 to 3.
@@ -139,7 +142,7 @@ impl Default for Person {
         Person {
             kind: String::new(), seed: 1, outfit: None, figure: None, face: None, shoulders: 0.0, chest: 0.0, waist: 0.0, hips: 0.0, age: Age::Adult, family: None, height: None, weight: None, muscle: None, features: Features::European, character: 0.7,
             skin: None, hair: None, eyes: None, hair_style: None, beard: None, shirt: None, jacket: None, vest: None, legs: None, shoes: None, boots: false, barefoot: false, sleeves: Sleeves::Long,
-            coat: 0.0, skirt: 0.0, stockings: None, hat: None, hat_style: HatStyle::Cap, scarf: None, gloves: None, pack: None, apron: None, belt: None, strap: None, armband: None, gas_mask: false, glasses: None,
+            coat: 0.0, skirt: 0.0, stockings: None, hat: None, hat_style: HatStyle::Cap, scarf: None, gloves: None, pack: None, apron: None, belt: None, strap: None, armband: None, tie: None, gas_mask: false, glasses: None,
             without: None, dirt: 0.3, dead: Dead::Is(false), faces: false, fingers: Fingers::Are(true), triangles: 8000, light: 1.0,
         }
     }
@@ -151,7 +154,7 @@ pub fn outfit(name: &str) -> Result<&'static str, Bad> {
         "worker" => r##"{"vest": "#4a4238", "legs": "#4b4a48", "shirt": "#a7a08e", "sleeves": "rolled", "hat": "#4d473c", "boots": true}"##,
         "farmer" => r##"{"shirt": "#b9ad92", "legs": "#5b4c38", "vest": "#5d4a35", "hat": "#8a7650", "hat_style": "brim", "boots": true, "dirt": 0.5}"##,
         "farmer-woman" => r##"{"figure": "woman", "shirt": "#a89f8c", "legs": "#5a4a4c", "skirt": 1.35, "apron": "#b3ab98", "hat": "#8c3f33", "hat_style": "headscarf"}"##,
-        "town" => r##"{"jacket": "#4a4a4d", "vest": "#4a4a4d", "legs": "#4a4a4d", "shirt": "#cfc8b8", "hat": "#3d3b38", "hat_style": "brim", "dirt": 0.15}"##,
+        "town" => r##"{"jacket": "#4a4a4d", "vest": "#4a4a4d", "legs": "#4a4a4d", "shirt": "#cfc8b8", "tie": "any", "hat": "#3d3b38", "hat_style": "brim", "dirt": 0.15}"##,
         "town-woman" => r##"{"figure": "woman", "jacket": "#6b4038", "shirt": "#d3cab8", "legs": "#5a4a44", "skirt": 1.05, "hair_style": "waves", "hat": "#4f2d2a", "hat_style": "beret", "dirt": 0.15}"##,
         "refugee" => r##"{"jacket": "#5c5246", "coat": 1.15, "scarf": "#7a5b48", "pack": "#7d6a4a", "hat": "#5b5348", "hat_style": "wool", "dirt": 0.6}"##,
         "partisan" => r##"{"jacket": "#5b5a44", "legs": "#4d4638", "shirt": "#8d846c", "boots": true, "belt": "#3a2a1c", "strap": "#4a3725", "hat": "#4c4a3a", "hat_style": "side-cap", "dirt": 0.45}"##,
@@ -167,6 +170,7 @@ const HAIRS: [&str; 8] = ["#17120f", "#2b2019", "#4a3522", "#6b4a2a", "#96774a",
 const SHIRTS: [&str; 6] = ["#b3aa96", "#8a94a0", "#a08c70", "#c9c0ad", "#7f8a78", "#9a7466"];
 const JACKETS: [&str; 6] = ["#4f4a40", "#5c4a38", "#40464f", "#5a5648", "#3c3a38", "#6a5a44"];
 const LEGS: [&str; 5] = ["#45454a", "#55493a", "#3a424d", "#5f5848", "#3b3834"];
+const TIES: [&str; 6] = ["#5a2a26", "#26364a", "#3a4a3a", "#4a3a26", "#2a2a2e", "#5a4a2e"];
 const SHOES: [&str; 3] = ["#2a201a", "#40301f", "#1c1b1c"];
 
 fn capsule(q: Vec3, a: Vec3, b: Vec3, ra: f32, rb: f32) -> f32 {
@@ -510,7 +514,13 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     };
 
     let smooth = k.gas_mask.then(|| face.soft(16));
+    // What falls from the waist of a coat: a belt and a strap lie on it as well.
+    let falls: std::cell::OnceCell<std::rc::Rc<Drape>> = Default::default();
     let mut pieces: Vec<Piece> = vec![];
+    // Narrow things: with few triangles, what lies under them must not be cut away, or holes show at their sides.
+    let mut bands: Vec<usize> = vec![];
+    if let Some(c) = k.tie.as_deref().filter(|c| !["none", "any"].contains(c)) { is_color("tie", c)?; }
+    let tie = k.tie.as_deref().filter(|c| *c != "none").map(|c| lin(if c == "any" { TIES[seed as usize % TIES.len()] } else { c }));
     // Rows of buttons: which piece they are on, how far from the middle, from where to where, and the color.
     let mut buttons: Vec<(usize, f32, f32, f32, f32, Vec3)> = vec![];
     let plain = || -> Field { Box::new(|_| 1.0) };
@@ -527,7 +537,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             let low = vec3(q.x, q.y.max(sole + 0.012 * u), q.z);
             let leg = if boots { 0.010 * u + 0.004 * u * step_at(ankle, boot_top, q.y) } else { 0.006 * u };
             let foot = step_at(ankle + 0.02 * u, ankle - 0.02 * u, q.y);
-            let mut d = s1.at(low) * (1.0 - foot) + s2.at(low).min(s1.at(low)) * foot - leg - 0.004 * u * foot - 0.003 * u * step_at(0.02 * u, 0.0, q.y);
+            let mut d = s1.at(low) * (1.0 - foot) + s2.at(low).min(s1.at(low)) * foot - leg * (1.0 - 0.5 * foot) - 0.002 * u * foot - 0.003 * u * step_at(0.02 * u, 0.0, q.y);
             if boots { d -= (sin(q.y / u * 160.0 + q.x * 40.0) * 0.0016 * u) * bump(q.y, ankle + 0.02 * u, 0.05 * u); }
             d.max(-q.y).max(q.y - boot_top).max(q.x.abs() - xh)
         };
@@ -561,7 +571,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         pieces.push(Piece { f: Box::new(f), lo: boxed(vec3(-xh, end, lo.z), Vec3::ZERO).0, hi: vec3(xh, waist, hi.z) + pad, step, color: legs, paint: Box::new(paint), hang: Hang::Skin(3) });
     } else {
         let hem = hips.y + (knee - hips.y) * k.skirt;
-        let drape = std::rc::Rc::new(Drape::new(&move |q| (legs_shape(q) - 0.010 * u).max(q.x.abs() - xh), waist, hem.max(0.03 * u), hips.z, far, 0.16));
+        let drape = std::rc::Rc::new(Drape::new(&move |q| (legs_shape(q) - 0.010 * u).max(q.x.abs() - xh), waist, hem.max(0.03 * u), hips.z, far, 0.12));
         under = Some(drape.clone());
         let (s, r) = (seed as f32, far + 0.12 * u);
         pieces.push(Piece { f: Box::new(move |q| drape.at(q, 0.013 * u, s)), lo: vec3(-r, hem.max(0.03 * u), hips.z - r) - 0.03, hi: vec3(r, waist, hips.z + r) + 0.03, step: step * 1.1, color: legs, paint: plain(), hang: Hang::Skirt });
@@ -605,11 +615,18 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // Also where the shirt swells into the sleeve, it stays clearly below the waistcoat.
         if waistcoat { trunk.max((vest_shape(q) - (vest_loose - 0.008) * u).min(-vest_cut(q))) } else { trunk }
     };
-    // A collar: a band round the neck that opens in front.
+    // A collar: a band round the neck, and over it two leaves that fold down from its upper edge, meet at the throat and
+    // run out into points.
     let shirt_collar = move |q: Vec3| {
         let high = (q - nape).dot(up_neck);
-        let lean = 0.006 * step_at(0.02 * u, -0.01 * u, high);
-        (vest_shape(q).min(s1.at(q)) - (0.0165 + lean) * u).max(high - if measured { 0.012 } else { 0.027 } * u).max(-0.06 * u - high).max((q - nape - up_neck * high).length() - (0.078 + 0.022 * step_at(0.0, 0.06 * u, q.z - neck.z)) * u).max(if q.z > neck.z && !measured { 0.004 * u + (0.02 * u - high) * 0.35 - q.x.abs() } else { -1.0 })
+        let (x, front) = (q.x.abs(), step_at(0.0, 0.05 * u, q.z - neck.z));
+        let top = (0.019 - 0.007 * front) * u;
+        let on = vest_shape(q).min(s1.at(q));
+        let band = (on - 0.0105 * u).max(high - top).max(-0.05 * u - high);
+        let low = -0.014 * u - 0.040 * u * front * (x / (0.046 * u)).min(1.0) * ((0.078 * u - x) / (0.028 * u)).clamp(0.0, 1.0);
+        let gap = if q.z > neck.z { 0.002 * u + (0.012 * u - high).max(0.0) * 0.42 - x } else { -1.0 };
+        let leaf = (on - (0.0165 + 0.004 * step_at(0.01 * u, -0.02 * u, high)) * u).max(high - top + 0.001 * u).max(low - high).max(gap);
+        band.min(leaf).max((q - nape - up_neck * high).length() - (0.080 + 0.030 * front) * u)
     };
     let around_neck = (nape - vec3(0.17, 0.12, 0.15) * u, nape + vec3(0.17, 0.10, 0.17) * u);
     let shirt_piece = pieces.len();
@@ -619,7 +636,19 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         hang: Hang::Skin(if k.vest.is_some() { 6 } else { 3 }),
     });
     if !(k.hat.is_some() && k.hat_style == HatStyle::Headscarf) && !baby {
-        pieces.push(Piece { f: Box::new(shirt_collar), lo: around_neck.0, hi: around_neck.1, step: step * 0.55, color: shirt * 1.05, paint: plain(), hang: Hang::Skin(6) });
+        pieces.push(Piece { f: Box::new(shirt_collar), lo: around_neck.0, hi: around_neck.1, step: step * 0.5, color: shirt * 1.05, paint: plain(), hang: Hang::Skin(6) });
+    }
+    if let Some(c) = tie {
+        // A knot between the points of the collar, and below it the tie, which grows wider and goes into waistcoat or jacket.
+        let (knot, low) = (nape.y - 0.030 * u, if has_jacket { waist + 0.115 * u } else if k.vest.is_some() { vest_from - 0.03 * u } else { waist + 0.02 * u });
+        let f = move |q: Vec3| {
+            let on_knot = bump(q.y, knot, 0.015 * u);
+            let wide = 0.0125 * u + 0.014 * u * ((knot - q.y) / (knot - low)).clamp(0.0, 1.0) + 0.006 * u * on_knot;
+            let on = vest_shape(q).min(s1.at(q));
+            (on - (0.0130 + 0.009 * on_knot) * u).max(q.x.abs() - wide).max(q.y - knot - 0.020 * u).max(low - q.y).max(neck.z - q.z)
+        };
+        bands.push(pieces.len());
+        pieces.push(Piece { f: Box::new(f), lo: vec3(-0.05 * u, low - 0.02 * u, neck.z - 0.02 * u), hi: vec3(0.05 * u, nape.y + 0.02 * u, thi.z), step: step * 0.5, color: c, paint: plain(), hang: Hang::Skin(6) });
     }
     // An open front: how far a place lies inside the V that ends at `from`.
     let open = move |q: Vec3, from: f32, slope: f32| if q.z > neck.z - 0.02 * u { (q.y - from) * slope - q.x.abs() } else { -0.2 };
@@ -642,15 +671,17 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let from = if k.belt.is_some() { chest.y + 0.06 * u } else if coat { chest.y + 0.0 } else { waist + 0.13 * u };
         let slope = if coat || k.belt.is_some() { 0.36 } else { 0.27 };
         let hem = hips.y + (knee - hips.y) * k.coat;
-        let drape = coat.then(|| Drape::new(&move |q| jacket_f(q).max(q.x.abs() - xh), waist + 0.02 * u, hem.max(0.03 * u), hips.z, far, 0.10));
+        let drape = coat.then(|| std::rc::Rc::new(Drape::new(&move |q| jacket_f(q).max(q.x.abs() - xh), waist + 0.02 * u, hem.max(0.03 * u), hips.z, far, 0.10)));
         let s = seed as f32 * 1.7;
-        let belted = k.belt.is_some();
+        if let Some(d) = &drape { let _ = falls.set(d.clone()); }
+        let (belted, vested) = (k.belt.is_some(), k.vest.is_some());
         let f = move |q: Vec3| {
             let out = open(q, from, slope);
             // Lapels lie along the opening, a collar round the neck.
-            let lapel = if q.z > neck.z - 0.03 * u && q.y > from - 0.01 * u { 0.0075 * step_at(-0.066 * u, -0.050 * u, out) * step_at(nape.y + 0.02 * u, nape.y - 0.05 * u, q.y) } else { 0.0 };
+            let lapel = if q.z > neck.z - 0.03 * u && q.y > from - 0.01 * u { 0.0100 * step_at(-0.066 * u, -0.056 * u, out - 0.018 * u * step_at(chest.y - 0.02 * u, chest.y + 0.08 * u, q.y)) * step_at(nape.y + 0.02 * u, nape.y - 0.05 * u, q.y) } else { 0.0 };
             let sl = sleeve(q, 1.9);
-            let nip = if belted && sl < -0.5 { 0.008 * bump(q.y, waist, 0.04 * u) } else { 0.0 };
+            // Taken in at the waist: more where a belt pulls it.
+            let nip = if sl >= -0.5 { 0.0 } else if belted { 0.008 * bump(q.y, waist, 0.04 * u) } else { (if vested { 0.003 } else { 0.006 }) * bump(q.y, waist + 0.02 * u, 0.07 * u) };
             let on = under.as_ref().map_or(9.0, |d| d.at(q, 0.0, 0.0).max(low - 0.02 * u - q.y)) - 0.014 * u;
             let trunk = (joined(jacket_f(q), on, 0.01 * u) - (lapel * u - nip * u + fold(q))).max(sl).max(if sl > -0.5 { -1.0 } else { low - q.y }).max(out).max((q - nape).dot(up_neck) + 0.002 * u);
             let mut d = trunk;
@@ -680,22 +711,22 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         });
     }
     // Everything that lies on the outermost clothes.
-    let outer = move |q: Vec3| if has_jacket { jacket_f(q) - 0.002 * u } else { joined(shirt_shape(q), if q.y < waist + 0.05 * u { legs_shape(q) } else { 9.0 }, 0.01 * u) - if k.vest.is_some() { 0.016 } else { 0.011 } * u };
-    // Narrow things: with few triangles, what lies under them must not be cut away, or holes show at their sides.
-    let mut bands: Vec<usize> = vec![];
+    let falls = &falls;
+    let outer = move |q: Vec3| if has_jacket { falls.get().map_or(9.0, |d| d.at(q, 0.010 * u, seed as f32 * 1.7)).min(jacket_f(q)) - if coat { 0.008 } else { 0.003 } * u } else { joined(shirt_shape(q), if q.y < waist + 0.05 * u { legs_shape(q) } else { 9.0 }, 0.01 * u) - if k.vest.is_some() { 0.016 } else { 0.011 } * u };
     if let Some(c) = &k.belt {
         bands.push(pieces.len());
         pieces.push(Piece {
             f: Box::new(move |q| (outer(q) - 0.002 * u).max((q.y - waist).abs() - 0.021 * u).max(q.x.abs() - xh)),
-            lo: vec3(-xh, waist - 0.03 * u, lo.z) - pad * 0.3, hi: vec3(xh, waist + 0.03 * u, hi.z) + pad, step: step * 0.8, color: lin(c),
+            lo: vec3(-xh - 0.02 * u, waist - 0.05 * u, lo.z - pad * 2.0), hi: vec3(xh + 0.02 * u, waist + 0.05 * u, hi.z + pad * 2.0), step: step * 0.8, color: lin(c),
             paint: Box::new(move |q| if q.x.abs() < 0.024 * u && q.z > hips.z { 3.0 } else { 1.0 }), hang: Hang::Skin(8),
         });
     }
     if let Some(c) = &k.strap {
         bands.push(pieces.len());
+        // Down to the hip, where front and back meet: ending at the waist it would hang in the air on a coat without a belt.
         let (a, b) = (vec3(arms[0].0.x * 0.62, nape.y, 0.0), vec3(-0.13 * u, waist, 0.0));
         let n = vec3(a.y - b.y, b.x - a.x, 0.0).normalize();
-        pieces.push(Piece { f: Box::new(move |q| (outer(q) - 0.007 * u).max((q - a).dot(n).abs() - 0.017 * u).max(waist - 0.02 * u - q.y).max(q.x.abs() - arms[0].0.x)), lo: tlo, hi: thi, step: step * 0.8, color: lin(c), paint: plain(), hang: Hang::Skin(5) });
+        pieces.push(Piece { f: Box::new(move |q| (outer(q) - 0.007 * u).max((q - a).dot(n).abs() - 0.017 * u).max(waist - 0.27 * u - q.y).max(q.x.abs() - if q.y < waist { far + 0.05 * u } else { arms[0].0.x })), lo: tlo, hi: thi, step: step * 0.8, color: lin(c), paint: plain(), hang: Hang::Skin(5) });
     }
     if let Some(c) = &k.armband {
         bands.push(pieces.len());
@@ -1005,7 +1036,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         match fingers {
             Fingers::Are(true) => {}
             Fingers::Some(Few::Few) => {
-                if let Some(f) = ["Index", "Ring", "Little"].iter().find(|f| name.contains(**f)) { i = d.bone(&name.replace(f, "Middle")); }
+                if let Some((f, to)) = [("Index", "Middle"), ("Little", "Ring")].iter().find(|(f, _)| name.contains(f)) { i = d.bone(&name.replace(f, to)); }
             }
             Fingers::Are(false) => while ["Thumb", "Index", "Middle", "Ring", "Little"].iter().any(|f| bone(i).0.contains(f)) { i = bone(i).1.expect("a hand"); },
         }
@@ -1171,8 +1202,56 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     for t in &skin_t {
         // Head and neck get a skin of their own.
         if t.iter().any(|&i| arm_share(i) < 0.5 && body.p[i as usize].y > nape.y - 0.05 * u) { continue }
+        // Arms and hands are made by themselves, below.
+        if t.iter().all(|&i| arm_share(i) > 0.5) { continue }
         if !t.iter().all(|&i| cover[i as usize]) { add_skin(t, &mut tris); }
     }
+    // Hands never go through what makes the rest simpler: it would make splinters of their fingers.
+    let detail = if k.triangles >= 10000 { Detail::Close } else if k.triangles >= 1500 { Detail::Fingers } else { Detail::Mitten };
+    let bare_from = if baby || k.sleeves == Sleeves::Long || has_jacket { 1.86 } else { (cuff - 0.22).max(0.05) };
+    let (hands, hand_tris) = hand::hands(&body, &skin_t, bare_from, detail, [Some(Limb::LeftArm), Some(Limb::RightArm)].map(|side| k.without != side));
+    let hands: Vec<_> = hands.into_iter().map(|v| {
+        let on = |mark: &str| v.on.0.iter().zip(v.on.1).map(|(&i, s)| if (i as usize) < part.end { d.mark(mark, i as usize) * s } else { 0.0 }).sum::<f32>();
+        let mut p = v.p;
+        // Under a sleeve the arm gives way.
+        let over = pieces.iter().filter(|g| p.cmpge(g.lo).all() && p.cmple(g.hi).all()).map(|g| (g.f)(p)).fold(1.0, f32::min);
+        if along(p) < 1.97 { p -= v.n * 0.010 * u * step_at(0.004 * u, -0.004 * u, over); }
+        let mut c = skin * (0.95 + 0.10 * fine.at(p.x + p.z + 7.0, p.y + 7.0));
+        // Redder over the joints, paler and pinker at the nails.
+        c = c.lerp(c * vec3(1.04, 0.80, 0.74), 0.55 * v.joint);
+        let nail = on("fingernails");
+        c = c.lerp(c * vec3(1.12, 0.94, 0.90), nail);
+        if rot > 0.0 {
+            let grey = (c.x + c.y + c.z) / 3.0;
+            c = c.lerp(wash * (0.35 + 1.3 * grey), 0.6 + 0.35 * rot);
+            let vein = (creases.at(p.x * 2.3 + 40.0, p.y * 1.7 + p.z * 2.0 + 40.0) - 0.5).abs();
+            c *= 1.0 - 0.35 * rot * step_at(0.05, 0.0, vein);
+            let sore = step_at(0.68 - 0.12 * rot, 0.80 - 0.1 * rot, fine.at(p.x * 0.7 + 21.0, p.y * 0.7 + p.z * 0.5 + 21.0));
+            if !young { c = c.lerp(lin("#4a1c14"), sore * 0.8); }
+            c = c.lerp(grime, nail * 0.6);
+        }
+        if let Some(g) = gloves { c = g * (0.85 + 0.3 * fine.at(p.x * 2.0 + 3.0, p.y * 2.0 + p.z)) * (1.0 - 0.12 * v.joint); }
+        let least = 0.40;
+        c = dirty(p, c, k.dirt * 0.45) * (least + (1.0 - least) * shade(p, v.n));
+        let mut w = [0.0f32; 64];
+        if v.root { w[d.bone(if p.x > 0.0 { "LeftHand" } else { "RightHand" })] = 1.0; }
+        else { for (i, s) in v.on.0.into_iter().zip(v.on.1) { (0..4).for_each(|j| w[to_bone[d.joints[i as usize][j] as usize]] += s * d.weights[i as usize][j]); } }
+        // A finger that goes along with its neighbour lies as if it had the same turns from the start.
+        let (mut at, mut n) = (p, v.n);
+        if !v.root && matches!(fingers, Fingers::Some(Few::Few)) {
+            for (i, s) in v.on.0.into_iter().zip(v.on.1) {
+                for j in 0..4 {
+                    let (own, to) = (d.joints[i as usize][j] as usize, to_bone[d.joints[i as usize][j] as usize]);
+                    if own == to { continue }
+                    let much = s * d.weights[i as usize][j];
+                    let back = body.turn[to].inverse();
+                    at += (body.head[to] + back * (body.turn[own] * (p - body.head[own]) + body.rest[own] - body.rest[to]) - p) * much;
+                    n += (back * (body.turn[own] * v.n) - v.n) * much;
+                }
+            }
+        }
+        (at, n.normalize_or(v.n), c, four(&w[..count]))
+    }).collect();
     // The head has an ordered skin of its own, with a picture: the face is painted, not built from colored points.
     let detail = if k.triangles >= 4000 { (160, 112) } else if k.triangles >= 1500 { (96, 64) } else { (64, 48) };
     let side_px: usize = if k.triangles >= 4000 { 512 } else if k.triangles >= 1500 { 128 } else { 64 };
@@ -1592,7 +1671,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                     let row = if style == Hair::Rows { let t = (a * 20.0).fract(); (0.45 + 0.75 * sin(t * PI)) * (0.85 + 0.25 * sin(w * 90.0 + (t - 0.5).abs() * 5.0)) } else { 1.0 };
                     (0.45 + 1.25 * speck) * row
                 } else {
-                    (0.76 + 0.32 * coarse.at(a, w) + 0.16 * thin.at(a, w * 1.7 + 3.0)) * if sharp { 0.55 + 1.0 * strand.at(a + 0.02 * sin(w * 5.0), w * 1.3) } else { 1.0 }
+                    (0.76 + 0.32 * coarse.at(a, w) + 0.16 * thin.at(a, w * 1.7 + 3.0)) * if sharp { 0.72 + 0.6 * strand.at(a + 0.02 * sin(w * 5.0), w * 1.3) } else { 1.0 }
                 }
             });
         }
@@ -2002,7 +2081,16 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             tris.extend((0..6).map(|j| [first + 6, first + j, first + (j + 1) % 6]));
         }
     }
-    simplify(&ps, &cs, &care, &mut tris, k.triangles.saturating_sub(head_used).max(k.triangles / 3));
+    simplify(&ps, &cs, &care, &mut tris, k.triangles.saturating_sub(head_used + hand_tris.len()).max(k.triangles / 3));
+    let first_hand = ps.len() as u32;
+    for (p, n, c, w) in hands {
+        ps.push(p);
+        ns.push(n);
+        cs.push(c);
+        ws.push(w);
+        from_skin.push(u32::MAX);
+    }
+    tris.extend(hand_tris.iter().map(|t| t.map(|i| i + first_hand)));
     if let (Some(g), Some((sheet, hat_tris))) = (hat_piece, &hat_skin) {
         let first = ps.len() as u32;
         for (&p, &n) in sheet.p.iter().zip(&sheet.n) {

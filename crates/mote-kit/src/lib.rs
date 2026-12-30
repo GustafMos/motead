@@ -6,6 +6,7 @@
 mod animal;
 mod body;
 mod glb;
+mod hand;
 mod house;
 mod maths;
 mod mesh;
