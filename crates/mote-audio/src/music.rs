@@ -220,7 +220,10 @@ impl Player {
         while let Some(n) = self.song.notes.get(self.next).filter(|n| n.start < to) {
             let patch = &self.song.instruments[n.instrument];
             // Decaying instruments ignore the length of the note, so one rendering serves all.
-            let gate = if patch.frames(Some(0.0)) == patch.frames(Some(9.0)) { 0 } else { n.end - n.start };
+            let gate = if patch.frames(Some(0.0)) == patch.frames(Some(9.0)) { 0 } else {
+                // To the millisecond: steps fall a sample apart, which nobody hears.
+                (n.end - n.start) / (RATE as usize / 1000)
+            };
             let sound = self.cache.entry((n.instrument, n.pitch.to_bits(), gate)).or_insert_with(|| Rc::new(patch.render(n.pitch, Some(n.gate()))));
             self.ringing.push((n.start, n.gain * self.song.volume, sound.clone()));
             self.next += 1;

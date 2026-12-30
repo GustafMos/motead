@@ -48,6 +48,17 @@ pub static PRESETS: &[(&str, &str)] = &[
     ("organ", r#"{"wave": "sine", "freq": 261.63, "attack": 0.01, "hold": 0, "decay": 0.1, "sustain": 0.9, "release": 0.06, "volume": 0.25,
         "layers": [{"wave": "sine", "freq": 523.25, "attack": 0.01, "hold": 0, "decay": 0.1, "sustain": 0.9, "release": 0.06, "volume": 0.5},
                    {"wave": "sine", "freq": 784.88, "attack": 0.01, "hold": 0, "decay": 0.1, "sustain": 0.9, "release": 0.06, "volume": 0.3}]}"#),
+    ("violin", r#"{"wave": "harmonics", "freq": 261.63, "partials": [1.0, 0.536, 0.372, 0.287, 0.235, 0.199, 0.174, 0.154, 0.138, 0.126, 0.116, 0.107, 0.099, 0.093, 0.087, 0.082, 0.078, 0.074, 0.071, 0.067], "formants": [[420, 1.8], [2800, 1.8]], "attack": 0.05, "hold": 0, "decay": 0.5, "sustain": 0.85, "release": 0.2, "vibrato": [5.8, 0.007], "vibrato_delay": 0.18, "low_pass": 9000, "high_pass": 180, "volume": 0.6,
+        "layers": [{"wave": "noise", "attack": 0.05, "hold": 0, "decay": 0.5, "sustain": 0.85, "release": 0.2, "high_pass": 2000, "low_pass": 6000, "volume": 0.012}]}"#),
+    ("clarinet", r#"{"wave": "harmonics", "freq": 261.63, "partials": [1.0, 0.025, 0.299, 0.013, 0.17, 0.008, 0.118, 0.006, 0.089, 0.005, 0.072, 0.004, 0.06, 0.004, 0.051], "attack": 0.035, "hold": 0, "decay": 0.4, "sustain": 0.9, "release": 0.12, "vibrato": [5.0, 0.002], "vibrato_delay": 0.4, "low_pass": 3200, "volume": 0.55,
+        "layers": [{"wave": "noise", "attack": 0.035, "hold": 0, "decay": 0.4, "sustain": 0.9, "release": 0.12, "high_pass": 1500, "low_pass": 4000, "volume": 0.008}]}"#),
+    ("harmonica", r#"{"wave": "harmonics", "freq": 261.63, "partials": [1, 0.7, 0.6, 0.45, 0.4, 0.3, 0.22, 0.18, 0.14, 0.1], "attack": 0.05, "hold": 0, "decay": 0.3, "sustain": 0.85, "release": 0.08, "vibrato": [4.6, 0.004], "vibrato_delay": 0.3, "low_pass": 4200, "high_pass": 300, "volume": 0.4,
+        "layers": [{"wave": "harmonics", "freq": 263.2, "partials": [1, 0.7, 0.6, 0.45, 0.4, 0.3, 0.22, 0.18, 0.14, 0.1], "attack": 0.05, "hold": 0, "decay": 0.3, "sustain": 0.85, "release": 0.08, "seed": 2, "low_pass": 4200, "high_pass": 300, "volume": 0.9},
+                   {"wave": "noise", "attack": 0.05, "hold": 0, "decay": 0.3, "sustain": 0.85, "release": 0.08, "high_pass": 900, "low_pass": 3000, "volume": 0.025}]}"#),
+    ("accordion", r#"{"wave": "harmonics", "freq": 261.63, "partials": [1.0, 0.574, 0.415, 0.33, 0.276, 0.238, 0.211, 0.189, 0.172, 0.158, 0.147, 0.137, 0.128, 0.121, 0.115, 0.109, 0.104], "attack": 0.06, "hold": 0, "decay": 0.3, "sustain": 0.9, "release": 0.1, "low_pass": 3600, "high_pass": 150, "volume": 0.4,
+        "layers": [{"wave": "harmonics", "freq": 260.6, "partials": [1.0, 0.574, 0.415, 0.33, 0.276, 0.238, 0.211, 0.189, 0.172, 0.158, 0.147, 0.137, 0.128, 0.121, 0.115, 0.109, 0.104], "attack": 0.06, "hold": 0, "decay": 0.3, "sustain": 0.9, "release": 0.1, "seed": 2, "low_pass": 3600, "high_pass": 150, "volume": 0.8},
+                   {"wave": "harmonics", "freq": 262.8, "partials": [1.0, 0.574, 0.415, 0.33, 0.276, 0.238, 0.211, 0.189, 0.172, 0.158, 0.147, 0.137, 0.128, 0.121, 0.115, 0.109, 0.104], "attack": 0.06, "hold": 0, "decay": 0.3, "sustain": 0.9, "release": 0.1, "seed": 3, "low_pass": 3600, "high_pass": 150, "volume": 0.8}]}"#),
+    ("tamburica", r#"{"wave": "string", "freq": 261.63, "attack": 0.002, "hold": 0, "decay": 1.2, "sustain": 0.4, "release": 0.08, "high_pass": 150, "volume": 0.6}"#),
 ];
 
 /// One preset as a checked synth map.

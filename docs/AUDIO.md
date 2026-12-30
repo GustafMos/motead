@@ -87,6 +87,7 @@ Start from a preset and change it, or build your own. Pitch glides `freq` to `fr
 | soft UI | `sine` or `triangle`, `decay` under 0.1 |
 | metal, bells | `fm` with an uneven factor, as [3.5, 1.4] |
 | weight | a `sine` layer under 150 Hz |
+| an acoustic instrument | `harmonics` with `partials` and `formants`, or `string` when plucked |
 | rumble, wind, water | `noise` with a moving `low_pass` |
 | engines, hums | `overlap`, so a looping player crosses the fades |
 
@@ -109,7 +110,8 @@ repeat until the longest ends. Looping keeps ringing notes, so there is no gap.
  "order": ["beat", "beat+verse", "beat+verse"], "loop_from": 1}
 ```
 
-Instrument presets: kick, snare, hihat, bass, lead, pad, pluck, bell, organ. Files work too:
+Instrument presets: kick, snare, hihat, bass, lead, pad, pluck, bell, organ, violin, clarinet, harmonica,
+accordion, tamburica. Files work too:
 `music = "audio/theme.json"`.
 
 ## Players who talk to each other
