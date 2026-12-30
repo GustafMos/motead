@@ -313,6 +313,13 @@ fn a_run_can_have_shorter_steps() {
     }
     let knee = path(&short, "LeftLowerLeg").iter().zip(path(&short, "LeftFoot")).zip(path(&short, "LeftUpperLeg")).map(|((k, f), h)| k.z - (f.z + h.z) / 2.0).fold(f32::MAX, f32::min);
     assert!(knee > -0.01, "the knee bends backwards by {knee}");
+    // On other legs: hips and feet are where those of longer or shorter ones would be, until the leg is straight.
+    for part in [0.9, 1.05] {
+        let other = run.as_on_legs(part);
+        let deep = |r: &Move| path(r, "Hips").iter().zip(path(r, "LeftFoot")).map(|(h, f)| h.y - f.y).sum::<f32>() / 25.0;
+        assert!((deep(&other) / deep(&run) - part).abs() < 0.03, "{} {}", deep(&other), deep(&run));
+        assert!((path(&other, "Hips")[0].y - path(&run, "Hips")[0].y - (part - 1.0) * human.leg).abs() < 0.03);
+    }
 }
 
 /// A program saved the character in the middle of a move, placed and scaled, as RSMPS does. How it

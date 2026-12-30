@@ -64,6 +64,13 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
   bob, lean and swing, and feet that still do not slide. `rate` says that these steps look natural 1.3 times as fast as
   recorded, which moves the speeds where walk, trot and run change. Steps a minute = 120 x speed / metres of a round;
   `Models.MoveInfo` has them in `travel`.
+- **One height for everybody**: `{"move": "Ride_Loop", "legs": 0.94}` plays a move as on legs of 0.94 m, from hip to
+  ankle, whatever those of the model are. The hips are then as high and the feet as far below them for a short person
+  as for a tall one, as a saddle and its stirrups need it.
+- **In step with something**: units walk each in their own rhythm. With `"together": true` a move goes by the metres
+  alone, `Crowd.Walked(id) / (metres of a round * scale of the unit)` rounds since the start. Give the horse under a rider
+  its `AnimationTime` by that and its place by `Crowd.Position` and `Crowd.Yaw`, in `_Process`, when units have made
+  their step; in `_PhysicsProcess` it would trail a tick behind, 12 cm at 7 m/s.
 - **Things in hands** are a `CrowdInstance3D` in a `BoneAttachment3D`. Its `look` says who has one. They are in
   metres, also when the skeleton is in centimetres.
 - **A fist around it**: `grips = {"RightHand": {"move": "Sword_Idle", "look": 4}}` keeps the bones below that one as they

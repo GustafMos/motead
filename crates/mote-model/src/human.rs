@@ -20,7 +20,9 @@ pub const BONES: &[&str] = &[
     "LeftLittleProximal", "LeftLittleIntermediate", "LeftLittleDistal", //
     "RightThumbMetacarpal", "RightThumbProximal", "RightThumbDistal", "RightIndexProximal", "RightIndexIntermediate", "RightIndexDistal", //
     "RightMiddleProximal", "RightMiddleIntermediate", "RightMiddleDistal", "RightRingProximal", "RightRingIntermediate", "RightRingDistal", //
-    "RightLittleProximal", "RightLittleIntermediate", "RightLittleDistal",
+    "RightLittleProximal", "RightLittleIntermediate", "RightLittleDistal", //
+    // No bones of a body: what hangs behind of the coats and skirts that mote-kit makes.
+    "CoatBack", "LeftCoatBack", "RightCoatBack", "CoatHem", "LeftCoatHem", "RightCoatHem",
 ];
 /// What a `BoneAttachment3D` can also follow, see [`Human::grip`].
 pub const GRIPS: [&str; 2] = ["LeftGrip", "RightGrip"];
@@ -33,6 +35,7 @@ const ARMS: usize = 4;
 const LEGS: usize = 4;
 const RIGHT_LEG: usize = LEG + LEGS;
 const HANDS: usize = 15;
+const COAT: usize = FINGERS + 2 * HANDS;
 
 type Map = Vec<Option<usize>>;
 
@@ -147,6 +150,8 @@ enum Part {
     Foot,
     Toes,
     Finger(usize),
+    CoatBack,
+    CoatHem,
 }
 
 /// What a name says: part, side (0 left, 1 right) and number.
@@ -203,6 +208,8 @@ fn part(name: &str) -> Option<(Part, Option<usize>, Option<u32>)> {
         "leg" => Part::Leg,
         "lowerleg" | "calf" | "shin" | "downleg" | "leglower" | "loleg" | "knee" => Part::LowerLeg,
         "foot" | "ankle" => Part::Foot,
+        "coatback" => Part::CoatBack,
+        "coathem" => Part::CoatHem,
         "toe" | "toes" | "toebase" | "ball" | "pt" => Part::Toes,
         _ => return None,
     };
@@ -244,6 +251,8 @@ fn find(nodes: &[ModelNode], order: &[usize], places: &[Vec3]) -> Result<Map, St
             (Part::LowerLeg, Some(s)) => 15 + s * LEGS,
             (Part::Foot, Some(s)) => 16 + s * LEGS,
             (Part::Toes, Some(s)) => 17 + s * LEGS,
+            (Part::CoatBack, s) => COAT + s.map_or(0, |s| s + 1),
+            (Part::CoatHem, s) => COAT + 3 + s.map_or(0, |s| s + 1),
             (Part::Finger(f), Some(s)) => {
                 fingers[s * 5 + f].push((n.unwrap_or(1), i));
                 continue;
@@ -347,6 +356,9 @@ impl Human {
             // Feet stand flat in every pose; they only turn to the front.
             fix[leg + 2] = dir(leg + 2, leg + 3).map_or(Quat::IDENTITY, |d| arc(d.with_y(0.0), Vec3::Z));
             fix[leg + 3] = fix[leg + 2];
+            // Cloth on a thigh turns with it.
+            fix[COAT + 1 + s] = fix[leg];
+            fix[COAT + 4 + s] = fix[leg];
         }
         let tee = bones.iter().zip(&fix).map(|(b, f)| b.map_or(Quat::IDENTITY, |i| (*f * turn * rotation(&rest[i])).normalize())).collect();
         let ankle = at(16).or(at(15)).expect("checked by find").y.min(at(20).or(at(19)).expect("checked by find").y);
@@ -582,6 +594,9 @@ mod tests {
             ("J_Bip_L_LowerLeg", Some((LowerLeg, Some(0), None))),
             ("handslot.r", None),
             ("Sword", None),
+            ("CoatBack", Some((CoatBack, None, None))),
+            ("LeftCoatBack", Some((CoatBack, Some(0), None))),
+            ("RightCoatHem", Some((CoatHem, Some(1), None))),
             ("Head_end", None),
         ] {
             assert_eq!(part(name), want, "{name}");

@@ -30,6 +30,8 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "crowd.set_pose", sig: "(id: Int, pose: Float, again: Bool = false)", doc: "Change only the pose. `again` starts its move anew when the unit already has it." },
     GlobalDef { name: "crowd.set_scale", sig: "(id: Int, scale: Float)", doc: "Size a unit is drawn in, 1 as made. The room it takes on the ground stays." },
     GlobalDef { name: "crowd.position", sig: "(id: Int) -> Vec3", doc: "Where a unit is." },
+    GlobalDef { name: "crowd.yaw", sig: "(id: Int) -> Float", doc: "Which way a unit looks, in radians, as in `carry`." },
+    GlobalDef { name: "crowd.walked", sig: "(id: Int) -> Float", doc: "Metres a unit has walked by itself; starts again after 4096. Its legs go by it: with `together` in a move of `CrowdInstance3D`, that move is `walked / (metres of a round * scale of the unit)` rounds on. For what moves in step with a unit, such as the horse under a rider; ask in `_Process`, when units have made their step." },
     GlobalDef { name: "crowd.positions", sig: "(ids: List) -> List", doc: "Where many units are, in the same order. Much faster than asking for each." },
     GlobalDef { name: "crowd.states", sig: "(ids: List) -> List", doc: "What many units are doing, as bits: 1 moving, 2 arrived, 4 there is no way, 8 stopped by a wall or fence that can be broken, 16 thrown through the air." },
     GlobalDef { name: "crowd.wall_of", sig: "(id: Int) -> Vec3", doc: "Middle of the wall cell that stops the unit." },
@@ -213,6 +215,8 @@ impl Crowd {
                 let id = self.agent(func, &a[0])?.id;
                 return Ok(self.place(self.agents.get(id).unwrap()).into());
             }
+            "crowd.yaw" => return Ok(self.agent(func, &a[0])?.yaw.into()),
+            "crowd.walked" => return Ok(self.agent(func, &a[0])?.phase.into()),
             "crowd.positions" => return self.each(func, &a[0], |u| self.place(u).into()),
             "crowd.levels" => return self.each(func, &a[0], |u| (level(u.at) as i64).into()),
             "crowd.states" => return self.each(func, &a[0], |u| u.state.into()),
