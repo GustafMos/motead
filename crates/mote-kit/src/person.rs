@@ -1955,6 +1955,13 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             Some([a, b]) => { let w = away(p).normalize_or(Vec3::Y) + Vec3::Z * 2.0 * trunk(p); let good = |n: &Vec3| n.dot(w) + 0.6 * n.y; if good(a) > good(b) { *a } else { *b } }
             None => normal(p),
         }).collect();
+        // Right beside such an edge the shape already turns into the cut; the cloth does not.
+        for i in 0..points.len() {
+            let t = trunk(points[i]);
+            if edges[i].is_none() && normals[i].z * t < 0.45 * t.abs() && next[i].iter().any(|v| *v != u32::MAX && edges[*v as usize].is_some()) {
+                normals[i] = (normals[i] + Vec3::Z * 1.5 * t).normalize_or(normals[i]);
+            }
+        }
         for _ in 0..if piece.step > hair_step { 5 } else { 3 } {
             let (old, turned) = (points.clone(), normals.clone());
             let around = |i: usize| next[i].iter().filter(|v| **v != u32::MAX).map(|v| *v as usize);
