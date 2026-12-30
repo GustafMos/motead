@@ -258,3 +258,29 @@ impl Land {
         self.patch(x, z).filter(|p| p.id == id)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flora() -> Flora {
+        Flora::read(br#"{"share": 0.5, "shapes": "shapes.json", "species": [{"name": "yarrow", "on": [["meadow", 1]], "season": [0, 4], "high": [0.4, 0.7]}, {"name": "mint", "on": [["water", 1]], "season": [0, 4], "high": [0.2, 0.4]}]}"#).unwrap()
+    }
+    const CORNERS: &str = "0,0,0, 0,0,100, 12,60, 100,0,0, 0,0,100, 12,60, 0,1000,0, 0,0,100, 40,100";
+
+    #[test]
+    fn modelled_plants_go_to_their_species() {
+        let mut f = flora();
+        f.shape(format!(r#"{{"mint": [{{"vertices": [{CORNERS}], "levels": [[0,1,2],[0,1,2],[]]}}]}}"#).as_bytes()).unwrap();
+        assert!(f.forms[0].is_empty());
+        assert_eq!(f.forms[1][0].vertices.len(), 24);
+    }
+
+    #[test]
+    fn a_wrong_file_of_shapes_says_what_is_wrong() {
+        let say = |name: &str, vertices: &str, near: &str| flora().shape(format!(r#"{{"{name}": [{{"vertices": [{vertices}], "levels": [[{near}],[],[]]}}]}}"#).as_bytes()).unwrap_err();
+        assert!(say("nettle", CORNERS, "0,1,2").contains("no species nettle"));
+        assert!(say("mint", CORNERS, "0,1,3").contains("vertices that exist"));
+        assert!(say("mint", "0,0,0, 0,0,100, 100,60", "").contains("from 0 to 99"));
+    }
+}
