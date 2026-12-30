@@ -14,9 +14,11 @@ on:
 permissions:
   contents: read
 
+# A newer push of a pull request stops the older run. A run on main is let finish, or merges in quick succession would
+# leave main untested: only the newest of them waits and runs after it.
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
