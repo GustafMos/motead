@@ -323,7 +323,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let hair = blend(&k.hair, if k.age == Age::Old { &["#8e8a84", "#b5b1a9", "#6f6a64"] } else if k.features == Features::European { &HAIRS } else { &["#17130f", "#221a14"] }, &mut kin);
     // In a dark face the white of the eyes is in the shade of the lids, or the eyes seem to glow.
     let fair = ((skin.x + skin.y + skin.z) / 3.0 / 0.30).min(1.0);
-    let lip_red = if k.features == Features::African || fair < 0.45 { lin("#74332f") } else { lin("#a3473f") };
+    let lip_red = if k.features == Features::African || fair < 0.45 { (skin * vec3(1.0, 0.58, 0.58)).lerp(lin("#74332f"), 0.3) } else { lin("#a3473f") };
     let (shirt, jacket, legs, shoes) = (pick(&k.shirt, if k.age == Age::Baby { &["#a9b4bd", "#c4bda9", "#b7a7a2"] } else { &SHIRTS }), pick(&k.jacket, &JACKETS), pick(&k.legs, &LEGS), pick(&k.shoes, &SHOES));
     let man = k.figure.map_or_else(|| if rng.chance(0.5) { 0.0 } else { 1.0 }, Figure::man);
     // What is either one or the other follows the nearer side; shapes and measures are mixed.

@@ -7,7 +7,10 @@ use std::rc::Rc;
 const ROBOT: &[u8] = include_bytes!("../assets/robot.glb");
 
 fn world(scene: &str) -> World {
-    let a = MemoryAssets::new(&[("main.scene", scene)]);
+    world_of(&[("main.scene", scene)])
+}
+fn world_of(files: &[(&str, &str)]) -> World {
+    let a = MemoryAssets::new(files);
     a.0.borrow_mut().insert("robot.glb".into(), ROBOT.into());
     let mut w = World::new(Settings::default(), Rc::new(a));
     w.add_module(Box::new(Models));
@@ -304,4 +307,20 @@ fn a_mesh_of_a_project_can_leave_out_its_last_triangles_far_away() {
     for bad in [serde_json::json!([{"count": 4, "off": 1}]), serde_json::json!([{"count": 9, "off": 1}]), serde_json::json!([{"count": 3, "off": 0}])] {
         assert!(mesh(bad).unwrap_err().contains("`far`"));
     }
+}
+
+#[test]
+fn files_that_were_read_ahead_are_there() {
+    let node = |n: &str, file: &str| format!("  [MeshInstance3D] {n}\n    mesh = \"custom\"\n    custom = \"{file}\"\n");
+    let w = world_of(&[("main.scene", &format!("[Node3D] Root\n  [Model3D] Bot\n    model = \"robot.glb\"\n{}{}{}", node("A", "wall.mesh"), node("B", "wall.mesh"), node("C", "none.mesh"))), ("wall.mesh", "{\"positions\": [[0,0,0],[1,0,0],[0,1,0]]}")]);
+    let all = needs(&w);
+    assert_eq!(all.len(), 3, "{all:?}");
+    ahead(&w, &all);
+    // What is missing was asked for too, and is not asked for again.
+    assert_eq!(needs(&w), []);
+    let mesh = |n: &str| node_parts(&w, w.find(w.scene_root(), n).unwrap());
+    assert_eq!(mesh("A").unwrap()[0].mesh.id, mesh("B").unwrap()[0].mesh.id);
+    assert!(mesh("C").unwrap_err().contains("not found"));
+    let m = load(&w.assets, "robot.glb").unwrap();
+    assert!(m.animations.iter().any(|a| a.name == "walk"));
 }

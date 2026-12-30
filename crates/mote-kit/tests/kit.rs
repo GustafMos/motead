@@ -119,7 +119,7 @@ fn triangles(j: &serde_json::Value) -> Vec<u64> {
 #[test]
 fn a_person_is_a_body_and_a_painted_head_at_any_size() {
     // A crowd swaps the near model for the far one: both need the same meshes and parts.
-    for (most, picture) in [(8000u64, 80_000u64), (2500, 8_000), (1000, 4_000)] {
+    for (most, picture) in [(24_000u64, 320_000u64), (8000, 80_000), (2500, 8_000), (1000, 4_000)] {
         for more in ["", r#", "figure": "man", "age": "old", "hat": null"#, r#", "age": "baby", "dead": 0.7"#, r#", "gas_mask": true"#, r##", "glasses": "#222222""##] {
             let j = head(&build(&format!(r#"{{"kind": "person", "seed": 5, "triangles": {most}{more}}}"#)).unwrap());
             let meshes = j["meshes"].as_array().unwrap();

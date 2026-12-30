@@ -86,7 +86,9 @@ which plays the session up to that moment, in `<project>/.mote/crashes` or for r
 
 A game that is loading and gives no picture for 0.6 seconds is hidden behind its loading screen until it is quick again.
 That happens at the start, when a scene changes and when a saved game is read; call `Engine.ExpectLoad()` before anything
-else that makes the player wait, such as a new world or a long way across a great land. A slow picture in play that nothing
+else that makes the player wait, such as a new world or a long way across a great land. Behind it
+the files of all models and meshes in the scene are read on every core of the processor, and the bodies that crowds wear;
+it goes only when all are there. A slow picture in play that nothing
 announced gets no screen. The screen is an ordinary scene, `loading.scene` in the project, or a plain line without one, and it runs on a thread of its own, so it keeps moving whatever the game does. It has no scripts.
 The `data` of its `UILayer`s is filled in: `done` and `all` count steps where the engine knows them (otherwise `all` is 0),
 `part` is the same in percent, `seconds` since it came, and `note` is one text after the other from the layer's own list `notes`:
