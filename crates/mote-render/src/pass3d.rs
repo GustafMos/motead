@@ -5,6 +5,7 @@ use crate::background::Background;
 use crate::gpu::{color_attachment, color_pass, entry, DataTexture, Gpu, Stream, Target, DEPTH, SCREEN};
 use crate::meshes::{MaterialId, MeshId, Meshes};
 use crate::noise::Noise;
+use crate::patches::{Eye, From, Place};
 use crate::kept::{self, Kept};
 use crate::scene3d::{REVEALS, Camera, Draw, Env, Frustum, Lamp, MeshInst, Scene3d, SpriteInst};
 use crate::shader::{engine_module, ShaderId, DEFAULT};
@@ -106,6 +107,8 @@ struct Call {
     mirrored: bool,
     range: Range<u32>,
     wire: bool,
+    /// `part` lies in the indices that were chosen for this picture, not in those of the mesh.
+    chosen: bool,
     /// Depth of the nearest copy.
     depth: f32,
 }
@@ -163,6 +166,21 @@ pub struct Cost {
     pub shadow: bool,
 }
 
+/// Ways to draw the same with less work, which are tried out. See `render.patches` and `render.depth_error`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ways {
+    /// Large meshes are drawn in patches.
+    pub patches: bool,
+    /// How many times more than in the picture a shape may be off in the pass for depths and normals.
+    pub depth_error: f32,
+}
+
+impl Default for Ways {
+    fn default() -> Self {
+        Ways { patches: false, depth_error: 1.0 }
+    }
+}
+
 pub struct Pass3d {
     pipelines: HashMap<Key, wgpu::RenderPipeline>,
     /// Where pipelines are made that nobody prepared; None while the picture waits for them.
@@ -181,6 +199,10 @@ pub struct Pass3d {
     nothing: Target,
     globals: Stream,
     insts: Stream,
+    /// Indices of the patches that this picture needs.
+    chosen: Stream,
+    picked: Vec<u32>,
+    pub ways: Ways,
     sprite_insts: Stream,
     lamps: DataTexture,
     grid: DataTexture,
@@ -351,6 +373,9 @@ impl Pass3d {
             layouts,
             globals: Stream::new(gpu, wgpu::BufferUsages::UNIFORM),
             insts: Stream::new(gpu, wgpu::BufferUsages::VERTEX),
+            chosen: Stream::new(gpu, wgpu::BufferUsages::INDEX),
+            picked: vec![],
+            ways: Ways::default(),
             sprite_insts: Stream::new(gpu, wgpu::BufferUsages::VERTEX),
             lamps: DataTexture::new(gpu),
             grid: DataTexture::new(gpu),
@@ -509,6 +534,7 @@ impl Pass3d {
     #[allow(clippy::too_many_arguments)]
     pub fn draw(&mut self, gpu: &Gpu, e: &mut wgpu::CommandEncoder, tex: &Textures, meshes: &Meshes, s: &mut Scene3d, size: (u32, u32), samples: u32, (shadow_resolution, cascades, reach): (u32, usize, f32), post: &mut crate::post::Post) -> Stats3d {
         self.gather();
+        self.picked.clear();
         let f = Frustum::new(s.cam.view_proj);
         let see_through = |d: &Draw| matches!(meshes.material(d.material).transparency, Transparency::Blend | Transparency::Add);
         let reads_depth = gpu.hdr == wgpu::TextureFormat::Rgba16Float && s.draws.iter().any(|d| meshes.shaders.reads_depth(meshes.material(d.material).shader) && see_through(d) && f.sees(d.center, d.radius))
@@ -558,7 +584,7 @@ impl Pass3d {
                 // As exact as the map is at half the reach, however far away the camera is.
                 let off = *radius / tile[2] as f32;
                 self.missed = false;
-                let calls = self.calls(gpu, meshes, s, &job.casters, Pass::Shadow, 1, &mut insts, Some((off, 0.0)), |d| opaque(d) && f.sees(d.center, d.radius));
+                let calls = self.calls(gpu, meshes, s, &job.casters, Pass::Shadow, 1, &mut insts, Some((off, 0.0)), &Eye { frustum: &f, from: From::Point(*center), hidden: &|_, _| false }, |d| opaque(d) && f.sees(d.center, d.radius));
                 if self.missed {
                     self.kept.redo(job.slot);
                 }
@@ -572,7 +598,9 @@ impl Pass3d {
             let coarse = Some((texel * s.env.coarse, SHADE_ERROR));
             // On rough settings small things lose their shadows sooner than large ones their shape.
             let small = texel * s.env.coarse.powf(1.5);
-            let calls = self.calls(gpu, meshes, s, &order, Pass::Shadow, 1, &mut insts, coarse, |d| d.casts && (!d.unseen || *radius > 0.0) && sees(d.center, d.radius) && (d.skinned || size_of_copy(meshes, d) > small));
+            let from = if *radius == 0.0 { From::Along(-s.suns[0].dir.normalize_or(Vec3::Y)) } else { From::Point(*center) };
+            let eye = Eye { frustum: &f, from, hidden: &|_, _| false };
+            let calls = self.calls(gpu, meshes, s, &order, Pass::Shadow, 1, &mut insts, coarse, &eye, |d| d.casts && (!d.unseen || *radius > 0.0) && sees(d.center, d.radius) && (d.skinned || size_of_copy(meshes, d) > small));
             let mut sprites = vec![];
             for (d, r) in s.sprites.iter().zip(&sprite_ranges).filter(|(d, _)| d.casts && sees(d.center, d.radius)) {
                 sprites.push(self.sprite_call(gpu, tex, d, r.clone(), Pass::Shadow, 1));
@@ -595,14 +623,26 @@ impl Pass3d {
         };
         // Houses that open for someone hide nothing.
         let covers = crate::covers::Covers::new(&s.cam, s.solids.iter().filter(|b| !hides(b.center(), b.radius())));
-        let mut main = self.calls(gpu, meshes, s, &order, surface, samples, &mut insts, None, |d| f.sees(d.center, d.radius) && !covers.hides(d.center, d.radius));
+        let hidden = |c: Vec3, r: f32| covers.hides(c, r);
+        let eye = Eye { frustum: &f, from: if s.cam.orthogonal { From::Along(s.cam.forward) } else { From::Point(s.cam.pos) }, hidden: &hidden };
+        let mut main = self.calls(gpu, meshes, s, &order, surface, samples, &mut insts, None, &eye, |d| f.sees(d.center, d.radius) && !covers.hides(d.center, d.radius));
         // What is near first: it spares the light of what it hides.
         main.sort_by(|a, b| a.depth.total_cmp(&b.depth));
-        let prepass = if wants_prepass { self.again(gpu, meshes, &main, Pass::Prepass) } else { vec![] };
+        let prepass = if !wants_prepass {
+            vec![]
+        } else if self.ways.depth_error > 1.0 && surface == Pass::Main {
+            // What occlusion and shores read may be coarser than the picture, and what is smaller than that does not matter.
+            let k = self.ways.depth_error;
+            let mut calls = self.calls(gpu, meshes, s, &order, Pass::Prepass, 1, &mut insts, Some((0.0, k)), &eye, |d| f.sees(d.center, d.radius) && !covers.hides(d.center, d.radius) && (d.skinned || size_of_copy(meshes, d) > d.off * k));
+            calls.sort_by(|a, b| a.depth.total_cmp(&b.depth));
+            calls
+        } else {
+            self.again(gpu, meshes, &main, Pass::Prepass)
+        };
         let veil = if places.is_empty() || surface == Pass::Wire {
             vec![]
         } else {
-            self.calls(gpu, meshes, s, &order, Pass::Veil, samples, &mut insts, None, |d| meshes.shaders.veils(meshes.material(d.material).shader) && f.sees(d.center, d.radius) && hides(d.center, d.radius))
+            self.calls(gpu, meshes, s, &order, Pass::Veil, samples, &mut insts, None, &eye, |d| meshes.shaders.veils(meshes.material(d.material).shader) && f.sees(d.center, d.radius) && hides(d.center, d.radius))
         };
         let veil_depth: Vec<Call> = veil.iter().filter_map(|c| Some(Call { pipeline: self.pipeline(gpu, meshes, (c.material, c.skinned, c.mirrored), Pass::VeilDepth, samples)?, ..c.clone() })).collect();
         // See-through things behind the veil come before it.
@@ -611,7 +651,7 @@ impl Pass3d {
         let see_through: Vec<u32> = (0..s.draws.len() as u32).filter(|i| !opaque(&s.draws[*i as usize]) && !s.draws[*i as usize].unseen && f.sees(s.draws[*i as usize].center, s.draws[*i as usize].radius)).collect();
         for i in &see_through {
             let depth = s.draws[*i as usize].depth;
-            late.extend(self.calls(gpu, meshes, s, &[*i], surface, samples, &mut insts, None, |_| true).into_iter().map(|c| (depth, Late::Mesh(c))));
+            late.extend(self.calls(gpu, meshes, s, &[*i], surface, samples, &mut insts, None, &eye, |_| true).into_iter().map(|c| (depth, Late::Mesh(c))));
         }
         let mut sprite_calls = vec![];
         for (d, r) in s.sprites.iter().zip(&sprite_ranges).filter(|(d, _)| f.sees(d.center, d.radius)) {
@@ -656,6 +696,7 @@ impl Pass3d {
         }
         self.globals.write(gpu, &bytes);
         self.insts.write(gpu, bytemuck::cast_slice(&insts));
+        self.chosen.write(gpu, bytemuck::cast_slice(&self.picked));
         self.sprite_insts.write(gpu, bytemuck::cast_slice(&sprite_insts));
         self.lamps.write(gpu, &mut lamp_data.clone());
         self.grid.write(gpu, &mut grid_data.clone());
@@ -816,6 +857,7 @@ impl Pass3d {
             }
             let (indices, part) = match (&m.lines, c.wire) {
                 (Some((lines, count)), true) => (lines, 0..*count),
+                _ if c.chosen => (&self.chosen.buffer, c.part.clone()),
                 _ => (&m.indices, c.part.clone()),
             };
             p.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -846,11 +888,43 @@ impl Pass3d {
     #[allow(clippy::too_many_arguments)]
     /// `shade`: for shadow maps, metres by which shapes may be off there at least, and how many times more than for the
     /// picture.
-    fn calls(&mut self, gpu: &Gpu, meshes: &Meshes, s: &Scene3d, order: &[u32], pass: Pass, samples: u32, insts: &mut Vec<MeshInst>, shade: Option<(f32, f32)>, keep: impl Fn(&Draw) -> bool) -> Vec<Call> {
+    fn calls(&mut self, gpu: &Gpu, meshes: &Meshes, s: &Scene3d, order: &[u32], pass: Pass, samples: u32, insts: &mut Vec<MeshInst>, shade: Option<(f32, f32)>, eye: &Eye, keep: impl Fn(&Draw) -> bool) -> Vec<Call> {
         let mut out: Vec<Call> = vec![];
         let mut last: Option<&Draw> = None;
         for d in order.iter().map(|i| &s.draws[*i as usize]).filter(|d| keep(d)) {
             let n = insts.len() as u32;
+            let patches = if self.ways.patches && d.many.is_none() && !d.skinned && !d.fixed && pass != Pass::Wire { meshes.mesh(d.mesh).chunks.get(d.chunk as usize).and_then(|c| c.patches.as_ref()) } else { None };
+            let moves = meshes.shaders.moves(meshes.material(d.material).shader);
+            if let Some(p) = patches.filter(|_| moves.is_finite()) {
+                let first = self.picked.len() as u32;
+                let place = Place { rows: d.inst.m, scale: d.scale, moves };
+                // As for the whole, but for the distance of each part of it.
+                let k = d.off / s.cam.allows(d.center, d.radius, 1.0).max(1e-9);
+                let off = |c: Vec3, r: f32| {
+                    let off = s.cam.allows(c, r, k);
+                    shade.map_or(off, |(m, times)| (off * times).max(m * SHADE_TEXELS))
+                };
+                p.choose(eye, &place, meshes.material(d.material).double_sided, off, &mut self.picked);
+                let part = first..self.picked.len() as u32;
+                if part.is_empty() {
+                    continue;
+                }
+                match (last, out.last_mut()) {
+                    // The next chunk of the same thing.
+                    (Some(l), Some(c)) if c.chosen && (l.mesh, l.material, l.mirrored) == (d.mesh, d.material, d.mirrored) && bytemuck::bytes_of(&l.inst) == bytemuck::bytes_of(&d.inst) => (c.part.end, c.depth) = (part.end, c.depth.min(d.depth)),
+                    _ => {
+                        let Some(pipeline) = self.pipeline(gpu, meshes, (d.material, d.skinned, d.mirrored), pass, samples) else {
+                            self.missed = true;
+                            last = None;
+                            continue;
+                        };
+                        insts.push(d.inst);
+                        out.push(Call { pipeline, mesh: d.mesh, part, material: d.material, skinned: false, mirrored: d.mirrored, range: n..n + 1, wire: false, chosen: true, depth: d.depth });
+                    }
+                }
+                last = Some(d);
+                continue;
+            }
             match &d.many {
                 Some(f) => insts.extend(f.insts[f.range.clone()].iter().map(|i| MeshInst { ids: d.inst.ids, ..*i })),
                 None => insts.push(d.inst),
@@ -860,7 +934,7 @@ impl Pass3d {
             let simple = shade.and_then(|(m, k)| Some(meshes.mesh(d.mesh).chunks.get(d.chunk as usize)?.simplest((d.off * k).max(m * SHADE_TEXELS) / d.scale)));
             let part = simple.as_ref().unwrap_or(&d.part);
             match (last, out.last_mut()) {
-                (Some(l), Some(c)) if (l.mesh, &c.part, l.material, l.skinned, l.mirrored) == (d.mesh, part, d.material, d.skinned, d.mirrored) => (c.range.end, c.depth) = (end, c.depth.min(d.depth)),
+                (Some(l), Some(c)) if !c.chosen && (l.mesh, &c.part, l.material, l.skinned, l.mirrored) == (d.mesh, part, d.material, d.skinned, d.mirrored) => (c.range.end, c.depth) = (end, c.depth.min(d.depth)),
                 _ => {
                     // The next one asks again, and must not join the call before this one.
                     let Some(pipeline) = self.pipeline(gpu, meshes, (d.material, d.skinned, d.mirrored), pass, samples) else {
@@ -868,7 +942,7 @@ impl Pass3d {
                         last = None;
                         continue;
                     };
-                    out.push(Call { pipeline, mesh: d.mesh, part: part.clone(), material: d.material, skinned: d.skinned, mirrored: d.mirrored, range: n..end, wire: pass == Pass::Wire, depth: d.depth });
+                    out.push(Call { pipeline, mesh: d.mesh, part: part.clone(), material: d.material, skinned: d.skinned, mirrored: d.mirrored, range: n..end, wire: pass == Pass::Wire, chosen: false, depth: d.depth });
                 }
             }
             last = Some(d);

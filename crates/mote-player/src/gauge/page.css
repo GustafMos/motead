@@ -14,5 +14,6 @@
 .name { width: 104px; flex-shrink: 0; color: #a3a9b6; }
 .value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .notice { max-width: 420px; padding: 8px 12px; border-left: 3px solid #9ccf9f; overflow-wrap: anywhere; }
+.notice .text { white-space: pre-line; }
 .notice .from { font-weight: 600; }
 .notice.bad { border-left-color: #ff9b7a; color: #eceef2; }

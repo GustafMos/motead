@@ -194,6 +194,12 @@ pub struct Render {
     pub shadow_resolution: u32,
     /// Pixels by which a model far away may be off, so that a simpler version of it is drawn; 0 draws all of it.
     pub model_error: f32,
+    /// A trial: draw large models in patches, without those that face away or lie outside the picture. Costs the processor
+    /// a little and spares triangles.
+    pub patches: bool,
+    /// A trial: how many times `model_error` shapes may be off where only depths and normals are drawn, for
+    /// `ssao_intensity` and for shaders that ask what is behind them. 1 draws there what the picture has.
+    pub depth_error: f32,
 }
 
 /// What is worked out for the models of the game when it opens and when they change; kept in `.mote/models`.
@@ -289,7 +295,7 @@ impl Default for Physics {
 }
 impl Default for Render {
     fn default() -> Self {
-        Render { clear_color: "#4d4d4d".into(), texture_filter: "linear".into(), msaa: 4, scale_3d: 1.0, shadow_resolution: 2048, model_error: 1.0 }
+        Render { clear_color: "#4d4d4d".into(), texture_filter: "linear".into(), msaa: 4, scale_3d: 1.0, shadow_resolution: 2048, model_error: 1.0, patches: false, depth_error: 1.0 }
     }
 }
 impl Default for Audio {

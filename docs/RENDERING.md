@@ -283,6 +283,22 @@ shade_distance = 1.5                          # metres
 changed, and keeps them in `.mote/models`. Until then the model is drawn as it is. An export waits for them
 and packs them. `mote do model file=…` shows `triangles_far_away`.
 
+### A trial: patches
+
+Off by default, because it is not known yet on which graphics cards it pays.
+
+- `render.patches = true` draws meshes of 800 triangles and more in patches of up to 96 that lie together and face the same
+  way. Those that face away, lie outside the picture or are covered are left out, and in a long mesh each part of about 16 metres
+  chooses its own version. The processor does that for each picture and gives the card one list, so it works
+  on every card and with every shader. The picture stays the same. Not for skinned meshes and crowds.
+- A shader with a function `displace` moves vertices, and nobody but its author knows how far. Its meshes
+  get patches only when it says so: `const moves_at_most = 0.3;`, in metres.
+- `render.depth_error = 2.0` lets shapes be that many times further off where only depths and normals are drawn. That pass is
+  there for `ssao_intensity` and for shaders that read depths, and repeats every triangle of the picture.
+  Corners may be shaded a little differently.
+
+F9 in a test version compares these ways on the computer it runs on ([MEASURING.md](MEASURING.md)).
+
 ### Models that are too heavy
 
 The versions above only help from some way off. `mote check` names every `.glb` with more than 4,000 triangles, and

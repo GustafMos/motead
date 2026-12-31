@@ -1316,3 +1316,24 @@ fn unknown_places_above_the_horizon_have_no_stripes() {
     }).collect();
     assert!(spread.iter().filter(|s| **s > 12).count() >= 6, "{spread:?}");
 }
+
+/// What looks away is left out, and nobody sees a difference, also where the shape is turned, mirrored and lit.
+#[test]
+fn patches_look_the_same_and_spare_triangles() {
+    let mut g = game(
+        "",
+        "[Node3D] Root\n  [WorldEnvironment] E\n    environment = {\"ambient_color\": \"#444\", \"ssao_intensity\": 1}\n  [DirectionalLight3D] L\n    rotation_degrees = [-50, 30, 0]\n    shadow_enabled = true\n  \
+         [Camera3D] C\n    position = [0, 1, 6]\n  \
+         [MeshInstance3D] Near\n    mesh = \"sphere\"\n    position = [-1.2, 0.5, 0]\n    rotation_degrees = [20, 40, 0]\n  \
+         [MeshInstance3D] Mirrored\n    mesh = \"sphere\"\n    position = [1.2, 0.5, -2]\n    scale = [-1, 1.4, 1]\n",
+    );
+    g.steps(1);
+    g.draw();
+    let ways = [false, true].map(|patches| Ways { patches, depth_error: 1.0 });
+    let all = g.r.compare(&g.w, &mut g.text, &View::default(), &ways, 0.2).unwrap();
+    assert!(all.iter().all(|c| c.pictures > 0 && c.whole >= c.prepared && c.prepared > 0.0));
+    assert!(all[1].stats.triangles * 10 < all[0].stats.triangles * 9, "{} of {}", all[1].stats.triangles, all[0].stats.triangles);
+    let off = all[0].picture.rgba.iter().zip(&all[1].picture.rgba).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+    assert!(off <= 2, "a pixel is off by {off}");
+    assert_eq!(g.r.ways, None);
+}
