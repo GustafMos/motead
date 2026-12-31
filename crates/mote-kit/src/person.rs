@@ -1181,6 +1181,13 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let way = vec3(x, y, 0.0) * u;
         p + way - n * n.dot(way)
     };
+    // How far inside its edge a waistcoat covers this place of the shirt, measured along the cloth: below the arm the edge is
+    // above it, not beside it.
+    let in_vest = |p: Vec3| {
+        let (e, cut) = (0.004, |x: f32, y: f32| vest_cut(along_cloth(p, x, y, shirt_piece)));
+        let steep = vec2(cut(e, 0.0) - cut(-e, 0.0), cut(0.0, e) - cut(0.0, -e)).length() / (2.0 * e * u);
+        -vest_cut(p) / steep.max(0.25)
+    };
     let well_under = |p: Vec3, deep: f32, but: usize| below(p, if p.y > chin && !rough { 0.007 * u } else { deep }, but, &bands) && (if far_off {
         // On cloth a little is left all round, or the edges above it, made simpler, would not reach it.
         p.y > chin || but == usize::MAX || all_round(p, deep, but)
@@ -2545,6 +2552,18 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 normals[i] = (turned[i] + near.map(|v| turned[v]).sum::<Vec3>()).normalize_or(turned[i]);
             }
         }
+        // The arm holes of a waistcoat are cut clean: teeth in them show against a light sleeve.
+        for _ in 0..if g == vest_piece { 12 } else { 0 } {
+            let old = points.clone();
+            for i in (0..old.len()).filter(|&i| edges[i].is_some()) {
+                let on: Vec<Vec3> = next[i].iter().filter(|v| **v != u32::MAX && edges[**v as usize].is_some()).map(|v| old[*v as usize]).collect();
+                if on.len() == 2 { points[i] = old[i] * 0.5 + (on[0] + on[1]) * 0.25; }
+            }
+        }
+        // What is left of a shirt below it lies deeper the further in it is, or a corner that sticks out comes through.
+        if g == shirt_piece && waistcoat {
+            for p in &mut points { *p -= slope(&piece.f, *p, 0.004 * u) * 0.012 * u * step_at(0.001 * u, 0.014 * u, in_vest(*p)); }
+        }
         let mut hung = vec![0.0f32; points.len() * count];
         match piece.hang {
             Hang::Bone(b) => (0..points.len()).for_each(|i| hung[i * count + b] = 1.0),
@@ -2616,7 +2635,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let first = ps.len() as u32;
         let under: Vec<bool> = points.iter().map(|&p| if g == shirt_piece && waistcoat {
             // Not up to the edge of the waistcoat: fewer triangles would leave a gap there.
-            vest_cut(p) < -0.025 * u && below(p, 0.003 * u, g, &bands)
+            in_vest(p) > if k.triangles >= 10000 { 0.016 } else { 0.025 } * u && below(p, 0.003 * u, g, &bands)
         } else { well_under(p, 0.003 * u, g)
             // A shirt ends right under a waistcoat and inside a sleeve: a bent back or arm would push it through.
             // Of a waistcoat below a jacket one only sees what the open front shows.
