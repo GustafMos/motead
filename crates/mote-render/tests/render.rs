@@ -1395,3 +1395,111 @@ fn hands_lie_on_people_and_things() {
     assert!(turned > 30, "{turned}");
     assert!(first.rgba != before.rgba);
 }
+
+/// Three small lights at 2, 6 and 40 metres before a dark wall.
+const THREE_LIGHTS: &str = r##"
+[Node3D] Main
+  [WorldEnvironment] Env
+    environment = {"background": "color", "background_color": "#000000", "ambient_color": "#000001", "tonemap": "none"}
+  [Camera3D] Cam
+    fov = 30
+    lens = {}
+  [MeshInstance3D] Near
+    position = [-0.35, 0, -2]
+    mesh = "box"
+    size = [0.05, 0.05, 0.05]
+    material = {"unshaded": true, "albedo": "#ffffff"}
+  [MeshInstance3D] Mid
+    position = [0, 0, -6]
+    mesh = "box"
+    size = [0.15, 0.15, 0.15]
+    material = {"unshaded": true, "albedo": "#ffffff"}
+  [MeshInstance3D] Far
+    position = [7, 0, -40]
+    mesh = "box"
+    size = [1, 1, 1]
+    material = {"unshaded": true, "albedo": "#ffffff"}
+"##;
+
+fn lens(g: &mut Game, json: &str) -> Image {
+    let id = g.w.of_type(nodes::Camera3D::ID)[0];
+    g.w.set(id, "lens", Value::from_json(&serde_json::from_str(json).unwrap())).unwrap();
+    let i = g.draw();
+    assert!(g.r.take_problems().is_empty());
+    i
+}
+
+#[test]
+fn a_lens_blurs_what_is_out_of_focus() {
+    let mut g = game("", THREE_LIGHTS);
+    let sharp = g.draw();
+    // Columns in which each light lies, and how many of its pixels are neither dark nor bright.
+    let soft = |i: &Image, from: u32, to: u32| (from..to).flat_map(|x| (60..120).map(move |y| (x, y))).filter(|(x, y)| (30..700).contains(&brightness(i, *x, *y))).count();
+    let of = |i: &Image| [soft(i, 60, 130), soft(i, 140, 180), soft(i, 190, 260)];
+    let all = of(&sharp);
+    let i = lens(&mut g, r#"{"f_stop": 1.4, "focus": 6, "film_height": 100}"#);
+    let at_mid = of(&i);
+    assert!(at_mid[1] <= all[1] + 6, "what is in focus stays sharp: {all:?} {at_mid:?}");
+    assert!(at_mid[0] > all[0] + 60 && at_mid[2] > all[2] + 20, "the others do not: {all:?} {at_mid:?}");
+    let at_far = of(&lens(&mut g, r#"{"f_stop": 1.4, "focus": 40, "film_height": 100}"#));
+    assert!(at_far[2] <= all[2] + 6 && at_far[1] > all[1] + 20, "{all:?} {at_far:?}");
+    // Closed far enough nearly all is sharp, and without a lens everything is as before.
+    let closed = of(&lens(&mut g, r#"{"f_stop": 22, "focus": 6, "film_height": 100}"#));
+    assert!(closed[0] < at_mid[0] / 2, "{at_mid:?} {closed:?}");
+    assert_eq!(lens(&mut g, "{}").rgba, sharp.rgba);
+}
+
+#[test]
+fn film_changes_colors_and_keeps_grey() {
+    let mut g = game("", r##"
+[Node3D] Main
+  [WorldEnvironment] Env
+    environment = {"background": "color", "background_color": "#767676", "tonemap": "none"}
+  [Camera3D] Cam
+  [MeshInstance3D] Red
+    position = [0.4, 0, -2]
+    mesh = "box"
+    size = [0.4, 0.4, 0.01]
+    material = {"unshaded": true, "albedo": "#c03020"}
+"##);
+    let cam = g.w.of_type(nodes::Camera3D::ID)[0];
+    g.w.set(cam, "fov", Value::Float(40.0)).unwrap();
+    let plain = g.draw();
+    let grey = px(&plain, 20, 90);
+    for film in mote_core::resources::FILMS {
+        let i = lens(&mut g, &format!(r#"{{"film": "{film}"}}"#));
+        let c = px(&i, 20, 90);
+        assert!((0..3).all(|k| (c[k] - grey[k]).abs() < 16), "{film}: {grey:?} {c:?}");
+        let red = px(&i, 208, 90);
+        assert_eq!(film.starts_with("mono"), (red[0] - red[2]).abs() < 4, "{film}: {red:?}");
+    }
+    // A bent, soft picture with dark corners, grain and a halo has no empty edge.
+    let i = lens(&mut g, r#"{"bend": 0.6, "fringes": 1, "softness": 0.3, "corners": 0.5, "halation": 0.4, "grain": 0.4, "grain_size": 0.4, "exposure": 0.5}"#);
+    assert!(brightness(&i, 1, 1) > 20 && brightness(&i, 318, 178) > 20);
+    assert!(brightness(&i, 160, 30) > brightness(&i, 3, 3) + 20);
+    // A square picture is the middle, bent and darkened as a whole of its own, and the rest is black.
+    let i = lens(&mut g, r#"{"aspect": 1, "corners": 0.8}"#);
+    assert_eq!((px(&i, 60, 90), px(&i, 260, 90)), ([0; 3], [0; 3]));
+    assert!(brightness(&i, 80, 90) > 60 && brightness(&i, 160, 20) > brightness(&i, 72, 3) + 60);
+    // A name that is none is told once, and the picture still comes.
+    g.w.set(cam, "lens", Value::from_json(&serde_json::json!({"film": "kodak"}))).unwrap();
+    g.draw();
+    assert!(g.r.take_problems().iter().any(|(_, p)| p.contains("portrait")));
+}
+
+#[test]
+fn a_photograph_shows_the_same_in_more_pixels() {
+    let mut g = game("", THREE_LIGHTS);
+    let small = g.draw();
+    let Game { w, r, text, .. } = &mut g;
+    let big = r.photograph(720, |r| {
+        text.begin_frame();
+        r.render(w, &[], text, &View::default()).map(|_| ())
+    }).unwrap();
+    assert_eq!((big.width, big.height), (1280, 720));
+    for (x, y) in [(160, 90), (100, 90), (20, 20), (160, 60)] {
+        assert!((brightness(&small, x, y) - brightness(&big, x * 4 + 2, y * 4 + 2)).abs() < 40, "{x} {y}");
+    }
+    assert_eq!(g.r.size(), (320, 180));
+    assert_eq!(g.draw().rgba, small.rgba);
+}

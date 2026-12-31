@@ -15,6 +15,7 @@ mod gpu;
 mod hands;
 mod interp;
 mod kept;
+mod lens;
 mod meshes;
 mod noise;
 mod particles;
@@ -215,6 +216,7 @@ struct Engine {
     canvas_pass: CanvasPass,
     pass3d: pass3d::Pass3d,
     post: post::Post,
+    glass: lens::LensPass,
     /// The finished picture, and a second one for effects that read the first.
     screen: Target,
     spare: Option<Target>,
@@ -227,6 +229,7 @@ impl Engine {
             canvas_pass: CanvasPass::new(&gpu),
             pass3d: pass3d::Pass3d::new(&gpu, &meshes),
             post: post::Post::new(&gpu),
+            glass: lens::LensPass::new(&gpu),
             screen: gpu.target("screen", size, SCREEN, 1),
             spare: None,
             meshes,
@@ -319,6 +322,8 @@ pub struct Renderer {
     pub at_least: usize,
     /// Ways of drawing instead of those of the project's settings, to compare them.
     pub ways: Option<Ways>,
+    /// Draw everything, whatever the game or the player chose: see [`Renderer::photograph`].
+    whole: bool,
 }
 
 fn instance() -> wgpu::InstanceDescriptor {
@@ -348,7 +353,7 @@ impl Renderer {
     fn with(gpu: Gpu, width: u32, height: u32, window: Option<Window>) -> Renderer {
         let size = (width.clamp(1, gpu.max_texture), height.clamp(1, gpu.max_texture));
         let viewport = Viewport { scale: 1.0, offset: Vec2::ZERO, size: Vec2::new(size.0 as f32, size.1 as f32) };
-        Renderer { e: Engine::new(gpu, size, Interp::default()), window, canvas: Canvas::default(), scene2d: Default::default(), ids: None, viewport, design: mote_core::settings::Window { width: size.0, height: size.1, ..Default::default() }, drawn_3d: false, drawn_as: None, picks_3d: 0, seen: None, stats: Stats::default(), detail: Detail::LEVELS[0], clock: None, timing: Timing::default(), density: 1.0, fine: 1.0, at_least: 0, ways: None }
+        Renderer { e: Engine::new(gpu, size, Interp::default()), window, canvas: Canvas::default(), scene2d: Default::default(), ids: None, viewport, design: mote_core::settings::Window { width: size.0, height: size.1, ..Default::default() }, drawn_3d: false, drawn_as: None, picks_3d: 0, seen: None, stats: Stats::default(), detail: Detail::LEVELS[0], clock: None, timing: Timing::default(), density: 1.0, fine: 1.0, at_least: 0, ways: None, whole: false }
     }
 
     /// Name of the graphics card and API in use.
@@ -575,10 +580,12 @@ impl Renderer {
             return Err("the graphics device was lost; call Renderer::recover".into());
         }
         self.ids = None;
-        if let Some(level) = w.detail {
+        if self.whole {
+            self.detail = Detail::LEVELS[0];
+        } else if let Some(level) = w.detail {
             self.detail = Detail::LEVELS[(level as usize).max(self.at_least).min(Detail::LEVELS.len() - 1)];
         }
-        let Engine { sh, meshes, canvas_pass, pass3d, post, screen, spare } = &mut self.e;
+        let Engine { sh, meshes, canvas_pass, pass3d, post, glass, screen, spare } = &mut self.e;
         let size = sh.size;
         sh.interp.after_tick(w);
         sh.interp.alpha = view.alpha.clamp(0.0, 1.0);
@@ -599,13 +606,17 @@ impl Renderer {
         let (mut env, has_env) = scene3d::Env::find(w, sh);
         (env.land, env.coarse) = (self.detail.land, self.detail.coarse);
         let cam = scene3d::Camera::find(w, sh, &vp, view.camera_3d);
+        let lens = cam.filter(|_| view.camera_3d.is_none()).and_then(|_| lens::Lens::find(w, sh));
+        if let Some(l) = &lens {
+            env.exposure *= l.light;
+        }
         let k = self.detail.of(w.settings.render.scale_3d, area[2] as f32 * area[3] as f32, self.fine);
         let fit = |v: u32| ((v as f32 * k).round() as u32).clamp(1, sh.gpu.max_texture);
         let inner = (fit(area[2]), fit(area[3]));
         // Behind a menu the picture stays as it is. Now and then it is drawn all the same, for what was still being loaded.
         let as_now = cam.map(|c| DrawnAs { seen: c.view_proj, origin: c.origin, detail: self.detail, size: inner, wire: view.debug.wireframe });
         let age = self.drawn_as.filter(|(a, _)| Some(*a) == as_now).map_or(u32::MAX, |(_, n)| n);
-        let keep = w.display.still && w.paused && self.ways.is_none() && age < STILL_FOR;
+        let keep = w.display.still && lens.is_none() && w.paused && self.ways.is_none() && age < STILL_FOR;
         self.drawn_as = as_now.map(|a| (a, if keep { age + 1 } else { 1 }));
         if !keep {
             sh.picks.clear();
@@ -662,9 +673,22 @@ impl Renderer {
                 s.env.ssao = 0.0;
             }
             let samples = gpu.msaa(w.settings.render.msaa.min(self.detail.msaa));
+            s.depth_too = lens.as_ref().is_some_and(|l| l.blurs(&s.cam));
             let r = pass3d.draw(gpu, &mut e, &sh.textures, meshes, s, inner, samples, (w.settings.render.shadow_resolution.min(self.detail.shadow_resolution), self.detail.cascades, self.detail.shadow_reach), post);
             gpu.stamp(&mut e, Moment::World);
-            post.finish(gpu, &mut e, &sh.textures, pass3d.color(), &s.env, false, time as f32, screen, area);
+            let focused = lens.as_ref().filter(|l| l.blurs(&s.cam)).and_then(|l| Some(glass.focus(gpu, &mut e, l, &s.cam, pass3d.color(), pass3d.depth()?)));
+            let light = focused.as_ref().unwrap_or(pass3d.color());
+            let plate = lens.as_ref().and_then(|l| Some((l, glass.plate(gpu, l, area)?)));
+            match &plate {
+                Some((l, t)) => {
+                    post.finish(gpu, &mut e, &sh.textures, light, &s.env, false, time as f32, t, [0, 0, area[2], area[3]]);
+                    glass.develop(gpu, &mut e, l, t, time as f32, screen, area);
+                }
+                None => post.finish(gpu, &mut e, &sh.textures, light, &s.env, false, time as f32, screen, area),
+            }
+            if lens.is_none() {
+                glass.rest();
+            }
             self.stats.draw_calls += r.draws;
             self.stats.instances += r.instances;
             self.stats.triangles += r.triangles;
@@ -748,6 +772,28 @@ impl Renderer {
     pub async fn capture_async(&self) -> Result<Image, String> {
         let (width, height) = self.e.sh.size;
         Ok(Image { width, height, rgba: self.e.sh.gpu.read(&self.e.screen).await? })
+    }
+
+    /// A picture for a file: as the window shows it, but without the interface, with everything drawn and in another size. `draw`
+    /// is told to render once or twice.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn photograph(&mut self, height: u32, mut draw: impl FnMut(&mut Renderer) -> Result<(), String>) -> Result<Image, String> {
+        let (old, density, fine, detail) = (self.size(), self.density, self.fine, self.detail);
+        let most = self.e.sh.gpu.max_texture as f32 / old.0.max(old.1) as f32;
+        let k = (height as f32 / old.1 as f32).min(most);
+        // The window keeps its size meanwhile.
+        let window = self.window.take();
+        // Counted in the same steps, so that as much is seen.
+        (self.density, self.fine) = (density * k, 1.0);
+        self.whole = true;
+        self.resize((old.0 as f32 * k).round() as u32, (old.1 as f32 * k).round() as u32);
+        // Shadows and pictures that are made on the way are there the second time.
+        let done = draw(self).and_then(|()| draw(self)).and_then(|()| self.capture());
+        self.whole = false;
+        (self.density, self.fine, self.detail) = (density, fine, detail);
+        self.resize(old.0, old.1);
+        self.window = window;
+        done
     }
 
     /// Node whose pixel is on top at a position in design pixels.

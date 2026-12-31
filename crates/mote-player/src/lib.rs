@@ -19,6 +19,8 @@ mod keys;
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
 mod loading;
 mod pads;
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+mod photos;
 pub mod play;
 #[cfg(not(target_arch = "wasm32"))]
 mod release;

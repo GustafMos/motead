@@ -164,6 +164,8 @@ public static partial class Display
     public static bool IsFullscreen() { using var c = new Call("display.is_fullscreen"u8, 0); return c.Bool(); }
     /// <summary>Does the computer run on its battery now? False where that cannot be told.</summary>
     public static bool OnBattery() { using var c = new Call("display.on_battery"u8, 0); return c.Bool(); }
+    /// <summary><c>count</c> of finished pictures since the start, and of the last one its <c>file</c>, or an <c>error</c>.</summary>
+    public static Dictionary<string, Variant> PicturesTaken() { using var c = new Call("display.pictures_taken"u8, 0); return c.Map(); }
     /// <summary>The screens of this computer from left to right, each with name, width, height, hertz and main. It looks again with every call, so what was plugged in shows a moment later. Empty without a window. Like everything of <c>display</c> it differs between computers: only for a settings page, never for the rules of a game.</summary>
     public static List<Variant> Screens() { using var c = new Call("display.screens"u8, 0); return c.Run().ToList<Variant>(); }
     /// <summary>While the computer runs on its battery, draw at most 30 pictures a second and at least two levels less of the 3D picture. On by default.</summary>
@@ -178,6 +180,8 @@ public static partial class Display
     public static void SetStill(bool on) { using var c = new Call("display.set_still"u8, 1); c.Add(on); c.Run(); }
     /// <summary>Wait for the screen with each picture. Off, there may be more pictures than it shows, and torn ones.</summary>
     public static void SetVsync(bool on) { using var c = new Call("display.set_vsync"u8, 1); c.Add(on); c.Run(); }
+    /// <summary>Keep a picture of the 3D world without the interface, drawn anew with everything and this many pixels high, as a PNG in the player's folder for pictures, under the title of the game. It shows what the window shows; with an <c>aspect</c> (width by height) it is cut from the middle. It takes a moment: see <c>display.pictures_taken</c>. Only a window on a desktop does this, elsewhere nothing comes.</summary>
+    public static void TakePicture(double aspect = 0, int height = 2160) { using var c = new Call("display.take_picture"u8, 2); c.Add(aspect); c.Add(height); c.Run(); }
 }
 
 /// <summary>Functions of <c>folk</c>.</summary>

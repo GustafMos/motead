@@ -14,6 +14,24 @@ pub struct Screen {
     pub main: bool,
 }
 
+/// A picture without the interface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wanted {
+    /// Width by height, cut from the middle; 0 is all that the window shows.
+    pub aspect: f32,
+    /// Pixels before it is cut.
+    pub height: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Taken {
+    /// Finished ones since the start, also those that failed.
+    pub count: u32,
+    /// The last one.
+    pub file: String,
+    pub error: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Display {
     /// From left to right. Empty without a window.
@@ -30,6 +48,10 @@ pub struct Display {
     pub battery: bool,
     /// A page lies over the game, so while it is paused the 3D picture behind may stay as it is. Not kept by the player.
     pub still: bool,
+    /// The game wants a picture of itself in a file.
+    pub picture: Option<Wanted>,
+    /// What became of those it asked for.
+    pub taken: Taken,
     /// The game changed something above that the window does not follow yet.
     pub asked: bool,
     /// The game wants to know which screens there are now.
@@ -38,7 +60,7 @@ pub struct Display {
 
 impl Default for Display {
     fn default() -> Self {
-        Display { screens: vec![], screen: String::new(), fullscreen: false, vsync: true, max_fps: 0, saver: true, battery: false, still: false, asked: false, look: false }
+        Display { screens: vec![], screen: String::new(), fullscreen: false, vsync: true, max_fps: 0, saver: true, battery: false, still: false, picture: None, taken: Taken::default(), asked: false, look: false }
     }
 }
 
