@@ -164,6 +164,10 @@ pub trait Module {
     fn restored(&mut self, _w: &mut World) {}
     /// Everyone that `CrowdInstance3D` nodes draw, between the last two ticks at `alpha` 0..1.
     fn placed(&self, _w: &World, _alpha: f32, _out: &mut Vec<crate::draw::Placed>) {}
+    /// Whom or what those look at, by unit.
+    fn watches(&self, _out: &mut Vec<(i64, crate::draw::Watch)>) {}
+    /// The hands that those lay on something, at the same moment.
+    fn touches(&self, _w: &World, _alpha: f32, _out: &mut Vec<crate::draw::Touch>) {}
     /// Meshes of its own that `node` shows to a camera at `eye`. What is drawn never changes the game:
     /// a module may keep what it made for this, but nothing else may depend on it.
     fn made(&self, _w: &World, _node: NodeId, _eye: glam::Vec3, _fine: f32, _out: &mut Vec<crate::draw::Made>) {}
@@ -503,6 +507,22 @@ impl World {
         let mut out = vec![];
         for m in self.modules.iter().flatten() {
             m.placed(self, alpha, &mut out);
+        }
+        out
+    }
+    /// Who looks at something; see [`Module::watches`].
+    pub fn watches(&self) -> Vec<(i64, crate::draw::Watch)> {
+        let mut out = vec![];
+        for m in self.modules.iter().flatten() {
+            m.watches(&mut out);
+        }
+        out
+    }
+    /// The hands of units that touch something; see [`Module::touches`].
+    pub fn touches(&self, alpha: f32) -> Vec<crate::draw::Touch> {
+        let mut out = vec![];
+        for m in self.modules.iter().flatten() {
+            m.touches(self, alpha, &mut out);
         }
         out
     }

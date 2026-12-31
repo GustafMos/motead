@@ -1337,3 +1337,61 @@ fn patches_look_the_same_and_spare_triangles() {
     assert!(off <= 2, "a pixel is off by {off}");
     assert_eq!(g.r.ways, None);
 }
+
+/// Hands on another one, on a thing and on a point, measured on the skins as they were drawn, and a head that turns.
+#[test]
+fn hands_lie_on_people_and_things() {
+    use mote_core::glam::Vec3;
+    let person = mote_model::made::make(r#"{"kind": "person", "triangles": 5000}"#);
+    let mut g = game("", &format!("[Node3D] Root\n  [DirectionalLight3D] S\n    rotation_degrees = [-40, 20, 0]\n  [Camera3D] C\n    position = [2.5, 1.3, 0]\n    rotation_degrees = [0, 90, 0]\n  [CrowdInstance3D] People\n    model = {person:?}\n    look = 1\n    [BoneAttachment3D] Front\n      bone_name = \"Chest\"\n      [CrowdInstance3D] Pole\n        position = [0, 0, 0.3]\n        mesh = \"cylinder\"\n        size = [0.03, 1.2, 0.03]\n        look = 2\n        hands = {{\"LeftHand\": {{\"at\": [0, 0, 0], \"around\": [0, 1, 0], \"slide\": [-0.5, 0.5]}}, \"RightHand\": {{\"at\": [0, 0.1, 0], \"from\": [0, 0, 1]}}}}\n"));
+    let call = |g: &mut Game, f: &str, a: &[Value]| g.w.call_global(&format!("crowd.{f}"), a).unwrap_or_else(|e| panic!("{e}"));
+    let at = |x: f32, z: f32| Value::from(Vec3::new(x, 0.0, z));
+    let ids: Vec<Value> = [0.2, -0.2].iter().map(|z| call(&mut g, "add", &[at(0.0, *z)])).collect();
+    for (i, id) in ids.iter().enumerate() {
+        call(&mut g, "set_ghost", &[id.clone(), true.into()]);
+        (0..200).for_each(|_| drop(call(&mut g, "face", &[id.clone(), at(0.0, if i == 0 { -9.0 } else { 9.0 })])));
+    }
+    g.r.hands();
+    call(&mut g, "touch", &[ids[0].clone(), "RightHand".into(), ids[1].clone(), "LeftWaist".into()]);
+    call(&mut g, "touch", &[ids[1].clone(), "LeftHand".into(), ids[0].clone(), "RightShoulder".into()]);
+    g.steps(1);
+    let first = g.draw();
+    assert!(g.problems().is_empty());
+    let found = g.r.hands();
+    assert_eq!(found.len(), 2, "{found:?}");
+    let good = |c: &mote_render::Contact| c.weight > 0.99 && c.parts.iter().any(|p| p.1 < 0.004) && c.parts.iter().all(|p| p.2 < 0.015);
+    assert!(found.iter().all(good), "{found:?}");
+    // Off it goes softly.
+    call(&mut g, "let_go", &[ids[1].clone()]);
+    g.steps(5);
+    g.draw();
+    assert!(g.r.hands().iter().any(|c| c.hand == "LeftHand" && c.weight > 0.1 && c.weight < 0.95), "{:?}", g.r.hands());
+    for _ in 0..5 {
+        g.steps(6);
+        g.draw();
+    }
+    assert_eq!(g.r.hands().len(), 1);
+    // A point in front of them, and something they hold.
+    call(&mut g, "reach", &[ids[0].clone(), "RightHand".into(), Vec3::new(0.15, 1.2, -0.2).into(), Vec3::Z.into()]);
+    call(&mut g, "set_look", &[ids[1].clone(), 3.into(), "#ffffff".into(), 0.into()]);
+    for _ in 0..12 {
+        g.steps(6);
+        g.draw();
+    }
+    let found = g.r.hands();
+    assert!(found.iter().any(|c| c.on == "point" && good(c)), "{found:?}");
+    assert_eq!(found.iter().filter(|c| c.on == "Pole").count(), 2, "{found:?}");
+    assert!(g.problems().is_empty());
+    // A head turns, and back again.
+    call(&mut g, "let_go", &[ids[0].clone()]);
+    let before = { g.steps(40); g.draw() };
+    call(&mut g, "watch_point", &[ids[1].clone(), Vec3::new(5.0, 1.5, 0.0).into()]);
+    for _ in 0..12 {
+        g.steps(6);
+        g.draw();
+    }
+    let differ = |a: &Image, b: &Image| a.rgba.chunks(4).zip(b.rgba.chunks(4)).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 24)).count();
+    let turned = differ(&before, &g.draw());
+    assert!(turned > 30, "{turned}");
+    assert!(first.rgba != before.rgba);
+}

@@ -16,16 +16,17 @@ use std::sync::Arc;
 /// What is kept from picture to picture.
 #[derive(Default)]
 pub struct Crowds {
-    troupes: HashMap<NodeId, Troupe>,
+    pub(crate) troupes: HashMap<NodeId, Troupe>,
     /// Where each unit in view has a bone, by the attachment.
-    held: HashMap<NodeId, HashMap<i64, Mat4>>,
-    units: Rc<Units>,
+    pub(crate) held: HashMap<NodeId, HashMap<i64, Mat4>>,
+    pub(crate) units: Rc<Units>,
+    pub(crate) hands: crate::hands::Hands,
 }
 
 /// Everyone in this picture, by look: many share one, and a node only asks who has a certain look.
 #[derive(Default)]
-struct Units {
-    all: Vec<Placed>,
+pub(crate) struct Units {
+    pub all: Vec<Placed>,
     looks: Vec<(i64, Vec<u32>)>,
 }
 
@@ -50,12 +51,12 @@ impl Units {
 }
 
 /// The units that share a model.
-struct Troupe {
+pub(crate) struct Troupe {
     moves: Value,
     grips: Value,
     shape: [f32; 2],
-    cast: Cast,
-    shown: HashMap<i64, Shown>,
+    pub cast: Cast,
+    pub shown: HashMap<i64, Shown>,
     pictures: u32,
 }
 
@@ -63,7 +64,7 @@ struct Troupe {
 const SHADOW: f32 = 12.0;
 
 /// Many skeletons are in centimetres; what hangs on them has the size it has elsewhere.
-fn in_metres(bone: Mat4, scale: f32) -> Mat4 {
+pub(crate) fn in_metres(bone: Mat4, scale: f32) -> Mat4 {
     let axis = |v: Vec4| v.truncate().normalize_or_zero().extend(0.0) * scale;
     Mat4::from_cols(axis(bone.x_axis), axis(bone.y_axis), axis(bone.z_axis), bone.w_axis)
 }
@@ -81,6 +82,7 @@ impl Crowds {
     pub(crate) fn begin(&mut self, w: &World, alpha: f32) {
         self.units = Rc::new(Units::new(if w.of_type(CrowdInstance3D::ID).is_empty() { vec![] } else { w.units(alpha) }));
         self.troupes.retain(|n, _| w.alive(*n));
+        self.hands.begin(w, alpha);
         // Only what is in view now is held.
         self.held.retain(|n, at| {
             let used = !at.is_empty() && w.alive(*n);
@@ -88,6 +90,15 @@ impl Crowds {
             used
         });
     }
+}
+
+/// Far away nobody sees whether a move has 120, 60, 30 or 15 pictures a second.
+pub(crate) fn coarse(pixels: f32) -> u32 {
+    if pixels > 300.0 { 1 } else if pixels > 120.0 { 2 } else if pixels > 50.0 { 4 } else { 8 }
+}
+
+pub(crate) fn unit(u: &Placed) -> Unit {
+    Unit { id: u.id, pose: u.custom[2] as i64, age: u.pose_age, walked: u.custom[0], speed: u.custom[1], scale: u.scale }
 }
 
 /// The same moves, without looking into them when they are the same map.
@@ -150,14 +161,8 @@ impl Walk<'_> {
         // Loaded only once somebody is that large.
         let close_pixels = if n.str(CrowdInstance3D::close_model).is_empty() { f32::MAX } else { n.f32(CrowdInstance3D::close_pixels) };
         let mut fine: Option<Option<ModelParts>> = None;
-        let (moves, grips, shape) = (n.v(CrowdInstance3D::moves), n.v(CrowdInstance3D::grips), [n.f32(CrowdInstance3D::model_turn), n.f32(CrowdInstance3D::model_scale)]);
-        let same = crowds.troupes.get(&id).is_some_and(|t| Arc::ptr_eq(&t.cast.model, &model) && t.shape == shape && same_map(&t.moves, moves) && same_map(&t.grips, grips));
-        if !same {
-            let (mut cast, mut problems) = Cast::new(model.clone(), moves, shape[0], shape[1]);
-            problems.extend(cast.hold(grips));
-            problems.into_iter().for_each(|p| self.sh.error(id, p));
-            crowds.troupes.insert(id, Troupe { moves: moves.clone(), grips: grips.clone(), shape, cast, shown: HashMap::new(), pictures: 0 });
-        }
+        self.enlist(id, &model, crowds);
+        let things = self.held_by_hand(id);
         let t = crowds.troupes.get_mut(&id).expect("just added");
         t.pictures += 1;
         if t.pictures.is_multiple_of(256) {
@@ -182,20 +187,21 @@ impl Walk<'_> {
         let tint = n.str(CrowdInstance3D::tint);
         let takes = |name: &str| tint.is_empty() || tint.split(',').any(|t| t.trim() == name);
         let fade = n.f32(CrowdInstance3D::blend_time);
-        let height = (model.max - model.min).max_element() * shape[1];
+        let size = n.f32(CrowdInstance3D::model_scale);
+        let height = (model.max - model.min).max_element() * size;
         // Limbs swing out of the resting shape.
-        let (center, radius) = ((model.min + model.max) / 2.0, model.min.distance(model.max) / 2.0 * 1.6 * shape[1]);
+        let (center, radius) = ((model.min + model.max) / 2.0, model.min.distance(model.max) / 2.0 * 1.6 * size);
         let mut first_joint: HashMap<(Key, u64), u32> = HashMap::new();
+        let mut reaching = vec![];
         for (u, m) in units {
             let m = m * t.cast.turn;
             let middle = m.transform_point3(center);
-            // Far away nobody sees whether a move has 120, 60, 30 or 15 pictures a second.
             let pixels = self.s.cam.pixels_per_metre(middle) * height * u.scale;
-            let coarse = if pixels > 300.0 { 1 } else if pixels > 120.0 { 2 } else if pixels > 50.0 { 4 } else { 8 };
-            let unit = Unit { id: u.id, pose: u.custom[2] as i64, age: u.pose_age, walked: u.custom[0], speed: u.custom[1], scale: u.scale };
             let mut last = t.shown.remove(&u.id);
-            let (key, more) = t.cast.show(&unit, &mut last, time, coarse, fade);
+            let new = last.as_ref().is_none_or(|l| time - l.seen() > 0.5);
+            let (key, more) = t.cast.show(&unit(u), &mut last, time, coarse(pixels), fade);
             t.shown.extend(last.map(|l| (u.id, l)));
+            let hands = pixels > crate::hands::PIXELS && crowds.hands.moves(u, &things);
             let (first, baked);
             if let Some((to, k)) = more {
                 baked = std::rc::Rc::new(t.cast.between(key, to, k));
@@ -204,15 +210,22 @@ impl Walk<'_> {
                 t.cast.close(u.look, &mut self.s.joints[first as usize..]);
             } else {
                 baked = t.cast.pose(key);
-                first = *first_joint.entry((key, t.cast.holds(u.look))).or_insert_with(|| {
+                // Others in the same pose have their hands elsewhere.
+                first = if hands { None } else { first_joint.get(&(key, t.cast.holds(u.look))).copied() }.unwrap_or_else(|| {
                     let at = self.s.joints.len() as u32;
                     self.s.joints.extend(&baked.joints);
                     t.cast.close(u.look, &mut self.s.joints[at as usize..]);
                     at
                 });
+                if !hands {
+                    first_joint.insert((key, t.cast.holds(u.look)), first);
+                }
             }
             for (c, i, on) in &bones {
                 crowds.held.entry(*c).or_default().insert(u.id, in_metres(m * baked.nodes[*i] * *on, u.scale));
+            }
+            if hands {
+                reaching.push(crate::hands::Reaching { unit: u, m, first: first as usize, joints: baked.joints.len(), new, close: pixels > close_pixels });
             }
             let color = to_linear(u.color);
             let parts = if pixels > close_pixels {
@@ -231,6 +244,22 @@ impl Walk<'_> {
                     self.part(p, u, m, tint, style, skin);
                 }
             }
+        }
+        for r in reaching {
+            self.reach(id, &r, &things, time, crowds);
+        }
+    }
+
+    /// Has the moves of a node ready.
+    pub(crate) fn enlist(&mut self, id: NodeId, model: &Arc<Model>, crowds: &mut Crowds) {
+        let n = self.w.node(id);
+        let (moves, grips, shape) = (n.v(CrowdInstance3D::moves), n.v(CrowdInstance3D::grips), [n.f32(CrowdInstance3D::model_turn), n.f32(CrowdInstance3D::model_scale)]);
+        let same = crowds.troupes.get(&id).is_some_and(|t| Arc::ptr_eq(&t.cast.model, model) && t.shape == shape && same_map(&t.moves, moves) && same_map(&t.grips, grips));
+        if !same {
+            let (mut cast, mut problems) = Cast::new(model.clone(), moves, shape[0], shape[1]);
+            problems.extend(cast.hold(grips));
+            problems.into_iter().for_each(|p| self.sh.error(id, p));
+            crowds.troupes.insert(id, Troupe { moves: moves.clone(), grips: grips.clone(), shape, cast, shown: HashMap::new(), pictures: 0 });
         }
     }
 
