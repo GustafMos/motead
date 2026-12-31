@@ -252,9 +252,9 @@ pub extern "C" fn SteamAPI_ManualDispatch_RunFrame(pipe: i32) {
         assert!(s.dispatch);
         s.watch_lobby();
         s.network();
-        // What a person does at the overlay.
+        // What a person does at the overlay. Another process writes it: between making the file and filling it, it is empty.
         let person = s.dir.join(format!("overlay-{}", s.user));
-        if let Ok(t) = std::fs::read_to_string(&person) {
+        if let Some(t) = std::fs::read_to_string(&person).ok().filter(|t| !t.is_empty()) {
             std::fs::remove_file(person).unwrap();
             match t.split_once(' ') {
                 Some(("open", on)) => s.told.push_back((331, vec![(on == "1") as u8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
