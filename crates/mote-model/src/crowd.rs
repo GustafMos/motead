@@ -91,9 +91,17 @@ impl Shown {
 /// How a hand holds something: where its joints are, seen from the joint of the hand.
 struct Grip {
     look: i64,
+    /// Bits of the look that are read as a number, 0 when one shared bit is enough.
+    mask: i64,
     /// Places in [`Baked::joints`], in rows.
     hand: usize,
     joints: Vec<(usize, Mat4)>,
+}
+
+impl Grip {
+    fn holds(&self, look: i64) -> bool {
+        if self.mask == 0 { self.look & look != 0 } else { (self.look ^ look) & self.mask == 0 }
+    }
 }
 
 fn joint(rows: &[[f32; 4]], at: usize) -> Mat4 {
@@ -261,6 +269,7 @@ impl Cast {
 
     fn grip(&mut self, bone: &str, given: &BTreeMap<String, Value>) -> Result<(), String> {
         let (Some(name), Some(look)) = (given.get("move"), given.get("look")) else { return Err("needs a move and a look".into()) };
+        let mask = given.get("look_mask").map_or(0, Value::as_i64);
         let model = self.model.clone();
         let hand = model.nodes.iter().position(|n| n.name == bone).ok_or("the model has no such bone")?;
         let clip = model.animation(name.as_str()).ok_or_else(|| model.no_animation(name.as_str()))?;
@@ -280,19 +289,19 @@ impl Cast {
             let back = all[h].inverse();
             let first = self.skins[s] as usize;
             let joints = skin.joints.iter().enumerate().filter(|(_, j)| below(**j)).map(|(i, _)| ((first + i) * 3, back * all[i])).collect();
-            self.grips.push(Grip { look: look.as_i64(), hand: (first + h) * 3, joints });
+            self.grips.push(Grip { look: look.as_i64(), mask, hand: (first + h) * 3, joints });
         }
         Ok(())
     }
 
     /// Whether units with this look hold something, as a number for equal ones.
     pub fn holds(&self, look: i64) -> u64 {
-        self.grips.iter().enumerate().filter(|(_, g)| g.look & look != 0).fold(0, |all, (i, _)| all | 1 << (i % 64))
+        self.grips.iter().enumerate().filter(|(_, g)| g.holds(look)).fold(0, |all, (i, _)| all | 1 << (i % 64))
     }
 
     /// Closes the hands of a unit with this look.
     pub fn close(&self, look: i64, joints: &mut [[f32; 4]]) {
-        for g in self.grips.iter().filter(|g| g.look & look != 0) {
+        for g in self.grips.iter().filter(|g| g.holds(look)) {
             let hand = joint(joints, g.hand);
             for (at, own) in &g.joints {
                 let m = hand * *own;
