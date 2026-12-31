@@ -68,6 +68,8 @@ struct Node {
     parent: Option<usize>,
     at: Mat4,
     mesh: Option<MeshId>,
+    /// How far every move holds this arm away from the body, in radians.
+    spread: f32,
 }
 
 #[derive(Default)]
@@ -101,9 +103,12 @@ impl Scene {
     pub fn node(&mut self, name: &str, parent: Option<usize>, at: Mat4, mesh: Option<MeshId>) -> usize {
         // glTF allows no mesh without triangles.
         let mesh = mesh.filter(|m| !self.meshes[m.0].1.is_empty());
-        self.nodes.push(Node { name: name.into(), parent, at, mesh });
+        self.nodes.push(Node { name: name.into(), parent, at, mesh, spread: 0.0 });
         self.nodes.len() - 1
     }
+
+    /// Moves of the engine hold the arm that begins with this node further away from the body.
+    pub fn spread(&mut self, node: usize, radians: f32) { self.nodes[node].spread = radians; }
 
     pub fn finish(self) -> Vec<u8> {
         let mut w = Writer::default();
@@ -155,6 +160,7 @@ impl Scene {
             if !kids.is_empty() {
                 o["children"] = json!(kids);
             }
+            if n.spread != 0.0 { o["extras"] = json!({ "spread": (n.spread as f64 * 1000.0).round() / 1000.0 }); }
             nodes.push(o);
         }
         let roots: Vec<usize> = (0..self.nodes.len()).filter(|&i| self.nodes[i].parent.is_none()).collect();

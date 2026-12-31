@@ -81,6 +81,19 @@ fn people_have_the_bones_of_animation_packs() {
     assert_eq!(j["skins"].as_array().unwrap().len(), 1);
 }
 
+/// Moves are made for one body. On a wide one they let the arms hang inside the hips, so its arms are held away.
+#[test]
+fn wide_bodies_hold_their_arms_away() {
+    let away = |text: &str| {
+        let j = head(&mote_kit::build(&format!(r#"{{"kind": "person", "outfit": "nurse", "figure": 0.5, "triangles": 1000, "fingers": false, {text}}}"#)).unwrap());
+        let of = |name: &str| j["nodes"].as_array().unwrap().iter().find(|n| n["name"] == name).unwrap()["extras"]["spread"].as_f64().unwrap_or(0.0);
+        assert_eq!(of("LeftUpperArm"), of("RightUpperArm"));
+        of("LeftUpperArm")
+    };
+    let (thin, wide) = (away(r#""weight": -0.6, "hips": -1"#), away(r#""weight": 0.7, "hips": 1, "shoulders": -1"#));
+    assert!(wide > 0.1 && wide <= 0.25 && thin < wide * 0.6, "{thin} {wide}");
+}
+
 /// What hangs behind of a coat has bones that a move can turn; trousers need none.
 #[test]
 fn a_coat_has_bones_behind() {
