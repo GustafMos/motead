@@ -235,7 +235,7 @@ fn a_player_keeps_a_picture() {
     let start = Instant::now();
     let said = loop {
         let v = d.call("global", json!({"func": "display.pictures_taken", "args": []})).to_string();
-        if v.contains(".png") {
+        if v.contains("count: 1") {
             break v;
         }
         assert!(start.elapsed() < Duration::from_secs(20), "no picture: {v}");
