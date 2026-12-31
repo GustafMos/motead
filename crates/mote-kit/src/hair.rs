@@ -6,7 +6,8 @@ use crate::paint::Painted;
 
 /// How a head of hair lies.
 #[derive(Clone, Copy, PartialEq)]
-pub enum Cut { Short, Side, Waves, Long, Bun, Thin, Coils, Curls, Beard, Moustache }
+/// `Parted` is the little that a headscarf shows: combed to both sides, and back under the cloth.
+pub enum Cut { Short, Side, Waves, Long, Bun, Parted, Thin, Coils, Curls, Beard, Moustache }
 
 impl Cut {
     /// Length and width of a lock in metres on a grown person, the metres between their roots, and the parts along one.
@@ -17,6 +18,7 @@ impl Cut {
             Cut::Waves => (0.135, 0.021, 0.0098, 9),
             Cut::Long => (0.170, 0.021, 0.0102, 9),
             Cut::Bun => (0.110, 0.017, 0.0088, 7),
+            Cut::Parted => (0.060, 0.016, 0.0070, 6),
             Cut::Thin => (0.036, 0.013, 0.0075, 4),
             Cut::Coils => (0.013, 0.016, 0.0050, 1),
             Cut::Curls => (0.027, 0.022, 0.0068, 2),
@@ -60,6 +62,7 @@ fn combed(cut: Cut, q: Vec3, g: &Ground, seed: f32) -> Vec3 {
             vec3(side * 0.85, -0.35, -0.25).lerp(vec3(-side * wave * step(0.0, -0.4, q.z), -1.0, wave - 0.16 * step(-0.2, 0.15, q.y)), 1.0 - top)
         }
         Cut::Bun => { let to = g.knot - q + vec3(0.0, 1.1 * step(-0.45, 0.0, q.z), 0.0); if to.length() < 0.21 { Vec3::Z.cross(to) * 5.0 + to * 0.5 } else { to.normalize() + vec3(0.0, -0.25 * step(0.4, 0.8, to.length()), 0.0) } }
+        Cut::Parted => vec3(side * (0.35 + 0.65 * step(0.0, 0.10, (q.x - g.part).abs())), -0.55, -0.40),
         Cut::Thin => vec3(0.0, -0.8, -0.45 * step(-0.55, -0.2, q.z)),
         Cut::Coils | Cut::Curls => Vec3::NEG_Y,
         Cut::Beard => vec3(q.x * 0.25, -1.0, 0.18),
@@ -121,7 +124,7 @@ pub fn locks(cut: Cut, g: &Ground, places: &mut dyn FnMut() -> Option<(Vec3, Vec
             }
         } else {
             let mut at = p;
-            let brow = if !plain && matches!(cut, Cut::Side | Cut::Waves | Cut::Long | Cut::Bun) { step(-0.20, 0.0, q.z) * step(0.10, 0.16, q.y) * step(0.42, 0.34, q.y) } else { 0.0 };
+            let brow = if !plain && matches!(cut, Cut::Side | Cut::Waves | Cut::Long | Cut::Bun | Cut::Parted) { step(-0.20, 0.0, q.z) * step(0.10, 0.16, q.y) * step(0.42, 0.34, q.y) } else { 0.0 };
             let go = len / parts as f32;
             // At the parting the roots are seen.
             let parted = if matches!(cut, Cut::Side | Cut::Waves | Cut::Long) { step(0.07, 0.03, (q.x - g.part).abs()) * step(0.32, 0.40, q.y) } else { 0.0 };

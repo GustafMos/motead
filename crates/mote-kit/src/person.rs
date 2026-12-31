@@ -874,6 +874,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     // strands are painted. `hair_low` is the line down to which hair grows, in head heights above the eyes.
     let waves = matches!(style, Hair::Waves | Hair::Long) && !hood;
     let soft_hair = waves || hood || style == Hair::Bun;
+    // Under a headscarf it is parted in the middle.
+    let parting = if hood { 0.0 } else { -0.11f32 };
     let ragged = Noise::new(0.09 * hs, seed + 28, 2);
     let hair_end = if style == Hair::Long { -0.95f32 } else { -0.50 };
     let has_hair = style != Hair::Bald && !(hood && (!woman || k.gas_mask || k.triangles < 1500));
@@ -884,8 +886,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // Men's hair has gone back a little at the temples.
         let line = if woman { 0.225 } else { 0.24 + 0.05 * bump(q.x.abs(), 0.27, 0.10) } + recede * 0.4 + 0.02 * step_at(0.12, 0.0, q.x.abs());
         // Parted hair falls to both sides over the forehead.
-        let part = q.x + 0.11;
-        let line = if soft_hair { line - step_at(0.03, 0.34, part.abs()) * if part > 0.0 { 0.150 } else { 0.125 } } else { line } + (ragged.at(p.x + 5.0, p.z + 5.0) - 0.5) * if tight_curls { 0.012 } else { 0.03 };
+        let part = q.x - parting;
+        let line = if soft_hair { line - step_at(0.03, 0.34, part.abs()) * if hood { 0.165 } else if part > 0.0 { 0.150 } else { 0.125 } } else { line } + (ragged.at(p.x + 5.0, p.z + 5.0) - 0.5) * if tight_curls || hood { 0.012 } else { 0.03 };
         let side = if woman { step_at(-0.04, -0.15, q.z) } else { step_at(-0.08, -0.22, q.z) };
         let behind = step_at(-0.40, -0.62, q.z);
         let mut low = line * (1.0 - side) + if woman { -0.10 } else { -0.03 } * side;
@@ -908,19 +910,20 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let f = move |p: Vec3| {
             let q = q_of(p);
             let low = hair_low(p);
-            let mut t = match style { Hair::Short => 0.035, Hair::Side => 0.045 + 0.035 * step_at(0.15, 0.5, q.y), Hair::Balding => 0.028, Hair::Bun => 0.05, Hair::Coils => 0.045 + 0.025 * step_at(0.1, 0.5, q.y), Hair::Curls => if woman { 0.16 } else { 0.115 }, Hair::Rows => 0.035, _ => 0.075 };
+            let mut t = match style { _ if hood => 0.05, Hair::Short => 0.035, Hair::Side => 0.045 + 0.035 * step_at(0.15, 0.5, q.y), Hair::Balding => 0.028, Hair::Bun => 0.05, Hair::Coils => 0.045 + 0.025 * step_at(0.1, 0.5, q.y), Hair::Curls => if woman { 0.16 } else { 0.115 }, Hair::Rows => 0.035, _ => 0.075 };
             t += (-0.03 - t) * bare_top(q);
             if style == Hair::Side { t += 0.03 * step_at(-0.02, 0.1, q.x) * step_at(-0.1, 0.1, q.z) * step_at(0.3, 0.5, q.y); }
             // Over the ears it is cut short, or it stands out there like a cap.
             if !waves && !tight_curls && style != Hair::Bun { t *= 1.0 - 0.6 * step_at(0.24, 0.08, q.y) * step_at(0.15, 0.25, q.x.abs()); }
             // The parting.
-            if !matches!(style, Hair::Short | Hair::Balding | Hair::Coils | Hair::Curls | Hair::Rows) { t -= 0.022 * bump(q.x, -0.11, 0.02) * step_at(0.25, 0.4, q.y) * step_at(-0.5, -0.3, q.z); }
-            let rise = match style { Hair::Bun => 0.20, Hair::Curls => 0.42, Hair::Coils => 0.28, _ => 0.15 };
+            if !matches!(style, Hair::Short | Hair::Balding | Hair::Coils | Hair::Curls | Hair::Rows) { t -= 0.022 * bump(q.x, parting, 0.02) * step_at(0.25, 0.4, q.y) * step_at(-0.5, -0.3, q.z); }
+            let rise = match style { _ if hood => 0.15, Hair::Bun => 0.20, Hair::Curls => 0.42, Hair::Coils => 0.28, _ => 0.15 };
             // Below the line it sinks into the head, and further down there is none, also not in the hollows of the neck.
             let mut d = (scalp.at(p) - (t * step_at(low, low + rise, q.y) - if tight_curls { 0.08 } else { 0.035 } * step_at(low + 0.04, low, q.y)) * hs).max((low - 0.02 - q.y) * 1.5 * hs);
             // Hair lies in locks: shallow furrows that run down it, deeper towards the ends.
             let lock = (locks.at(libm::atan2f(q.x, q.z + 0.30) / TAU + 0.5 + 0.03 * sin(q.y * 7.0), q.y * 0.5 + 3.0) - 0.5) * step_at(0.10, 0.30, vec2(q.x, q.z + 0.30).length());
             d -= match style {
+                _ if hood => lock * 0.012,
                 // Small knots of curls all over, more of them where the hair is long.
                 Hair::Coils | Hair::Curls => (knots.at(libm::atan2f(q.x, q.z + 0.30) / TAU + 0.5, q.y + 3.0) - 0.5) * step_at(0.05, 0.25, vec2(q.x, q.z + 0.30).length()) * if style == Hair::Curls { 0.050 } else { 0.012 },
                 // Plaited rows from the forehead to the knot behind.
@@ -942,7 +945,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 d = joined(d, fall, 0.045 * hs);
             }
             if matches!(style, Hair::Bun | Hair::Rows) { d = joined(d, ball(q, vec3(0.0, if style == Hair::Rows { 0.12 } else { 0.08 }, (skull.z - between.z - long) / hs - if style == Hair::Rows { 0.05 } else { 0.10 }), vec3(0.18, 0.16, 0.13)) * hs, 0.03 * hs); }
-            if hood { return d.max(scalp.at(p) - 0.028 * hs).max((-0.22 - q.z) * hs).max((0.02 - q.y).max(q.y - 0.30) * hs); }
+            if hood { return d.max(scalp.at(p) - 0.028 * hs).max((-0.22 - q.z) * hs).max((0.02 - q.y).max(q.y - 0.36) * hs); }
             // Under a hat it lies flat, and swells again slowly below the edge.
             if covered { d = d.max(scalp.at(p).max(-1.0) - (0.018 + 0.035 * step_at(-0.01, -0.09, brow(q)) + if waves { 0.12 * step_at(-0.05, -0.40, brow(q)) } else { 0.0 }) * hs); }
             d
@@ -2228,9 +2231,13 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 let most = if tight_curls && which == 0 { 0.0035 } else { 0.0075 } + if fresh && which == 0 && !tight_curls && !hood { 0.022 * step_at(-0.20, 0.0, q.z) * step_at(0.10, 0.16, q.y) * step_at(0.42, 0.34, q.y) } else { 0.0 }
                     + if which == 1 { 0.02 * step_at(-0.30, -0.18, q.y) } else { 0.0 }
                     + if which == 0 && matches!(style, Hair::Side | Hair::Waves | Hair::Long) { 0.008 * bump(q.x, -0.11, 0.07) * step_at(0.28, 0.36, q.y) * step_at(-0.55, -0.45, q.z) } else { 0.0 };
+                // A headscarf shows so little of it that it stays a whole, or the skin comes through in pieces.
+                let most = if hood && which == 0 { if fresh { 0.003 } else { 0.0 } } else { most };
                 let sunk = (if which == 0 { scalp.at(p) } else { face_at.at(p) } - 0.0004 * u).clamp(0.0, most * u);
                 let sunk = if which == 0 { let k = under_hat(q); sunk + ((scalp.at(p) + 0.002 * u).clamp(0.0, 0.05 * u) - sunk) * step_at(0.0, 0.5, k) } else { sunk };
-                (if hidden(p - sheet.n[i] * sunk, 0.0, hat_piece.unwrap_or(usize::MAX)) || which == 0 && q.y < -0.6 { 0.0 } else { sunk }, tint * (0.45 + 0.6 * hair.element_sum() / 3.0).min(0.72))
+                // Below the cloth it goes into the head: cloth of few triangles cuts its corners there.
+                let sunk = if hood && which == 0 && hidden(p, 0.002 * u, usize::MAX) { (scalp.at(p) + 0.003 * u).max(sunk) } else { sunk };
+                (if !hood && hidden(p - sheet.n[i] * sunk, 0.0, hat_piece.unwrap_or(usize::MAX)) || which == 0 && q.y < -0.6 { 0.0 } else { sunk }, tint * (0.45 + 0.6 * hair.element_sum() / 3.0).min(0.72))
             } else { (0.0, tint) };
             hv.push(Vertex { p: sheet.p[i] - sheet.n[i] * sunk, n: sheet.n[i], uv: vec2(uv.x * if tight_curls { 1.0 } else { 2.0 }, strip + (1.0 - strip) * if tight_curls { 0.06 + 0.88 * uv.y } else { 0.30 + 0.60 * uv.y }), c: tint });
             hw.push(four(&hung[i * count..(i + 1) * count]));
@@ -2250,7 +2257,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             let at_hair = |p: Vec3| field.as_ref().map_or(1.0, |f| f(p));
             let areas: Vec<f32> = tris.iter().scan(0.0, |sum, t| { let [a, b, c] = t.map(|i| sheet.p[i as usize]); *sum += (b - a).cross(c - a).length(); Some(*sum) }).collect();
             let total = areas.last().copied().unwrap_or(0.0);
-            let (many, long, steps) = if bearded { (260, 0.016, 3) } else if tight_curls { (0, 0.0, 1) } else if waves { (420, 0.060, 5) } else { (420, 0.028, 4) };
+            let (many, long, steps) = if bearded { (260, 0.016, 3) } else if tight_curls || hood { (0, 0.0, 1) } else if waves { (420, 0.060, 5) } else { (420, 0.028, 4) };
             let flow = Noise { cell: vec2(1.0, 1.0), seed: seed + 58, octaves: 2, wrap: 6 };
             let on_mouth = |p: Vec3| { let q = q_of(p); q.z > 0.0 && q.x > lip_ends.0 - 0.004 && q.x < lip_ends.1 + 0.004 && q.y < rim_at(0, q.x) + 0.004 && q.y > rim_at(1, q.x) - 0.004 };
             for one in 0..if tris.is_empty() { 0 } else { many * 2 } {
@@ -2316,11 +2323,11 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 }
             }
         }
-        if locked && !tris.is_empty() && !(which == 0 && (style == Hair::Rows || hood)) {
+        if locked && !tris.is_empty() && !(which == 0 && (style == Hair::Rows || hood && !fresh)) {
             let bearded = which == 1;
             let field = if bearded { &beard_field } else { &hair_field };
             let cut = if bearded { if beard == Beard::Full { cut_hair::Cut::Beard } else { cut_hair::Cut::Moustache } } else {
-                match style { Hair::Short => cut_hair::Cut::Short, Hair::Side => cut_hair::Cut::Side, Hair::Waves => cut_hair::Cut::Waves, Hair::Long => cut_hair::Cut::Long, Hair::Bun => cut_hair::Cut::Bun, Hair::Coils => cut_hair::Cut::Coils, Hair::Curls => cut_hair::Cut::Curls, _ => cut_hair::Cut::Thin }
+                match style { _ if hood => cut_hair::Cut::Parted, Hair::Short => cut_hair::Cut::Short, Hair::Side => cut_hair::Cut::Side, Hair::Waves => cut_hair::Cut::Waves, Hair::Long => cut_hair::Cut::Long, Hair::Bun => cut_hair::Cut::Bun, Hair::Coils => cut_hair::Cut::Coils, Hair::Curls => cut_hair::Cut::Curls, _ => cut_hair::Cut::Thin }
             };
             let areas: Vec<f32> = tris.iter().scan(0.0, |sum, t| { let [a, b, c] = t.map(|i| sheet.p[i as usize]); *sum += (b - a).cross(c - a).length() * 0.5; Some(*sum) }).collect();
             let total = areas.last().copied().unwrap_or(0.0);
@@ -2341,9 +2348,9 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 hair: &|p| field.as_ref().map_or(1.0, |f| f(p)),
                 head: &|p| if bearded { face_at.at(p) } else { face_at.at(p).min(s1.at(p)) },
                 // Locks may begin below a hat, where nobody sees it.
-                over: &|p| hat_at(p) < -0.010 * u || !bearded && under_hat(q_of(p)) > 0.5 || on_lips(p) || hidden(p, 0.0, hat_piece.unwrap_or(usize::MAX)),
+                over: &|p| hat_at(p) < -0.010 * u || !bearded && under_hat(q_of(p)) > 0.5 || on_lips(p) || hidden(p, if hood { 0.010 * u } else { 0.0 }, hat_piece.unwrap_or(usize::MAX)),
                 cloth: &|p| pieces.iter().enumerate().filter(|(i, g)| Some(*i) != hat_piece && p.cmpge(g.lo).all() && p.cmple(g.hi).all()).map(|(_, g)| (g.f)(p)).fold(1.0, f32::min),
-                to_head: &q_of, u, part: -0.11, end: if !bearded && waves { hair_end } else { -9.0 },
+                to_head: &q_of, u, part: parting, end: if !bearded && waves { hair_end } else { -9.0 },
                 knot: vec3(0.0, 0.08, (skull.z - between.z - long) / hs - 0.10),
             };
             let near_by = 0.015 * u;
@@ -2373,8 +2380,14 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 }
             }
             let most = if fresh { usize::MAX } else { k.triangles as usize / if bearded { 20 } else { 9 } };
+            // Curls stand up. A corner of one that comes out through the side of a hat: the hat lies between it and the head.
+            let through = |p: Vec3| which == 0 && matches!(style, Hair::Coils | Hair::Curls) && hat_piece.is_some() && hat_at(p) > -0.001 * u && {
+                let inward = vec3(skull.x - p.x, 0.0, skull.z - p.z).normalize_or(Vec3::Z);
+                (1..=4).any(|i| hat_at(p + inward * i as f32 * 0.006 * u) < -0.001 * u)
+            };
             let mut used = 0;
             for lock in cut_hair::locks(cut, &ground, &mut places, large, seed + which as u32) {
+                if lock.tris.iter().flatten().any(|c| through(c.p)) { continue }
                 used += lock.tris.len();
                 if used > most { break }
                 if !fresh { head_used += lock.tris.len(); }

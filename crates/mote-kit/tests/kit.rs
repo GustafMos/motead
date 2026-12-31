@@ -155,6 +155,9 @@ fn hair_up_close_is_made_of_locks() {
         assert!((1000..40_000).contains(&n), "{style} has {n} triangles");
     }
     assert_eq!(many(&of(r#""hair_style": "rows""#), "hair"), 0);
+    // The little that a headscarf shows is parted and combed back: locks, and no single hairs that would hang through the cloth.
+    let below = head(&mote_kit::build(r##"{"kind": "person", "seed": 102, "figure": "woman", "hat": "#8c3f33", "hat_style": "headscarf", "triangles": 6000, "portrait": true}"##).unwrap());
+    assert!((100..20_000).contains(&many(&below, "hair")) && many(&below, "strands") == 0);
     let beard = of(r#""figure": "man", "beard": "full""#);
     let mesh = beard["meshes"].as_array().unwrap().iter().find(|m| m["name"] == "beard").unwrap();
     assert!(mesh["extras"]["targetNames"].as_array().unwrap().iter().any(|n| n == "jawOpen"));
