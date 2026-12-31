@@ -1124,18 +1124,22 @@ public partial class CrowdInstance3D : MeshInstance3D
     public string CloseModel { get => Prop.Str(this, 30); set => Prop.Set(this, 30, value); }
     /// <summary>Height in pixels above which a unit is drawn with <c>close_model</c>. Range 0..4096. Default 300.</summary>
     public float ClosePixels { get => Prop.Float(this, 31); set => Prop.Set(this, 31, value); }
+    /// <summary>A head to look at from close by, for units that are larger still: <c>"portrait": true</c> in KIT.md. Same bones as <c>model</c>; the face moves, blinks and shows what <c>crowd.feel</c> says. At most six at a time. File: glb, gltf. Default "".</summary>
+    public string PortraitModel { get => Prop.Str(this, 32); set => Prop.Set(this, 32, value); }
+    /// <summary>Height in pixels above which a unit is drawn with <c>portrait_model</c>. Range 0..16384. Default 900.</summary>
+    public float PortraitPixels { get => Prop.Float(this, 33); set => Prop.Set(this, 33, value); }
     /// <summary>Moves of the model by pose: <c>{"0": {"stand": "Idle", "walk": "Walk", "run": "Run"}, "1": "Aim"}</c>. A list of moves is spread over the units. A move can also be <c>{"move": "Walk", "speed": 1.3, "rate": 1, "loop": true}</c>; <c>speed</c> is what fits the feet, in metres per second, and is found out for people. <c>trot</c> can stand between walk and run. For people who go slower than a run was recorded, <c>stride</c> 0.4 makes its steps shorter, so that it does not look like slow motion, see docs/CROWD.md. <c>legs</c> 0.94 plays it as on legs of so many metres, for a saddle that is as high for everybody. <c>together</c> true lets it go by the metres alone, for a horse in step with it, see <c>crowd.walked</c>. Without pose 0 the usual names are looked for. Reading gives a copy; assign it again to change it. Default {}.</summary>
-    public Dictionary<string, Variant> Moves { get => Prop.Variant(this, 32).AsDictionary(); set => Prop.Set(this, 32, value); }
+    public Dictionary<string, Variant> Moves { get => Prop.Variant(this, 34).AsDictionary(); set => Prop.Set(this, 34, value); }
     /// <summary>Hands that hold something: <c>{"RightHand": {"move": "Sword_Idle", "look": 4}}</c>. Whatever the arm does, all bones below the named one stay as they are at the start of that move, for units whose <c>look</c> shares a bit. With <c>look_mask</c> only for units whose <c>look</c> is the same within those bits, as for <c>look_mask</c> of the node. Several for one bone go in a list. Reading gives a copy; assign it again to change it. Default {}.</summary>
-    public Dictionary<string, Variant> Grips { get => Prop.Variant(this, 33).AsDictionary(); set => Prop.Set(this, 33, value); }
+    public Dictionary<string, Variant> Grips { get => Prop.Variant(this, 35).AsDictionary(); set => Prop.Set(this, 35, value); }
     /// <summary>Seconds of cross-fade between moves. Range 0..2. Default 0.2.</summary>
-    public double BlendTime { get => Prop.Double(this, 34); set => Prop.Set(this, 34, value); }
+    public double BlendTime { get => Prop.Double(this, 36); set => Prop.Set(this, 36, value); }
     /// <summary>Names of the materials of the model that take the color of the unit, separated by commas; empty for all. Default "".</summary>
-    public string Tint { get => Prop.Str(this, 35); set => Prop.Set(this, 35, value); }
+    public string Tint { get => Prop.Str(this, 37); set => Prop.Set(this, 37, value); }
     /// <summary>Degrees to turn the model by. People turn the right way by themselves, other models should look along +z. Default 0.</summary>
-    public float ModelTurn { get => Prop.Float(this, 36); set => Prop.Set(this, 36, value); }
+    public float ModelTurn { get => Prop.Float(this, 38); set => Prop.Set(this, 38, value); }
     /// <summary>Factor for the size of the model. Range 0.0001..10000. Default 1.</summary>
-    public float ModelScale { get => Prop.Float(this, 37); set => Prop.Set(this, 37, value); }
+    public float ModelScale { get => Prop.Float(this, 39); set => Prop.Set(this, 39, value); }
 }
 
 /// <summary>Draws one part of the landscape that <c>land.open</c> made, out to the horizon: fine near the camera, coarser far away. Its shader gets measures of the place instead of colors, see LAND.md.</summary>
@@ -1165,16 +1169,18 @@ public partial class Model3D : GeometryInstance3D
     public bool Looping { get => Prop.Bool(this, 22); set => Prop.Set(this, 22, value); }
     /// <summary>Seconds of cross-fade between animations. Range 0..10. Default 0.2.</summary>
     public double BlendTime { get => Prop.Double(this, 23); set => Prop.Set(this, 23, value); }
+    /// <summary>How far the morph targets of the file are moved, by name, on top of what the animation does: <c>{"jawOpen": 0.4}</c>. Reading gives a copy; assign it again to change it. Default {}.</summary>
+    public Dictionary<string, Variant> Face { get => Prop.Variant(this, 24).AsDictionary(); set => Prop.Set(this, 24, value); }
     /// <summary>Position in the animation. Kept by the engine.</summary>
-    public double AnimationTime { get => Prop.Double(this, 24); set => Prop.Set(this, 24, value); }
+    public double AnimationTime { get => Prop.Double(this, 25); set => Prop.Set(this, 25, value); }
     /// <summary>Animation being faded out. Kept by the engine.</summary>
-    public string PreviousAnimation { get => Prop.Str(this, 25); set => Prop.Set(this, 25, value); }
+    public string PreviousAnimation { get => Prop.Str(this, 26); set => Prop.Set(this, 26, value); }
     /// <summary>Its position. Kept by the engine.</summary>
-    public double PreviousTime { get => Prop.Double(this, 26); set => Prop.Set(this, 26, value); }
+    public double PreviousTime { get => Prop.Double(this, 27); set => Prop.Set(this, 27, value); }
     /// <summary>Progress of the cross-fade, 0..1. Kept by the engine.</summary>
-    public float Blend { get => Prop.Float(this, 27); set => Prop.Set(this, 27, value); }
+    public float Blend { get => Prop.Float(this, 28); set => Prop.Set(this, 28, value); }
     /// <summary>Animation that the state above belongs to. Kept by the engine.</summary>
-    public string ActiveAnimation { get => Prop.Str(this, 28); set => Prop.Set(this, 28, value); }
+    public string ActiveAnimation { get => Prop.Str(this, 29); set => Prop.Set(this, 29, value); }
     /// <summary>Play an animation from the start.</summary>
     public void Play(string name) { using var c = new Call(this, "play"u8, 1); c.Add(name); c.Run(); }
     /// <summary>Names of the animations in the file, without those of packs.</summary>

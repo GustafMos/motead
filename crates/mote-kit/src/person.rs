@@ -1212,7 +1212,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 let mut c = skin * (0.93 + 0.14 * fine.at(p.x + p.z + 7.0, p.y + 7.0));
                 let mut mind = 1.0;
                 if i >= part.end {
-                    c = if d.part(3).contains(&i) { lin("#8a3f3a") } else { lin(if rot > 0.0 { "#8f8258" } else { "#d8cfb8" }) } * 0.7;
+                    c = if d.part(3).contains(&i) { lin("#8a3f3a") } else { lin(if rot > 0.0 { "#8f8258" } else { "#d8cfb8" }) } * if fresh { 0.45 } else { 0.7 };
                 } else {
                     let on_face = p.y > chin - 0.02 * hs && q.z > -0.35;
                     if on_face {
@@ -2064,7 +2064,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         if d.part(1).contains(&(t[0] as usize)) || k.gas_mask || !mouth_in { continue }
         let t = t.map(|i| i as usize);
         for i in if fresh { vec![t[0], t[1], t[2], t[0], t[2], t[1]] } else { t.to_vec() } {
-            let c = if d.part(3).contains(&i) { lin("#8a3f3a") } else { lin(if rot > 0.0 { "#8f8258" } else { "#d8cfb8" }) } * 0.7;
+            let c = if d.part(3).contains(&i) { lin("#8a3f3a") } else { lin(if rot > 0.0 { "#8f8258" } else { "#d8cfb8" }) } * if fresh { 0.45 } else { 0.7 };
             hv.push(Vertex { p: body.p[i], n: body.n[i], uv: vec2(if fresh { 0.94 } else { white.x }, white.y), c: c / weave });
             hw.push(bone_of([i as u32; 3], [1.0, 0.0, 0.0]));
             hfrom.push(([i as u32; 3], [1.0, 0.0, 0.0]));
