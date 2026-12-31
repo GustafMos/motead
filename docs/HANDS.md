@@ -49,7 +49,8 @@ every move, and what hangs on a hand goes with it.
   lower hand on a spade. Without it the hand comes as the move has it.
 - `pinch` is for what is held between thumb and forefinger, such as a mouth organ, a cup or a coin: the way through it from the
   thumb to the forefinger. `at` is a point inside of it, `from` where the back of the hand looks, `fingers` where the hand points.
-  The other fingers are curled up, or lie beside the forefinger along something long such as a flute.
+  The other fingers are curled up, or lie beside the forefinger along something long such as a flute. With `"flat": true` the
+  fingers are hardly bent and closed, so that two hands are a cup around what they hold.
 - `fingers` is where they point, if the arm alone gives a wrong way. `poses` limits it to some poses.
 - `ahead` is for what lies under the fingers and not under the palm, such as keys: with 0.06 the point is 6 cm before the
   middle of the palm.

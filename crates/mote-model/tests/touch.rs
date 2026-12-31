@@ -71,7 +71,7 @@ fn every_place_is_on_the_skin() {
                 let s = body.spot(&name).unwrap_or_else(|e| panic!("{e}"));
                 let near = body.patch(&rows(&m), s.now(&rows(&m)));
                 assert!(!near.0.is_empty() && near.gap(Vec3::ZERO).abs() < 8e-3, "{name}: {} triangles, {} m off", near.0.len(), near.gap(Vec3::ZERO));
-                assert!((s.moved.iter().map(|m| m.1).sum::<f32>() - 1.0).abs() < 1e-3);
+                assert!((s.moved.iter().map(|m| m.1.w).sum::<f32>() - 1.0).abs() < 1e-3);
                 let n = s.frame.y_axis;
                 assert!(n.dot(Vec3::from(p.4).extend(0.0) * mote_core::glam::Vec4::new(if name.starts_with("Right") { -1.0 } else { 1.0 }, 1.0, 1.0, 0.0)) > 0.3, "{name} looks {n}");
             }
@@ -129,15 +129,16 @@ fn thin_things_are_held_between_thumb_and_forefinger() {
     let thing = mote_model::primitive("box", half * 2.0, 1);
     let points: Vec<Vec3> = thing.vertices.iter().map(|v| v.position.into()).collect();
     let tri: Vec<[usize; 3]> = thing.indices.chunks_exact(3).map(|t| [t[0] as usize, t[1] as usize, t[2] as usize]).collect();
-    for fingers in ["true", "\"few\""] {
+    for (fingers, flat) in [("true", false), ("\"few\"", false), ("true", true), ("\"few\"", true)] {
         let m = person(&format!(r#""outfit": "town", "fingers": {fingers}"#));
         let body = Body::new(&m).unwrap();
         let mut mine = rows(&m);
         let to = Mat4::from_translation(Vec3::new(0.0, 1.45, 0.32));
         for (side, s) in [(0, 1.0), (1, -1.0)] {
             let (hand, arm) = (Hand::new(&body, side).unwrap(), Arm::new(&body, side).unwrap());
-            let (spot, patch, ends) = Spot::pinched(&[&thing], Vec3::new(0.045 * s, 0.0, 0.0), Vec3::Y, Vec3::new(s, 0.1, 0.5), Vec3::new(-0.25 * s, 1.0, -0.3)).unwrap();
-            let grasp = hand.pinch(&patch, ends, 1.0);
+            let (spot, patch, ends) = if flat { Spot::pinched(&[&thing], Vec3::new(0.024 * s, 0.0, 0.0), Vec3::new(0.0, 0.95, 0.3), Vec3::new(0.7 * s, 0.4, 0.6), Vec3::new(-0.6 * s, 0.8, 0.1)) }
+                else { Spot::pinched(&[&thing], Vec3::new(0.045 * s, 0.0, 0.0), Vec3::Y, Vec3::new(s, 0.1, 0.5), Vec3::new(-0.25 * s, 1.0, -0.3)) }.unwrap();
+            let grasp = hand.pinch(&patch, ends, 1.0, flat);
             arm.solve(&body, &hand, &mut mine, &Aim { at: hand.at(to * spot.frame, Vec3::X, &grasp, 1.0), grasp: Some(&grasp), weight: 1.0, last: None, leans: true }, &[]);
         }
         let (p, who, _) = skin(&m, &mine, Mat4::IDENTITY);
@@ -152,6 +153,32 @@ fn thin_things_are_held_between_thumb_and_forefinger() {
                 }
                 assert!(near < 0.006 && deep < 0.006, "fingers {fingers}, {side}{finger}: {:.1} mm off, {:.1} mm inside", near * 1000.0, deep * 1000.0);
             }
+        }
+    }
+}
+
+/// On its way to a thing a hand keeps its shape: halfway its fingers used to be metres long.
+#[test]
+fn fingers_keep_their_length_on_the_way() {
+    let thing = mote_model::primitive("box", Vec3::new(0.11, 0.026, 0.03), 1);
+    let m = person(r#""outfit": "town", "fingers": "few""#);
+    let body = Body::new(&m).unwrap();
+    let long = |rows: &[[f32; 4]]| {
+        let (p, who, _) = skin(&m, rows, Mat4::IDENTITY);
+        let own: Vec<Vec3> = p.iter().zip(&who).filter(|(_, w)| w.starts_with("Left") && ["Hand", "Thumb", "Middle", "Ring"].iter().any(|x| w.contains(x))).map(|(p, _)| *p).collect();
+        own.iter().flat_map(|a| own.iter().map(|b| a.distance(*b))).fold(0.0, f32::max)
+    };
+    let usual = long(&rows(&m));
+    for flat in [false, true] {
+        let (hand, arm) = (Hand::new(&body, 0).unwrap(), Arm::new(&body, 0).unwrap());
+        let (spot, patch, ends) = Spot::pinched(&[&thing], Vec3::new(0.03, 0.0, 0.0), Vec3::Y, Vec3::new(0.7, 0.4, 0.6), Vec3::new(-0.6, 0.8, 0.1)).unwrap();
+        let grasp = hand.pinch(&patch, ends, 1.0, flat);
+        for weight in [0.2, 0.5, 0.8, 1.0] {
+            let mut mine = rows(&m);
+            // Turned over before it begins, as in many moves.
+            let to = Mat4::from_translation(Vec3::new(0.0, 1.45, 0.32));
+            arm.solve(&body, &hand, &mut mine, &Aim { at: hand.at(to * spot.frame, Vec3::X, &grasp, 1.0), grasp: Some(&grasp), weight, last: None, leans: true }, &[]);
+            assert!(long(&mine) < usual * 1.1, "{:.2} m instead of {usual:.2} m at {weight}", long(&mine));
         }
     }
 }

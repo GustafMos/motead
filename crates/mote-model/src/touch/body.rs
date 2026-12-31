@@ -3,7 +3,7 @@
 use super::{matrix, Patch, Rows, Spot};
 use crate::human::{Human, BONES};
 use crate::Model;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 use mote_core::glam;
 
 /// A place: name, the two bones it lies between and how far from the first to the second, which way out of the body, and
@@ -247,21 +247,21 @@ impl Body {
     }
 
     /// What moves a point on a triangle.
-    fn moved(&self, triangle: usize, p: Vec3) -> Vec<(usize, f32)> {
+    fn moved(&self, triangle: usize, p: Vec3) -> Vec<(usize, Vec4)> {
         let c = self.triangles[triangle].map(|i| &self.corners[i as usize]);
         let area = |a: Vec3, b: Vec3, c: Vec3| (b - a).cross(c - a).length();
         let all = area(c[0].p, c[1].p, c[2].p).max(1e-12);
-        let mut out: Vec<(usize, f32)> = vec![];
+        let mut out: Vec<(usize, Vec4)> = vec![];
         for (k, c) in [area(p, c[1].p, c[2].p), area(c[0].p, p, c[2].p), area(c[0].p, c[1].p, p)].iter().zip(c) {
             for (j, w) in c.joints.iter().zip(c.weights).filter(|w| w.1 > 0.0) {
-                let k = k / all * w;
+                let k = c.p.extend(1.0) * (k / all * w);
                 match out.iter_mut().find(|o| o.0 == *j as usize) {
                     Some(o) => o.1 += k,
                     None => out.push((*j as usize, k)),
                 }
             }
         }
-        let sum: f32 = out.iter().map(|o| o.1).sum();
+        let sum: f32 = out.iter().map(|o| o.1.w).sum();
         out.iter_mut().for_each(|o| o.1 /= sum.max(1e-6));
         out
     }

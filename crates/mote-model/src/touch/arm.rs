@@ -228,12 +228,14 @@ impl Arm {
         let back = hand.frame.inverse();
         for (i, f) in hand.fingers.iter().enumerate() {
             let bent = aim.grasp.map(|g| f.bent(&g.bends[i]));
-            for (j, (b, _)) in f.joints.iter().enumerate() {
+            for (j, (b, joint)) in f.joints.iter().enumerate() {
                 let Some(old) = body.skin(rows, *b) else { continue };
                 moved[*b] = Some(match &bent {
                     None => dh,
                     Some(m) => {
-                        let own = blend(skin.inverse() * old, hand.frame * m[j] * back, aim.weight);
+                        // Around the joint: half the way of a turn around the feet would be somewhere else altogether.
+                        let at = Mat4::from_translation(hand.frame.transform_point3(*joint));
+                        let own = blend(skin.inverse() * old * at, hand.frame * m[j] * back * at, aim.weight) * at.inverse();
                         dh * skin * own * old.inverse()
                     }
                 });
