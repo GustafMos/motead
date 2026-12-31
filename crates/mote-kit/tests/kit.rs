@@ -323,11 +323,11 @@ fn held(model: &mote_model::Model, bone: u32) -> usize {
     }).count()
 }
 
-/// An arm that is held out does not pull waistcoat or jacket along: they hung like a tent from the elbow, and the shirt came through.
+/// An arm that is held out does not pull a waistcoat along: it hung like a tent from the elbow, and the shirt came through.
 #[test]
 fn a_raised_arm_leaves_the_cloth_at_the_side() {
     use mote_core::glam::{Quat, Vec3};
-    for (outfit, triangles) in [("farmer", 2500), ("farmer", 12000), ("town", 2500)] {
+    for (outfit, triangles) in [("farmer", 2500), ("farmer", 12000), ("worker", 2500)] {
         let files = mote_core::MemoryAssets::default();
         files.0.borrow_mut().insert("a.glb".into(), build(&format!(r#"{{"kind": "person", "outfit": "{outfit}", "age": "adult", "seed": 5, "triangles": {triangles}}}"#)).unwrap().into());
         let model = mote_model::parse(&files, "a.glb").unwrap();
@@ -343,8 +343,8 @@ fn a_raised_arm_leaves_the_cloth_at_the_side() {
         };
         // Off the arm, and a hand's breadth and more below the armpit.
         let (before, after) = (at(&rest), at(&pose));
-        let side = |p: &Vec3| p.x > 0.0 && p.x < shoulder.x && p.y < shoulder.y - 0.16 && p.y > shoulder.y - 0.35;
+        let side = |p: &Vec3| p.x > 0.0 && p.x < shoulder.x + 0.1 && p.y < shoulder.y - 0.12 && p.y > shoulder.y - 0.35;
         let most = before.iter().zip(&after).filter(|(p, _)| side(p)).map(|(p, q)| p.distance(*q)).fold(0.0f32, f32::max);
-        assert!(most < 0.02, "{outfit} with {triangles} triangles: the cloth at the side moves by {:.0} mm", most * 1000.0);
+        assert!(most < 0.015, "{outfit} with {triangles} triangles: the cloth at the side moves by {:.0} mm", most * 1000.0);
     }
 }
