@@ -68,6 +68,8 @@ pub struct Window {
     pub fullscreen: bool,
     /// Wait for the screen, which avoids torn pictures.
     pub vsync: bool,
+    /// The most pictures a second until the player chooses, 0 without a limit. On a screen with 120 a second, 60 take half the power.
+    pub max_fps: u32,
     /// When the window has another shape: `keep` adds bars, `expand` shows more of the world, `integer` scales pixel
     /// art by whole steps.
     pub stretch: String,
@@ -277,7 +279,7 @@ impl Settings {
 
 impl Default for Window {
     fn default() -> Self {
-        Window { title: String::new(), width: 1280, height: 720, resizable: true, fullscreen: false, vsync: true, stretch: "keep".into(), min_scale: 0.0, icon: String::new() }
+        Window { title: String::new(), width: 1280, height: 720, resizable: true, fullscreen: false, vsync: true, max_fps: 0, stretch: "keep".into(), min_scale: 0.0, icon: String::new() }
     }
 }
 impl Default for Physics {

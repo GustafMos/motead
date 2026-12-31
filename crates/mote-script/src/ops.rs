@@ -68,6 +68,7 @@ ops! {
         "(node, field str) -> value" GET = 7;
         "(node, field str, value)" SET = 8;
         "(node) -> value: map of all fields" STATE = 9;
+        "(node, field str) -> value: list with the one field of that name in any spelling, or empty" FIELD = 17;
         "(reload u8) -> bytes. With `reload` 1, fields that still hold their default are left out." SAVE = 10;
         "(reload u8, bytes)" LOAD = 11;
         "() -> value: list of texts naming each pending `await`" WAITING = 12;

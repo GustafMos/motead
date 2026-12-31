@@ -37,7 +37,7 @@ use canvas::{Canvas, CanvasPass, Inst, Style, NO_TEXTURE};
 use gpu::{color_pass, Gpu, Target, SCREEN};
 use interp::Interp;
 use mote_core::draw::{DrawList, Tex};
-use mote_core::glam::{Affine2, Vec2, Vec3, Vec4};
+use mote_core::glam::{Affine2, Mat4, Vec2, Vec3, Vec4};
 use mote_core::nodes::UILayer;
 use mote_core::{NodeId, World};
 use mote_model::Param;
@@ -113,10 +113,17 @@ impl Detail {
     ];
     /// Pixels up to which a scale above 1 may fill the picture, those of a 4K screen. On such a screen edges are fine.
     const FINEST: f32 = 3840.0 * 2160.0;
+    /// So many real pixels for one of the system are enough in each direction.
+    const DENSE: f32 = 1.5;
 
     /// The scale of the 3D picture where a game asks for `scale_3d` and the window has so many pixels. More pixels
     /// than the window has are the first thing to go on a slow computer.
-    fn of(&self, scale_3d: f32, pixels: f32) -> f32 {
+    /// `fine`: real pixels for one that the system counts with, 2 on a Retina screen. Nobody sees all of those in 3D, and each costs as much
+    /// as on a coarse screen.
+    fn of(&self, scale_3d: f32, pixels: f32, fine: f32) -> f32 {
+        if fine >= Self::DENSE {
+            return scale_3d.clamp(0.1, Self::DENSE / fine) * self.scale;
+        }
         let most = if *self == Self::LEVELS[0] { (Self::FINEST / pixels.max(1.0)).sqrt().clamp(1.0, 2.0) } else { 1.0 };
         scale_3d.clamp(0.1, most) * self.scale
     }
@@ -250,6 +257,18 @@ impl Guest {
     }
 }
 
+/// While all of this is the same, a paused 3D picture is too.
+#[derive(Clone, Copy, PartialEq)]
+struct DrawnAs {
+    seen: Mat4,
+    origin: Vec3,
+    detail: Detail,
+    size: (u32, u32),
+    wire: bool,
+}
+/// So many pictures behind a menu show the same 3D picture.
+const STILL_FOR: u32 = 30;
+
 pub struct Renderer {
     e: Engine,
     window: Option<Window>,
@@ -261,6 +280,10 @@ pub struct Renderer {
     /// Design size and stretch mode of the world drawn last.
     design: mote_core::settings::Window,
     drawn_3d: bool,
+    /// What the 3D picture that is there was drawn with, and how many pictures ago.
+    drawn_as: Option<(DrawnAs, u32)>,
+    /// How many of the numbers for picking belong to it.
+    picks_3d: usize,
     /// Camera of the last picture, for tools.
     seen: Option<scene3d::Camera>,
     stats: Stats,
@@ -270,6 +293,10 @@ pub struct Renderer {
     timing: Timing,
     /// Target pixels per pixel as web pages count them: more than 1 on phones and sharp screens.
     pub density: f32,
+    /// The same for a window of a computer, where it only says how finely 3D is worth drawing.
+    pub fine: f32,
+    /// Draw at least this level less, whatever the game or the player chose: a battery is to last.
+    pub at_least: usize,
 }
 
 fn instance() -> wgpu::InstanceDescriptor {
@@ -299,7 +326,7 @@ impl Renderer {
     fn with(gpu: Gpu, width: u32, height: u32, window: Option<Window>) -> Renderer {
         let size = (width.clamp(1, gpu.max_texture), height.clamp(1, gpu.max_texture));
         let viewport = Viewport { scale: 1.0, offset: Vec2::ZERO, size: Vec2::new(size.0 as f32, size.1 as f32) };
-        Renderer { e: Engine::new(gpu, size, Interp::default()), window, canvas: Canvas::default(), scene2d: Default::default(), ids: None, viewport, design: mote_core::settings::Window { width: size.0, height: size.1, ..Default::default() }, drawn_3d: false, seen: None, stats: Stats::default(), detail: Detail::LEVELS[0], clock: None, timing: Timing::default(), density: 1.0 }
+        Renderer { e: Engine::new(gpu, size, Interp::default()), window, canvas: Canvas::default(), scene2d: Default::default(), ids: None, viewport, design: mote_core::settings::Window { width: size.0, height: size.1, ..Default::default() }, drawn_3d: false, drawn_as: None, picks_3d: 0, seen: None, stats: Stats::default(), detail: Detail::LEVELS[0], clock: None, timing: Timing::default(), density: 1.0, fine: 1.0, at_least: 0 }
     }
 
     /// Name of the graphics card and API in use.
@@ -349,6 +376,7 @@ impl Renderer {
         self.e.spare = None;
         self.ids = None;
         self.drawn_3d = false;
+        self.drawn_as = None;
         if let Some(w) = self.window.as_ref().filter(|w| !w.guest) {
             let mut f = w.face();
             (f.config.width, f.config.height) = size;
@@ -490,6 +518,7 @@ impl Renderer {
         self.e = Engine::new(gpu, old.size, std::mem::take(&mut old.interp));
         self.ids = None;
         self.drawn_3d = false;
+        self.drawn_as = None;
         Ok(())
     }
 
@@ -500,7 +529,7 @@ impl Renderer {
         let new = Self::new_for_surface(target, w, h, true).await?;
         let old = std::mem::replace(self, new);
         self.e.sh.interp = old.e.sh.interp;
-        (self.design, self.detail, self.density, self.clock) = (old.design, old.detail, old.density, old.clock);
+        (self.design, self.detail, self.density, self.fine, self.at_least, self.clock) = (old.design, old.detail, old.density, old.fine, old.at_least, old.clock);
         Ok(())
     }
 
@@ -518,13 +547,12 @@ impl Renderer {
         }
         self.ids = None;
         if let Some(level) = w.detail {
-            self.detail = Detail::LEVELS[(level as usize).min(Detail::LEVELS.len() - 1)];
+            self.detail = Detail::LEVELS[(level as usize).max(self.at_least).min(Detail::LEVELS.len() - 1)];
         }
         let Engine { sh, meshes, canvas_pass, pass3d, post, screen, spare } = &mut self.e;
         let size = sh.size;
         sh.interp.after_tick(w);
         sh.interp.alpha = view.alpha.clamp(0.0, 1.0);
-        sh.picks.clear();
         let vp = Viewport::new(&w.settings.window, size.0, size.1, self.density);
         self.viewport = vp;
         self.design.clone_from(&w.settings.window);
@@ -537,10 +565,27 @@ impl Renderer {
         let (mut env, has_env) = scene3d::Env::find(w, sh);
         (env.land, env.coarse) = (self.detail.land, self.detail.coarse);
         let cam = scene3d::Camera::find(w, sh, &vp, view.camera_3d);
-        let mut scene = cam.map(|cam| scene3d::collect(w, sh, meshes, text, cam, env.clone(), time));
+        let k = self.detail.of(w.settings.render.scale_3d, area[2] as f32 * area[3] as f32, self.fine);
+        let fit = |v: u32| ((v as f32 * k).round() as u32).clamp(1, sh.gpu.max_texture);
+        let inner = (fit(area[2]), fit(area[3]));
+        // Behind a menu the picture stays as it is. Now and then it is drawn all the same, for what was still being loaded.
+        let as_now = cam.map(|c| DrawnAs { seen: c.view_proj, origin: c.origin, detail: self.detail, size: inner, wire: view.debug.wireframe });
+        let age = self.drawn_as.filter(|(a, _)| Some(*a) == as_now).map_or(u32::MAX, |(_, n)| n);
+        let keep = w.display.still && w.paused && age < STILL_FOR;
+        self.drawn_as = as_now.map(|a| (a, if keep { age + 1 } else { 1 }));
+        if !keep {
+            sh.picks.clear();
+        }
+        let mut scene = cam.filter(|_| !keep).map(|cam| scene3d::collect(w, sh, meshes, text, cam, env.clone(), time));
+        if keep {
+            // The nodes of the 3D picture keep their numbers, and those of the interface come after them as before.
+            sh.picks.truncate(self.picks_3d);
+        } else {
+            self.picks_3d = sh.picks.len();
+        }
         let canvas = &mut self.canvas;
         canvas.clear();
-        if scene.is_none() {
+        if cam.is_none() {
             // Behind all layers, so that bars stay black.
             let color = scene3d::clear_color(w);
             let r = Vec4::new(area[0] as f32, area[1] as f32, area[2] as f32, area[3] as f32);
@@ -576,16 +621,14 @@ impl Renderer {
         let mut e = gpu.encoder();
         gpu.stamp(&mut e, Moment::Start);
         drop(color_pass(&mut e, "clear", &screen.view, Some(wgpu::Color::BLACK)));
-        self.drawn_3d = scene.is_some();
+        self.drawn_3d = cam.is_some();
         self.seen = cam;
         if let Some(s) = &mut scene {
             if !self.detail.ssao {
                 s.env.ssao = 0.0;
             }
-            let k = self.detail.of(w.settings.render.scale_3d, area[2] as f32 * area[3] as f32);
-            let fit = |v: u32| ((v as f32 * k).round() as u32).clamp(1, gpu.max_texture);
             let samples = gpu.msaa(w.settings.render.msaa.min(self.detail.msaa));
-            let r = pass3d.draw(gpu, &mut e, &sh.textures, meshes, s, (fit(area[2]), fit(area[3])), samples, (w.settings.render.shadow_resolution.min(self.detail.shadow_resolution), self.detail.cascades, self.detail.shadow_reach), post);
+            let r = pass3d.draw(gpu, &mut e, &sh.textures, meshes, s, inner, samples, (w.settings.render.shadow_resolution.min(self.detail.shadow_resolution), self.detail.cascades, self.detail.shadow_reach), post);
             gpu.stamp(&mut e, Moment::World);
             post.finish(gpu, &mut e, &sh.textures, pass3d.color(), &s.env, false, time as f32, screen, area);
             self.stats.draw_calls += r.draws;
@@ -594,16 +637,19 @@ impl Renderer {
             self.stats.lights += (s.suns.len() + s.lamps.len()) as u32;
             self.stats.shadow_triangles = r.shadow_triangles;
             self.stats.shadow_maps = r.shadow_maps;
-            (self.stats.pixels, self.stats.samples) = (fit(area[2]) * fit(area[3]), samples);
+            (self.stats.pixels, self.stats.samples) = (inner.0 * inner.1, samples);
         } else {
             gpu.stamp(&mut e, Moment::Shadows);
             gpu.stamp(&mut e, Moment::World);
+            if keep {
+                post.finish(gpu, &mut e, &sh.textures, pass3d.color(), &env, false, time as f32, screen, area);
+            }
         }
         gpu.stamp(&mut e, Moment::Effects);
         canvas_pass.draw_lights(gpu, &mut e, &sh.textures);
         let mut blur = |e: &mut wgpu::CommandEncoder, t: &Target, sigma: f32, exact: bool| post.blur(gpu, e, t, sigma, exact);
         canvas_pass.draw(gpu, &mut e, &sh.textures, &sh.shaders2d, screen, area, false, false, &mut blur);
-        if scene.is_none() && has_env && (env.bloom > 0.0 || env.vignette > 0.0 || env.contrast != 1.0 || env.saturation != 1.0) {
+        if cam.is_none() && has_env && (env.bloom > 0.0 || env.vignette > 0.0 || env.contrast != 1.0 || env.saturation != 1.0) {
             // The world of a 2D game gets the same finish; interfaces in front of it do not.
             let from = std::mem::replace(screen, spare.take().unwrap_or_else(|| gpu.target("screen", size, SCREEN, 1)));
             drop(color_pass(&mut e, "clear", &screen.view, Some(wgpu::Color::BLACK)));
@@ -623,6 +669,11 @@ impl Renderer {
             self.timing.wait = c() - t;
         }
         Ok(self.stats)
+    }
+
+    /// Was the last 3D picture kept from the one before? See `Display::still`.
+    pub fn kept_still(&self) -> bool {
+        self.drawn_as.is_some_and(|(_, n)| n > 1)
     }
 
     fn present(&mut self) -> Result<(), String> {
@@ -801,10 +852,16 @@ mod tests {
     #[test]
     fn more_pixels_than_the_window_has_are_only_for_fast_computers() {
         let (full, uhd) = (1920.0 * 1080.0, 3840.0 * 2160.0);
-        assert_eq!(Detail::LEVELS[0].of(1.5, full), 1.5);
-        assert_eq!(Detail::LEVELS[0].of(1.5, uhd), 1.0);
-        assert_eq!(Detail::LEVELS[1].of(1.5, full), 1.0);
-        assert_eq!(Detail::LEVELS[4].of(1.5, full), 0.6);
-        assert_eq!(Detail::LEVELS[2].of(0.5, full), 0.4);
+        assert_eq!(Detail::LEVELS[0].of(1.5, full, 1.0), 1.5);
+        assert_eq!(Detail::LEVELS[0].of(1.5, uhd, 1.0), 1.0);
+        assert_eq!(Detail::LEVELS[1].of(1.5, full, 1.0), 1.0);
+        assert_eq!(Detail::LEVELS[4].of(1.5, full, 1.0), 0.6);
+        assert_eq!(Detail::LEVELS[2].of(0.5, full, 1.0), 0.4);
+        // A Retina screen: no more than one and a half for each pixel of the system, and less from there.
+        let retina = 3024.0 * 1898.0;
+        assert_eq!(Detail::LEVELS[0].of(1.5, retina, 2.0), 0.75);
+        assert_eq!(Detail::LEVELS[1].of(1.0, retina, 2.0), 0.75);
+        assert!((Detail::LEVELS[4].of(1.5, retina, 2.0) - 0.45).abs() < 1e-5);
+        assert_eq!(Detail::LEVELS[0].of(1.5, full, 1.25), 1.5, "a system that only writes larger");
     }
 }

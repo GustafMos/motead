@@ -152,6 +152,10 @@ struct App {
 
 /// Milliseconds of loading between two signs of life, while the loading screen hides the game.
 const LOAD: u64 = 100;
+/// Time between two looks at where the power comes from.
+const BATTERY: Duration = Duration::from_secs(5);
+/// On battery at least this level of `Detail::LEVELS`.
+const SAVED_LEVEL: usize = 2;
 
 /// Everything that exists while the window is open.
 struct View {
@@ -167,6 +171,8 @@ struct View {
     left: bool,
     /// See `least`.
     least: Duration,
+    /// When somebody last looked whether the computer runs on its battery.
+    battery_at: Instant,
     focused: bool,
     occluded: bool,
     captured: bool,
@@ -207,7 +213,7 @@ impl App {
     fn open(&mut self, el: &ActiveEventLoop) -> Result<View, String> {
         let Start { settings: s, open, files } = self.start.take().ok_or("the window was closed")?;
         // What the player chose last time, then what the project says.
-        let mut display = Display { fullscreen: s.window.fullscreen, vsync: s.window.vsync, screens: screens(el.available_monitors(), el.primary_monitor()), ..Default::default() };
+        let mut display = Display { fullscreen: s.window.fullscreen, vsync: s.window.vsync, max_fps: s.window.max_fps, battery: crate::battery::now(), screens: screens(el.available_monitors(), el.primary_monitor()), ..Default::default() };
         if let Ok(kept) = std::fs::read_to_string(window_file(&s.id)) {
             display.read(&kept);
         }
@@ -235,6 +241,7 @@ impl App {
         let (px, scale) = (window.inner_size(), window.scale_factor());
         let vsync = display.vsync && self.options.scripted.is_none();
         let mut renderer = block_on(Renderer::new_for_surface(window.clone(), px.width.max(1), px.height.max(1), vsync))?;
+        renderer.fine = scale as f32;
         let loading = if self.options.scripted.is_some() { None } else { renderer.guest().map(|g| Loading::start(g, files)) };
         let mut game = open()?;
         // The same player in every game made with the engine on this computer would be more than anybody asked for.
@@ -282,6 +289,7 @@ impl App {
             modifiers: ModifiersState::empty(),
             last: Instant::now(),
             least: least(&display, refresh),
+            battery_at: Instant::now(),
             display,
             windowed: size.to_physical(scale),
             left: false,
@@ -330,7 +338,7 @@ fn middle(m: &MonitorHandle, window: PhysicalSize<u32>) -> PhysicalPosition<i32>
 /// Shortest time between pictures. A little less than one of the screen, for systems on which vsync does not hold us back.
 fn least(d: &Display, refresh: u32) -> Duration {
     let screen = if d.vsync { 850.0 / refresh.max(20_000) as f64 } else { 0.0 };
-    Duration::from_secs_f64(if d.max_fps > 0 { screen.max(1.0 / d.max_fps as f64) } else { screen })
+    Duration::from_secs_f64(if d.most() > 0 { screen.max(1.0 / d.most() as f64) } else { screen })
 }
 
 /// The design size, enlarged by whole steps for small pixel art and reduced for small screens.
@@ -437,6 +445,11 @@ impl View {
                 }
             }
             WindowEvent::Moved(_) => self.pace(),
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                if let Some(r) = &mut self.play.session.renderer {
+                    r.fine = scale_factor as f32;
+                }
+            }
             WindowEvent::Occluded(o) => self.occluded = o,
             WindowEvent::Focused(on) => {
                 self.focused = on;
@@ -511,6 +524,14 @@ impl View {
         let d = &mut self.play.session.game.world.display;
         let (asked, look) = (std::mem::take(&mut d.asked), std::mem::take(&mut d.look));
         let new = if asked { d.clone() } else { self.display.clone() };
+        if self.battery_at.elapsed() > BATTERY {
+            self.battery_at = Instant::now();
+            let on = crate::battery::now();
+            if on != self.display.battery {
+                self.display.battery = on;
+                self.pace();
+            }
+        }
         if look {
             self.display.screens = screens(self.window.available_monitors(), self.window.primary_monitor());
         }
@@ -525,7 +546,7 @@ impl View {
 
     fn follow(&mut self, new: Display) {
         let old = self.display.clone();
-        self.display = Display { screens: old.screens.clone(), ..new };
+        self.display = Display { screens: old.screens.clone(), battery: old.battery, ..new };
         let chosen = self.window.available_monitors().find(|m| m.name().is_some_and(|n| n == self.display.screen));
         let moves = self.display.screen != old.screen;
         if moves || self.display.fullscreen != old.fullscreen {
@@ -621,12 +642,16 @@ impl View {
         let (covered, more) = self.wait(seconds, hidden);
         self.play.covered = covered;
         if !hidden && !covered && !self.play.is_scripted() {
-            let level = self.painter.draws(seconds, self.play.session.game.world.detail);
+            let chosen = self.play.session.game.world.detail;
+            let saved = if self.display.saves() { SAVED_LEVEL } else { 0 };
+            // A kept picture says nothing about how much the computer can draw.
+            let kept = chosen.is_none() && self.play.session.renderer.as_ref().is_some_and(|r| r.kept_still());
+            let level = if kept { self.painter.level } else { self.painter.draws(seconds, chosen, self.least.as_secs_f64()) }.max(saved);
             if let Some(g) = &mut self.play.gauge {
                 g.level = level;
             }
             if let Some(r) = &mut self.play.session.renderer {
-                r.detail = mote_render::Detail::LEVELS[level];
+                (r.detail, r.at_least) = (mote_render::Detail::LEVELS[level], saved);
             }
         }
         match self.play.frame(seconds, !hidden && !more) {
