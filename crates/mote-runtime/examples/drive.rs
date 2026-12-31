@@ -11,6 +11,7 @@
 //!   check                        save, restore and compare
 //!   shaders list.json            add what was drawn so far to a list for `shaders.json`, see docs/PLATFORMS.md
 //!   heavy 20                     which meshes the triangles of the last picture went into
+//!   ways 1 2                     draw in patches (0 or 1), and `depth_error`, from here on
 //!   perf | log | tree
 
 use mote_core::input::InputEvent;
@@ -121,6 +122,17 @@ fn main() -> Result<(), String> {
                     let cpu = t.elapsed().as_secs_f32() * 1000.0;
                     std::fs::write(w[0], encode_png(&r.capture()?)?).map_err(|e| e.to_string())?;
                     println!("{} ({cpu:.1} ms cpu, {:.0} ms with pixels, {:.0} MB) {:?}", w[0], t.elapsed().as_secs_f32() * 1000.0, r.memory().unwrap_or(0.0), r.stats());
+                }
+                "ways" => {
+                    let Some((r, _)) = &mut r else { return Err("ways: use shot first".into()) };
+                    r.ways = Some(mote_render::Ways { patches: num(0) != 0.0, depth_error: num(1).max(1.0) });
+                }
+                "compare" => {
+                    let Some((r, _)) = &mut r else { return Err("compare: use shot first".into()) };
+                    let ways = [(false, 1.0), (true, 1.0), (false, 2.0), (true, 2.0)].map(|(patches, depth_error)| mote_render::Ways { patches, depth_error });
+                    for c in r.compare(&g.world, &mut g.text.borrow_mut(), &Default::default(), &ways, num(0) as f64)? {
+                        println!("{:?}: {:.1} ms, {:.1} of them the processor, {} triangles, {} calls, {} pictures", c.ways, c.whole, c.prepared, c.stats.triangles, c.stats.draw_calls, c.pictures);
+                    }
                 }
                 "check" => {
                     let (a, t) = (g.world.state_hash(), Instant::now());

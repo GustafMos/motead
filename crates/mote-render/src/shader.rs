@@ -42,6 +42,8 @@ struct Loaded {
     veil: bool,
     /// Shows a mirror image of the scene.
     mirror: bool,
+    /// Metres by which `displace` moves a vertex at most, 0 without one. A shader says it with `const moves_at_most = 0.3;`.
+    moves: f32,
 }
 
 /// Compiled variants of one template. A variant is a file plus the types of its parameters.
@@ -76,7 +78,7 @@ impl Shaders {
             panic!("engine shader, line {line}: {e}\n{}", src.lines().nth(line.saturating_sub(1)).unwrap_or(""));
         }
         let module = compile(device, &src);
-        Shaders { template, list: vec![Loaded { module, path: "".into(), types: String::new(), depth: false, veil: false, mirror: false }], by_key: HashMap::new(), versions: vec![0] }
+        Shaders { template, list: vec![Loaded { module, path: "".into(), types: String::new(), depth: false, veil: false, mirror: false, moves: 0.0 }], by_key: HashMap::new(), versions: vec![0] }
     }
 
     pub fn module(&self, id: ShaderId) -> &wgpu::ShaderModule {
@@ -87,6 +89,10 @@ impl Shaders {
     }
     pub fn mirrors(&self, id: ShaderId) -> bool {
         self.list[id as usize].mirror
+    }
+    /// Metres by which it may move vertices at most.
+    pub fn moves(&self, id: ShaderId) -> f32 {
+        self.list[id as usize].moves
     }
     pub fn veils(&self, id: ShaderId) -> bool {
         self.list[id as usize].veil
@@ -117,9 +123,9 @@ impl Shaders {
             made
         });
         for ((path, types, _), made) in sources.iter().zip(made) {
-            let Some((module, [depth, veil, mirror])) = made else { continue };
+            let Some((module, [depth, veil, mirror], moves)) = made else { continue };
             let path: Arc<str> = (*path).into();
-            self.list.push(Loaded { module, path: path.clone(), types: types.to_string(), depth, veil, mirror });
+            self.list.push(Loaded { module, path: path.clone(), types: types.to_string(), depth, veil, mirror, moves });
             self.versions.push(0);
             self.by_key.insert((path, types.to_string()), self.list.len() as ShaderId - 1);
         }
@@ -139,8 +145,8 @@ impl Shaders {
         let (path, types) = &key;
         let old = self.list.iter().position(|l| l.path == *path && l.types == *types);
         let id = match source(w, path).and_then(|user| make(&self.template, device, path, types, &user)) {
-            Ok((module, [depth, veil, mirror])) => {
-                let new = Loaded { module, path: path.clone(), types: types.clone(), depth, veil, mirror };
+            Ok((module, [depth, veil, mirror], moves)) => {
+                let new = Loaded { module, path: path.clone(), types: types.clone(), depth, veil, mirror, moves };
                 match old {
                     Some(i) => {
                         self.list[i] = new;
@@ -182,11 +188,13 @@ fn source(w: &World, path: &str) -> Result<String, String> {
     with_includes(path, user, &|p| w.assets.read(p).and_then(|b| String::from_utf8(b.to_vec()).ok()))
 }
 
-/// Compiled; whether it asks for the depth behind it, whether it thins out, and whether it mirrors the scene.
-fn make(t: &Template, device: &wgpu::Device, path: &str, types: &str, user: &str) -> Result<(wgpu::ShaderModule, [bool; 3]), String> {
+/// Compiled; whether it asks for the depth behind it, whether it thins out, whether it mirrors the scene, and how far it moves vertices.
+fn make(t: &Template, device: &wgpu::Device, path: &str, types: &str, user: &str) -> Result<(wgpu::ShaderModule, [bool; 3], f32), String> {
     let src = checked(t, types, path, user)?;
     let mirror = user.contains(".mirror");
-    Ok((compile(device, &src), [mirror || user.contains("scene_depth(") || user.contains("distance_behind("), user.contains(".veil"), mirror]))
+    let said = || user.split_once("const moves_at_most = ")?.1.split_once(';')?.0.trim().parse().ok();
+    let moves = if user.contains("fn displace(") { said().unwrap_or(f32::INFINITY) } else { 0.0 };
+    Ok((compile(device, &src), [mirror || user.contains("scene_depth(") || user.contains("distance_behind("), user.contains(".veil"), mirror], moves))
 }
 
 /// Puts files named by lines such as `#include "shaders/shared.wgsl"` behind the text, so that its own lines

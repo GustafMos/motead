@@ -5,6 +5,7 @@
 //! the game adds comes from its method `GetDebugText`. Nothing leaves the computer; files go into one folder ([`log`],
 //! [`report`]).
 
+mod compare;
 mod log;
 mod report;
 
@@ -21,9 +22,10 @@ use serde_json::{json, Value as Json};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 
-/// Steps through what is shown, and writes a report. A game that binds one of them keeps it.
+/// Steps through what is shown, writes a report, and compares ways of drawing. A game that binds one of them keeps it.
 const VIEW: &str = "F7";
 const REPORT: &str = "F8";
+const COMPARE: &str = "F9";
 
 const PAGE: &[(&str, &str)] = &[
     ("main.scene", "[Node] Overlay\n  [UILayer] Page\n    document = \"page.html\"\n"),
@@ -168,6 +170,8 @@ pub struct Gauge {
     errors: usize,
     /// The next picture is drawn without tools, then goes into a report.
     clean: bool,
+    /// The next picture says that ways of drawing will be compared, and the one after it does so.
+    compare: Option<bool>,
     keys_until: f64,
     /// Level that the picture has by itself, and how often the screen changes. The window knows them.
     pub level: usize,
@@ -197,6 +201,7 @@ impl Gauge {
             seen: 0,
             errors: 0,
             clean: false,
+            compare: None,
             keys_until: 12.0,
             level: 0,
             refresh: 0.0,
@@ -206,7 +211,7 @@ impl Gauge {
     /// Input before anybody else gets it. True: it was for the gauge.
     pub fn event(&mut self, settings: &Settings, e: &InputEvent) -> bool {
         let InputEvent::Key { key, pressed } = e else { return false };
-        if key != VIEW && key != REPORT || bound(settings, key) {
+        if ![VIEW, REPORT, COMPARE].contains(&key.as_str()) || bound(settings, key) {
             return false;
         }
         match (key.as_str(), *pressed) {
@@ -216,6 +221,10 @@ impl Gauge {
                 let _ = std::fs::create_dir_all(&self.dir).and_then(|()| std::fs::write(self.dir.join("shown.txt"), self.shown.name()));
             }
             (REPORT, true) => self.clean = true,
+            (COMPARE, true) => {
+                self.tell("", "Comparing ways of drawing", "The game stands still for some seconds.".into(), 60.0);
+                self.compare = Some(false);
+            }
             _ => {}
         }
         true
@@ -263,6 +272,27 @@ impl Gauge {
         if drawn && std::mem::take(&mut self.clean) {
             self.report(s);
         }
+        // The notice has to be on the screen before the game stands still.
+        match self.compare {
+            Some(true) if drawn => {
+                self.compare = None;
+                let (kind, from, text) = match compare::write(&self.dir.join("compared"), s) {
+                    Ok((to, text)) => ("", format!("Compared, in {}", to.display()), text),
+                    Err(e) => ("bad", "Not compared".into(), e),
+                };
+                self.tell(kind, &from, text, 40.0);
+                self.unseen = true;
+            }
+            Some(false) if drawn => self.compare = Some(self.data.get("notices").is_some_and(|n| n.as_array().is_some_and(|n| !n.is_empty()))),
+            _ => {}
+        }
+    }
+
+    /// Say something about what was asked for, in place of what was said before.
+    fn tell(&mut self, kind: &'static str, from: &str, text: String, seconds: f64) {
+        self.notices.retain(|n| n.entry.is_some());
+        self.notices.push(Notice { kind, from: from.into(), text, hint: String::new(), until: self.t + seconds, entry: None });
+        self.fresh_at = 0.0;
     }
 
     /// Errors that are new, or go on.
@@ -303,7 +333,7 @@ impl Gauge {
             return self.data = Json::Null;
         }
         let (fps, worst) = self.pace();
-        let keys = [(VIEW, if full { "hides this" } else { "more" }), (REPORT, "report")].iter().filter(|k| bound_not(&s.game.world.settings, k.0)).map(|k| format!("{} {}", k.0, k.1)).collect::<Vec<_>>().join(" · ");
+        let keys = [(VIEW, if full { "hides this" } else { "more" }), (REPORT, "report"), (COMPARE, "compare")].iter().filter(|k| bound_not(&s.game.world.settings, k.0)).map(|k| format!("{} {}", k.0, k.1)).collect::<Vec<_>>().join(" · ");
         #[cfg(feature = "tools")]
         let beside = s.playtest.as_ref().is_some_and(|p| p.wants_pointer());
         #[cfg(not(feature = "tools"))]
@@ -425,10 +455,9 @@ impl Gauge {
             Ok(p) => ("", "Report written", p.display().to_string()),
             Err(e) => ("bad", "No report", e),
         };
-        self.notices.retain(|n| n.entry.is_some());
-        self.notices.push(Notice { kind, from: from.into(), text, hint: String::new(), until: self.t + 10.0, entry: None });
+        self.tell(kind, from, text, 10.0);
         // Writing it took a while.
-        (self.from, self.fresh_at) = (self.t + 1.0, 0.0);
+        self.from = self.t + 1.0;
     }
 
     // ------------------------------------------------------------ on screen

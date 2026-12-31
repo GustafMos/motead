@@ -4,6 +4,7 @@
 //! those share one material and one draw call.
 
 use crate::gpu::{entry, Gpu};
+use crate::patches::{self, Patches};
 use crate::shader::{param_data, ShaderId, Shaders, MESH};
 use crate::textures::{FLAT_NORMAL, WHITE};
 use crate::Shared;
@@ -61,6 +62,8 @@ pub struct Piece {
     pub full: Range<u32>,
     /// Simpler versions and how far each is off.
     pub levels: Vec<(f32, Range<u32>)>,
+    /// The same in patches, if it is large and those are wanted.
+    pub patches: Option<Patches>,
 }
 
 impl Piece {
@@ -94,6 +97,8 @@ pub struct Meshes {
     /// Bumped to look at every node again.
     epoch: u64,
     wire: bool,
+    /// Meshes come with patches.
+    patched: bool,
 }
 
 fn same(a: &[Value], b: &[Value]) -> bool {
@@ -126,7 +131,7 @@ impl Meshes {
         let mut entries = vec![entry::uniform(0, false), entry::uniform(1, false)];
         entries.extend((2..7).map(entry::texture));
         entries.push(entry::sampler(7, false));
-        Meshes { shaders, material_layout: gpu.layout(&entries), gpu: HashMap::new(), materials: vec![], by_key: HashMap::new(), nodes: HashMap::new(), models: HashMap::new(), batches: HashMap::new(), settled: HashMap::new(), bodies: HashSet::new(), frame: 0, epoch: 0, wire: false }
+        Meshes { shaders, material_layout: gpu.layout(&entries), gpu: HashMap::new(), materials: vec![], by_key: HashMap::new(), nodes: HashMap::new(), models: HashMap::new(), batches: HashMap::new(), settled: HashMap::new(), bodies: HashSet::new(), frame: 0, epoch: 0, wire: false, patched: false }
     }
 
     pub fn mesh(&self, id: MeshId) -> &GpuMesh {
@@ -165,6 +170,14 @@ impl Meshes {
         }
     }
 
+    /// From now on there are patches. The meshes that are there are made once more; they keep theirs when nobody wants them later.
+    pub fn need_patches(&mut self) {
+        if !std::mem::replace(&mut self.patched, true) {
+            self.gpu.clear();
+            self.epoch += 1;
+        }
+    }
+
     pub fn invalidate(&mut self) {
         self.materials.clear();
         self.by_key.clear();
@@ -172,10 +185,11 @@ impl Meshes {
     }
 
     fn upload(&mut self, gpu: &Gpu, m: &Mesh) {
-        let (frame, wire) = (self.frame, self.wire);
+        let (frame, wire, patched) = (self.frame, self.wire, self.patched);
         self.gpu.entry(m.id).and_modify(|g| g.used = frame).or_insert_with(|| {
             let vertex = wgpu::BufferUsages::VERTEX;
             let mut all = std::borrow::Cow::Borrowed(&m.indices);
+            let mut vertices = std::borrow::Cow::Borrowed(&m.vertices);
             let ball = |i: &[u32]| {
                 let (lo, hi) = i.iter().map(|i| Vec3::from(m.vertices[*i as usize].position)).fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p), h.max(p)));
                 ((lo + hi) / 2.0, lo.distance(hi) / 2.0)
@@ -189,13 +203,19 @@ impl Meshes {
             let mut chunks: Vec<Piece> = m.chunks.iter().map(|c| {
                 let (center, radius) = if c.indices.is_empty() { ((m.min + m.max) / 2.0, m.min.distance(m.max) / 2.0) } else { ball(&c.indices) };
                 let full = if c.indices.is_empty() { whole.clone() } else { place(&c.indices) };
-                Piece { center, radius, low: m.min, high: m.max, full, levels: c.levels.iter().map(|l| (l.error, place(&l.indices))).collect() }
+                let triangles = if c.indices.is_empty() { &m.indices } else { &c.indices };
+                let patches = (patched && m.skin.is_empty() && triangles.len() / 3 >= patches::LEAST).then(|| {
+                    let versions: Vec<(f32, &[u32])> = std::iter::once((0.0, &triangles[..])).chain(c.levels.iter().map(|l| (l.error, &l.indices[..]))).collect();
+                    Patches::new(vertices.to_mut(), &versions)
+                });
+                Piece { center, radius, low: m.min, high: m.max, full, patches, levels: c.levels.iter().map(|l| (l.error, place(&l.indices))).collect() }
             }).collect();
             if chunks.is_empty() {
-                chunks.push(Piece { center: (m.min + m.max) / 2.0, radius: m.min.distance(m.max) / 2.0, low: m.min, high: m.max, full: whole, levels: vec![] });
+                let patches = (patched && m.skin.is_empty() && m.indices.len() / 3 >= patches::LEAST).then(|| Patches::new(vertices.to_mut(), &[(0.0, &m.indices)]));
+                chunks.push(Piece { center: (m.min + m.max) / 2.0, radius: m.min.distance(m.max) / 2.0, low: m.min, high: m.max, full: whole, levels: vec![], patches });
             }
             GpuMesh {
-                vertices: gpu.static_buffer("vertices", bytemuck::cast_slice(&m.vertices), vertex | wgpu::BufferUsages::COPY_DST),
+                vertices: gpu.static_buffer("vertices", bytemuck::cast_slice(&vertices), vertex | wgpu::BufferUsages::COPY_DST),
                 skin: (!m.skin.is_empty()).then(|| gpu.static_buffer("skin", bytemuck::cast_slice(&m.skin), vertex)),
                 indices: gpu.static_buffer("indices", bytemuck::cast_slice(&all), wgpu::BufferUsages::INDEX),
                 count: m.indices.len() as u32,

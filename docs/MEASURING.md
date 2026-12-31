@@ -11,7 +11,8 @@ A test version shows how fast it runs and what goes wrong. These are test versio
 A release without `--dev` and `--test` has none of this: no keys, no files, no measuring. `--test` is for testers. It is otherwise the
 release for players, without the tools of `--dev`, and the two can play together. Web pages have no such view.
 
-**F7** steps through nothing, the small counter and the full view, and the choice is remembered. **F8** writes a report. A game that binds
+**F7** steps through nothing, the small counter and the full view, and the choice is remembered. **F8** writes a report. **F9**
+compares ways of drawing. A game that binds
 one of these keys in `mote.toml` keeps it.
 
 - **Small**: pictures a second, and the longest single picture of the last five seconds. That one is felt as a stutter
@@ -35,6 +36,18 @@ Nothing is sent anywhere. Whoever tests gives the files to the developers.
 - `reports/<date>/`: `picture.png` without any tool, `report.txt` with all numbers, the errors and the end of the log,
   and `report.save`, a saved game of that moment. Put it into the folder of saved games to load it as the slot `report`; in a project that is
   `.mote/saves/`.
+
+- `compared/<date>/`, from F9: `compared.txt` and a picture of each way.
+
+## Comparing ways of drawing
+
+F9 draws the present moment for about ten seconds in four ways by turns: as usual, in patches, with lighter depths, and both
+([RENDERING.md](RENDERING.md), "A trial: patches"). The game stands still meanwhile, and then the middle time of each way is
+on the screen. The window is left out, so a screen with 60 pictures a second does not hide a difference, and pictures and processor
+work follow each other instead of overlapping: the times are longer than those of play, but fair to each other. Plug a portable
+computer in, and compare the same place at the same `Engine.Detail`.
+
+In a shared game the others wait for this computer meanwhile.
 
 ## What the game adds
 

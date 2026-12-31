@@ -5,6 +5,8 @@
 //! The world is never changed; `docs/RENDERING.md` has the features and shader interfaces.
 
 mod canvas;
+#[cfg(not(target_arch = "wasm32"))]
+mod compare;
 mod covers;
 mod crowd3d;
 mod background;
@@ -15,6 +17,7 @@ mod kept;
 mod meshes;
 mod noise;
 mod particles;
+mod patches;
 mod pass3d;
 mod post;
 mod scene2d;
@@ -24,9 +27,11 @@ mod shadow2d;
 mod textures;
 mod timing;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use compare::Compared;
 pub use debug::Debug;
 pub use mote_model::Image;
-pub use pass3d::Recipe;
+pub use pass3d::{Recipe, Ways};
 pub use scene2d::Viewport;
 pub use scene3d::FreeCamera3D;
 pub use shader::{check_shader, with_includes};
@@ -310,6 +315,8 @@ pub struct Renderer {
     pub fine: f32,
     /// Draw at least this level less, whatever the game or the player chose: a battery is to last.
     pub at_least: usize,
+    /// Ways of drawing instead of those of the project's settings, to compare them.
+    pub ways: Option<Ways>,
 }
 
 fn instance() -> wgpu::InstanceDescriptor {
@@ -339,7 +346,7 @@ impl Renderer {
     fn with(gpu: Gpu, width: u32, height: u32, window: Option<Window>) -> Renderer {
         let size = (width.clamp(1, gpu.max_texture), height.clamp(1, gpu.max_texture));
         let viewport = Viewport { scale: 1.0, offset: Vec2::ZERO, size: Vec2::new(size.0 as f32, size.1 as f32) };
-        Renderer { e: Engine::new(gpu, size, Interp::default()), window, canvas: Canvas::default(), scene2d: Default::default(), ids: None, viewport, design: mote_core::settings::Window { width: size.0, height: size.1, ..Default::default() }, drawn_3d: false, drawn_as: None, picks_3d: 0, seen: None, stats: Stats::default(), detail: Detail::LEVELS[0], clock: None, timing: Timing::default(), density: 1.0, fine: 1.0, at_least: 0 }
+        Renderer { e: Engine::new(gpu, size, Interp::default()), window, canvas: Canvas::default(), scene2d: Default::default(), ids: None, viewport, design: mote_core::settings::Window { width: size.0, height: size.1, ..Default::default() }, drawn_3d: false, drawn_as: None, picks_3d: 0, seen: None, stats: Stats::default(), detail: Detail::LEVELS[0], clock: None, timing: Timing::default(), density: 1.0, fine: 1.0, at_least: 0, ways: None }
     }
 
     /// Name of the graphics card and API in use.
@@ -542,7 +549,7 @@ impl Renderer {
         let new = Self::new_for_surface(target, w, h, true).await?;
         let old = std::mem::replace(self, new);
         self.e.sh.interp = old.e.sh.interp;
-        (self.design, self.detail, self.density, self.fine, self.at_least, self.clock) = (old.design, old.detail, old.density, old.fine, old.at_least, old.clock);
+        (self.design, self.detail, self.density, self.fine, self.at_least, self.clock, self.ways) = (old.design, old.detail, old.density, old.fine, old.at_least, old.clock, old.ways);
         Ok(())
     }
 
@@ -573,6 +580,11 @@ impl Renderer {
         let time = sh.interp.time(w);
         meshes.begin(w);
         meshes.set_wire(view.debug.wireframe);
+        let r = &w.settings.render;
+        pass3d.ways = self.ways.unwrap_or(Ways { patches: r.patches, depth_error: r.depth_error });
+        if pass3d.ways.patches {
+            meshes.need_patches();
+        }
 
         // Read the world.
         let (mut env, has_env) = scene3d::Env::find(w, sh);
@@ -584,7 +596,7 @@ impl Renderer {
         // Behind a menu the picture stays as it is. Now and then it is drawn all the same, for what was still being loaded.
         let as_now = cam.map(|c| DrawnAs { seen: c.view_proj, origin: c.origin, detail: self.detail, size: inner, wire: view.debug.wireframe });
         let age = self.drawn_as.filter(|(a, _)| Some(*a) == as_now).map_or(u32::MAX, |(_, n)| n);
-        let keep = w.display.still && w.paused && age < STILL_FOR;
+        let keep = w.display.still && w.paused && self.ways.is_none() && age < STILL_FOR;
         self.drawn_as = as_now.map(|a| (a, if keep { age + 1 } else { 1 }));
         if !keep {
             sh.picks.clear();
