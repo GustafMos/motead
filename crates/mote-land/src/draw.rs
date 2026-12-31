@@ -51,6 +51,8 @@ const MODELED: i32 = 256;
 const ROCKS: i32 = 256;
 /// Metres between two rows of vines.
 pub(crate) const VINES: f64 = 1.9;
+/// Metres by which bushes with half their leaves, larger ones, and with few, are off.
+const THINNER: [f32; 2] = [0.02, 0.07];
 /// Metres from the camera to the last grass.
 const GRASS: f32 = 290.0;
 /// Squares of fine grass, metres to the last of it, and how many are made in one picture while others are there.
@@ -969,7 +971,7 @@ fn water(land: &Land, s: &Surface, step: f64, on_it: impl FnOnce(&mut Build)) ->
             idx.extend([q[0], q[3], q[1], q[0], q[2], q[3]]);
         }
     }
-    let mut b = Build { v, idx };
+    let mut b = Build { v, idx, ..Build::default() };
     if !b.idx.is_empty() {
         on_it(&mut b);
     }
@@ -1028,13 +1030,34 @@ impl Open {
         smoothstep(0.14, 0.42, sum / Self::WAYS as f32)
     }
 }
+/// How many leaves a bush or a young tree has.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Leaves {
+    All,
+    Half,
+    Few,
+}
 
 #[derive(Default)]
 pub(crate) struct Build {
     pub v: Vec<Vertex>,
     pub idx: Vec<u32>,
+    /// Triangles of the bushes and young trees once more, with fewer and larger leaves, and hardly any.
+    pub simple: [Vec<u32>; 2],
 }
 impl Build {
+    /// Make something with all its leaves, or `full` not, with few. Close by, the simpler versions come along.
+    pub fn leafy(&mut self, full: bool, rng: &mut Rng, make: impl Fn(&mut Build, Leaves, &mut Rng)) {
+        if !full {
+            return make(self, Leaves::Few, rng);
+        }
+        for (k, leaves) in [Leaves::Half, Leaves::Few].into_iter().enumerate() {
+            let first = self.idx.len();
+            make(self, leaves, &mut rng.clone());
+            self.simple[k].extend(self.idx.split_off(first));
+        }
+        make(self, Leaves::All, rng);
+    }
     /// Four corners against the clock as seen from outside: below, right below, right above, above.
     fn quad(&mut self, p: [Vec3; 4], uv: [Vec2; 4], color: [u8; 4], shade: [f32; 4]) {
         let normal = (p[1] - p[0]).cross(p[3] - p[0]).normalize_or(Vec3::Y);
@@ -1177,7 +1200,13 @@ impl Build {
         self.quad([y(p + side, yp + up), y(q + side, yq + up), y(q - side, yq + up), y(p - side, yp + up)], [Vec2::ZERO, Vec2::new(far, 0.0), Vec2::new(far, 1.0), Vec2::new(0.0, 1.0)], top, [1.0; 4]);
     }
     fn done(self) -> Option<Arc<Mesh>> {
-        (!self.idx.is_empty()).then(|| Arc::new(Mesh::new(self.v, self.idx)))
+        (!self.idx.is_empty()).then(|| {
+            let mut m = Mesh::new(self.v, self.idx);
+            if !self.simple[0].is_empty() {
+                m.chunks = vec![mote_model::Chunk { indices: vec![], levels: self.simple.into_iter().zip(THINNER).map(|(indices, error)| mote_model::Level { error, indices }).collect() }];
+            }
+            Arc::new(m)
+        })
     }
 }
 

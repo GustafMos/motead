@@ -107,18 +107,21 @@ pub struct Shape {
     /// Eight whole numbers for each: its place times 1000, its normal times 100, a number for the shader from 0 to 99 that
     /// tells what it is a part of, and how much light comes there, 0 to 100.
     pub vertices: Vec<i16>,
-    /// Triangles close by, farther off, and for far away.
-    pub levels: [Vec<u32>; 3],
-    /// The vertices that the second and third level need, and those levels with them, for squares that are farther off.
+    /// Triangles close by, a little farther off, farther off, and for far away. A file may leave out the second.
+    pub levels: Vec<Vec<u32>>,
+    /// The vertices that the last two levels need, and those levels with them, for squares that are farther off.
     #[serde(skip)]
     pub far: (Vec<i16>, [Vec<u32>; 2]),
 }
 impl Shape {
     fn part(&mut self) {
-        let used: std::collections::BTreeSet<u32> = self.levels[1..].iter().flatten().copied().collect();
+        if self.levels.len() == 3 {
+            self.levels.insert(1, self.levels[0].clone());
+        }
+        let used: std::collections::BTreeSet<u32> = self.levels[2..].iter().flatten().copied().collect();
         let new: std::collections::BTreeMap<u32, u32> = used.iter().zip(0..).map(|(i, n)| (*i, n)).collect();
         let vertices = used.iter().flat_map(|i| self.vertices[*i as usize * 8..][..8].iter().copied()).collect();
-        self.far = (vertices, [1, 2].map(|k| self.levels[k].iter().map(|i| new[i]).collect()));
+        self.far = (vertices, [2, 3].map(|k| self.levels[k].iter().map(|i| new[i]).collect()));
     }
 }
 impl Flora {
@@ -143,6 +146,9 @@ impl Flora {
         for (name, shapes) in &all {
             for s in shapes {
                 let many = s.vertices.len() / 8;
+                if !(3..=4).contains(&s.levels.len()) {
+                    return Err(format!("{name}: `levels` must be three or four lists of triangles, not {}", s.levels.len()));
+                }
                 if s.vertices.len() % 8 != 0 || s.levels.iter().any(|l| l.len() % 3 != 0 || l.iter().any(|i| *i as usize >= many)) {
                     return Err(format!("{name}: every vertex has 8 numbers, and every triangle 3 vertices that exist"));
                 }
@@ -287,6 +293,7 @@ mod tests {
         assert!(f.forms[0].is_empty());
         assert_eq!(f.forms[1][0].vertices.len(), 24);
         f.shape(format!(r#"{{"mint": [{{"vertices": [{CORNERS}, {CORNERS}], "levels": [[0,1,2],[3,4,5],[]]}}]}}"#).as_bytes()).unwrap();
+        assert_eq!(f.forms[1][0].levels, [vec![0, 1, 2], vec![0, 1, 2], vec![3, 4, 5], vec![]], "without a second one the first stays a little longer");
         let far = &f.forms[1][0].far;
         assert_eq!((far.0.len(), &far.1[0]), (24, &vec![0, 1, 2]), "only what is seen from afar");
     }
@@ -296,6 +303,8 @@ mod tests {
         let say = |name: &str, vertices: &str, near: &str| flora().shape(format!(r#"{{"{name}": [{{"vertices": [{vertices}], "levels": [[{near}],[],[]]}}]}}"#).as_bytes()).unwrap_err();
         assert!(say("nettle", CORNERS, "0,1,2").contains("no species nettle"));
         assert!(say("mint", CORNERS, "0,1,3").contains("vertices that exist"));
+        let short = format!(r#"{{"mint": [{{"vertices": [{CORNERS}], "levels": [[0,1,2],[]]}}]}}"#);
+        assert!(flora().shape(short.as_bytes()).unwrap_err().contains("three or four lists"));
         assert!(say("mint", "0,0,0, 0,0,100, 100,60", "").contains("from 0 to 99"));
     }
 }

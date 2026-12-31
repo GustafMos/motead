@@ -84,6 +84,19 @@ pub struct Stats {
     pub samples: u32,
 }
 
+/// What one mesh of a node cost in the last picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heavy {
+    /// The first node that shows it. Others with the same mesh are counted here too.
+    pub node: NodeId,
+    /// Triangles of the mesh in full.
+    pub whole: u32,
+    /// Copies that the camera sees, and their triangles.
+    pub copies: u32,
+    pub triangles: u64,
+    pub shadow_triangles: u64,
+}
+
 /// How much of the 3D work is done, for devices that are too slow for all of it. The project's
 /// settings are the best a game asks for; this only takes away. Interfaces stay sharp.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -730,6 +743,24 @@ impl Renderer {
         let i = (p.y as u32 * w + p.x as u32) as usize;
         let id = self.id_buffer_async().await?[i];
         Ok(self.node_of(id))
+    }
+
+    /// Which meshes the triangles of the last picture went into, the most expensive first.
+    pub fn heavy(&self) -> Vec<Heavy> {
+        let mut found: HashMap<u64, Heavy> = HashMap::new();
+        for c in if self.drawn_3d { &self.e.pass3d.costs[..] } else { &[] } {
+            let Some(node) = self.node_of(c.pick) else { continue };
+            let h = found.entry(c.mesh).or_insert_with(|| Heavy { node, whole: self.e.meshes.mesh(c.mesh).count / 3, copies: 0, triangles: 0, shadow_triangles: 0 });
+            if c.shadow {
+                h.shadow_triangles += c.triangles;
+            } else {
+                h.copies += c.copies;
+                h.triangles += c.triangles;
+            }
+        }
+        let mut all: Vec<Heavy> = found.into_values().collect();
+        all.sort_by_key(|h| (std::cmp::Reverse(h.triangles + h.shadow_triangles), h.node));
+        all
     }
 
     /// As `pick`, with the place in the world of the surface that is seen there. The place is missing for what is

@@ -8,6 +8,7 @@ use glam::{Mat3, Mat4, Vec3};
 use mote_core::{glam, AssetSource};
 use serde_json::{json, Map, Value as Json};
 use std::collections::BTreeMap;
+use std::io::Read;
 
 /// The binary part while it grows.
 #[derive(Default)]
@@ -86,6 +87,102 @@ pub fn glb(src: &dyn AssetSource, model: &Model, add: &[&Animation]) -> Result<V
     let o: &mut Map<String, Json> = doc.as_object_mut().ok_or("is no glTF")?;
     o.insert("animations".into(), animations.into());
     o.insert("images".into(), images.into());
+    close(doc, data)
+}
+
+/// A `.glb` with everything in it, to change and to write again.
+pub struct Glb {
+    pub doc: Json,
+    data: Data,
+}
+
+impl Glb {
+    pub fn open(bytes: &[u8]) -> Result<Glb, String> {
+        let (doc, blob) = parts(bytes)?;
+        if list(&doc, "buffers").iter().chain(&list(&doc, "images")).any(|b| b["uri"].is_string()) {
+            return Err("has files of its own beside it; only a .glb with everything in it can be changed".into());
+        }
+        let data = Data { bytes: blob.to_vec(), views: list(&doc, "bufferViews"), accessors: list(&doc, "accessors") };
+        Ok(Glb { doc, data })
+    }
+
+    /// The bytes of a buffer view.
+    pub fn bytes(&self, view: &Json) -> Option<&[u8]> {
+        let v = self.data.views.get(view.as_u64()? as usize)?;
+        let at = v["byteOffset"].as_u64().unwrap_or(0) as usize;
+        self.data.bytes.get(at..at + v["byteLength"].as_u64()? as usize)
+    }
+
+    /// A new buffer view.
+    pub fn add(&mut self, bytes: &[u8]) -> usize {
+        self.data.view(bytes)
+    }
+
+    /// A new accessor with these rows of an old one.
+    pub fn pick(&mut self, accessor: &Json, rows: &[u32]) -> Result<usize, String> {
+        let mut a = accessor.as_u64().and_then(|i| self.data.accessors.get(i as usize)).cloned().ok_or("an accessor that is not there")?;
+        if !a["sparse"].is_null() {
+            return Err("has sparse accessors".into());
+        }
+        let part = match a["componentType"].as_u64() { Some(5120 | 5121) => 1, Some(5122 | 5123) => 2, _ => 4 };
+        let row = part * match a["type"].as_str() { Some("SCALAR") => 1, Some("VEC2") => 2, Some("VEC3") => 3, _ => 4 };
+        let from = self.bytes(&a["bufferView"]).ok_or("a buffer view that is not there")?;
+        let step = a["bufferView"].as_u64().and_then(|v| self.data.views[v as usize]["byteStride"].as_u64()).map_or(row, |s| s as usize);
+        let first = a["byteOffset"].as_u64().unwrap_or(0) as usize;
+        // Rows of a buffer for vertices start at multiples of four.
+        let wide = row.next_multiple_of(4);
+        let mut out = Vec::with_capacity(rows.len() * wide);
+        for r in rows {
+            let at = first + *r as usize * step;
+            out.extend(from.get(at..at + row).ok_or("the file is cut off")?);
+            out.resize(out.len().next_multiple_of(4), 0);
+        }
+        let view = self.add(&out);
+        if wide != row {
+            self.data.views[view]["byteStride"] = wide.into();
+        }
+        a["bufferView"] = view.into();
+        a["count"] = rows.len().into();
+        let o = a.as_object_mut().expect("is an accessor");
+        o.remove("byteOffset");
+        // The edges of what is left are not wider; positions must name them exactly.
+        if o.remove("min").is_some() | o.remove("max").is_some() && a["componentType"] == 5126 {
+            let v: Vec<f32> = out.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().expect("four"))).collect();
+            let edge = |f: fn(f32, f32) -> f32| (0..row / 4).map(|i| v.iter().skip(i).step_by(row / 4).copied().reduce(f).unwrap_or(0.0)).collect::<Vec<_>>();
+            a["min"] = edge(f32::min).into();
+            a["max"] = edge(f32::max).into();
+        }
+        self.data.accessors.push(a);
+        Ok(self.data.accessors.len() - 1)
+    }
+
+    /// A new accessor of vectors with three parts.
+    pub fn vectors(&mut self, v: &[Vec3]) -> usize {
+        self.data.vectors(v)
+    }
+
+    /// A new accessor of vectors with two parts.
+    pub fn pairs(&mut self, v: &[[f32; 2]]) -> usize {
+        self.data.floats(v.as_flattened(), 2)
+    }
+
+    /// A new accessor for the corners of triangles.
+    pub fn indices(&mut self, list: &[u32]) -> usize {
+        let short = list.iter().all(|i| *i < 65535);
+        let bytes: Vec<u8> = if short { list.iter().flat_map(|i| (*i as u16).to_le_bytes()).collect() } else { list.iter().flat_map(|i| i.to_le_bytes()).collect() };
+        let view = self.add(&bytes);
+        self.data.accessors.push(json!({"bufferView": view, "componentType": if short { 5123 } else { 5125 }, "count": list.len(), "type": "SCALAR"}));
+        self.data.accessors.len() - 1
+    }
+
+    /// The file, without what nothing in it names any more.
+    pub fn close(self) -> Result<Vec<u8>, String> {
+        close(self.doc, self.data)
+    }
+}
+
+fn close(mut doc: Json, mut data: Data) -> Result<Vec<u8>, String> {
+    let o: &mut Map<String, Json> = doc.as_object_mut().ok_or("is no glTF")?;
     tidy(o, &mut data);
     o.insert("accessors".into(), data.accessors.into());
     o.insert("bufferViews".into(), data.views.into());
@@ -264,8 +361,35 @@ fn place_of(joints: &[usize], n: usize) -> usize {
     joints.iter().position(|x| *x == n).expect("all are in it")
 }
 
+/// Take out textures and images that nothing shows.
+fn unused(doc: &mut Map<String, Json>) {
+    fn each(v: &mut Json, key: &str, f: &mut impl FnMut(&mut Json)) {
+        match v {
+            Json::Object(o) => o.iter_mut().for_each(|(k, v)| if k == key && v.is_u64() { f(v) } else { each(v, key, f) }),
+            Json::Array(a) => a.iter_mut().for_each(|v| each(v, key, f)),
+            _ => {}
+        }
+    }
+    // Only textures have an `index` in a material, and only images are a `source` of a texture.
+    for (from, key, to) in [("materials", "index", "textures"), ("textures", "source", "images")] {
+        let old = doc.get(to).and_then(Json::as_array).cloned().unwrap_or_default();
+        let (mut keep, mut new): (BTreeMap<u64, usize>, Vec<Json>) = (BTreeMap::new(), vec![]);
+        if let Some(v) = doc.get_mut(from) {
+            each(v, key, &mut |i| {
+                if let Some((n, t)) = i.as_u64().and_then(|n| Some((n, old.get(n as usize)?))) {
+                    *i = (*keep.entry(n).or_insert_with(|| { new.push(t.clone()); new.len() - 1 })).into();
+                }
+            });
+        }
+        if !old.is_empty() {
+            doc.insert(to.into(), new.into());
+        }
+    }
+}
+
 /// Leave out what nothing points to any more.
 fn tidy(doc: &mut Map<String, Json>, data: &mut Data) {
+    unused(doc);
     fn each(v: &mut Json, f: &mut impl FnMut(&mut Json)) {
         if v.is_u64() {
             f(v);
@@ -332,6 +456,24 @@ fn tidy(doc: &mut Map<String, Json>, data: &mut Data) {
 
 fn pad(d: &mut Vec<u8>, with: u8) {
     d.resize(d.len().next_multiple_of(4), with);
+}
+
+/// Triangles of a `.glb`, and whether it was made lighter before; from the beginning of the file, without loading it.
+pub fn triangles(mut file: impl Read) -> Option<(usize, bool)> {
+    let mut head = [0; 20];
+    file.read_exact(&mut head).ok()?;
+    if !head.starts_with(b"glTF") {
+        return None;
+    }
+    let mut text = vec![];
+    file.take(u32::from_le_bytes(head[12..16].try_into().ok()?) as u64).read_to_end(&mut text).ok()?;
+    let doc: Json = serde_json::from_slice(&text).ok()?;
+    let mut n = 0;
+    for p in doc["meshes"].as_array()?.iter().filter_map(|m| m["primitives"].as_array()).flatten() {
+        let a = if p["indices"].is_null() { &p["attributes"]["POSITION"] } else { &p["indices"] };
+        n += doc["accessors"][a.as_u64()? as usize]["count"].as_u64()? as usize / 3;
+    }
+    Some((n, !doc["asset"]["extras"]["mote_slim"].is_null()))
 }
 
 /// JSON and binary part of a `.glb`, or a `.gltf` alone.

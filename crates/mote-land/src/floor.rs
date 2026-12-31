@@ -1,6 +1,6 @@
 //! The floor of the woods: trees that fell and lie there, stumps, and young ones that crowd into the gaps.
 
-use crate::draw::{byte, kind, limb, paint, twigs, Build};
+use crate::draw::{byte, kind, limb, paint, twigs, Build, Leaves};
 use crate::ground::{For, Land, Surface, TreeAt, CHUNK};
 use crate::relief::mix;
 use crate::noise::{lerp, noise, smoothstep, Rng};
@@ -281,16 +281,19 @@ pub(crate) fn young(land: &Land, s: &Surface, corner: DVec2, size: f64, full: bo
         let kind = &r.trees[r.tree(name)];
         let high = lerp(0.6, 3.4, thick * rng.range(0.45, 1.0)) * smoothstep(1.0, 4.0, gap as f32).max(0.45);
         let base = Vec3::new((at.x - corner.x) as f32, y - 0.08, (at.y - corner.y) as f32);
-        young_tree(b, base, high, kind, full, &mut rng);
+        b.leafy(full, &mut rng, |b, leaves, rng| young_tree(b, base, high, kind, leaves, rng));
     }
 }
 
-fn young_tree(b: &mut Build, base: Vec3, high: f32, t: &crate::recipe::Tree, full: bool, rng: &mut Rng) {
+fn young_tree(b: &mut Build, base: Vec3, high: f32, t: &crate::recipe::Tree, much: Leaves, rng: &mut Rng) {
+    let few = much == Leaves::Few;
+    // Fewer leaves are larger, so that it stays as dense.
+    let (part, larger) = if much == Leaves::Half { (0.5, 1.4) } else { (1.0, 1.0) };
     let bark = paint("#5a4a3a", 1.0, kind::BRANCH);
     let turn = rng.range(0.0, 6.28);
     if is_conifer(t) {
         // Green down to the ground, every arm a year.
-        let arms = if full { (6.0 + high * 4.5) as usize } else { 5 };
+        let arms = if few { 5 } else { ((6.0 + high * 4.5) * part) as usize };
         let half = high * rng.range(0.3, 0.4) + 0.12;
         limb(b, base, base + Vec3::Y * high * 0.94, 0.012 + high * 0.012, 0.005, bark);
         for a in 0..arms {
@@ -302,7 +305,7 @@ fn young_tree(b: &mut Build, base: Vec3, high: f32, t: &crate::recipe::Tree, ful
             let (root, tip) = (base + Vec3::Y * (y + 0.1 * high * (1.0 - f)), base + out * r + Vec3::Y * (y + r * 0.12));
             // Turned about itself, so that from no side one sees only edges.
             let (up, flat) = libm::sincosf(rng.range(0.35, 0.95) * if a % 2 == 0 { 1.0 } else { -1.0 });
-            let side = (Vec3::new(-s, 0.0, c) * flat + Vec3::Y * up) * r * if full { 0.55 } else { 0.8 };
+            let side = (Vec3::new(-s, 0.0, c) * flat + Vec3::Y * up) * r * if few { 0.8 } else { 0.55 * larger };
             let normal = (out * 0.75 + Vec3::Y).normalize();
             let inner = (Vec3::Y + out * 0.3).normalize();
             b.quad_with([normal, normal, inner, inner], [tip - side, tip + side, root + side, root - side], crate::draw::bough(y, r * 1.1, false), paint(&t.color, rng.range(1.1, 1.7), kind::NEEDLES), [1.0, 1.0, 0.6, 0.6]);
@@ -318,11 +321,11 @@ fn young_tree(b: &mut Build, base: Vec3, high: f32, t: &crate::recipe::Tree, ful
     let lean = Vec3::new(libm::cosf(turn), 0.0, libm::sinf(turn)) * high * rng.range(0.0, 0.16);
     let tip = base + lean + Vec3::Y * high;
     limb(b, base, tip, 0.018 + high * 0.008, 0.006, bark);
-    for i in 0..if full { 2 } else { 1 } {
+    for i in 0..if much == Leaves::All { 2 } else { 1 } {
         let (s, c) = libm::sincosf(turn + i as f32 * 2.1);
         twigs(b, base.lerp(tip, 0.3 + 0.25 * i as f32), base.lerp(tip, 0.75 + 0.2 * i as f32) + Vec3::new(c, 0.1, s) * high * 0.24, high * 0.34, bark, i as f32 + turn);
     }
-    let leaves = if full { (6.0 + high * 4.0) as usize } else { 5 };
+    let leaves = if few { 5 } else { ((6.0 + high * 4.0) * part) as usize };
     for i in 0..leaves {
         let f = (i as f32 + 0.5) / leaves as f32;
         let (s, c) = libm::sincosf(turn + i as f32 * 2.399_963);
@@ -332,7 +335,7 @@ fn young_tree(b: &mut Build, base: Vec3, high: f32, t: &crate::recipe::Tree, ful
         let normal = (Vec3::Y + out * 0.45).normalize();
         let u = normal.cross(out).normalize_or(Vec3::X);
         let v = u.cross(normal).normalize_or(Vec3::Z);
-        let wide = (0.13 + high * 0.095) * if full { 1.0 } else { 1.6 } * rng.range(0.8, 1.2);
+        let wide = (0.13 + high * 0.095) * if few { 1.6 } else { larger } * rng.range(0.8, 1.2);
         let (u, v) = (u * wide, v * wide);
         b.quad_with([normal; 4], [p - u - v, p - u + v, p + u + v, p + u - v], [Vec2::ZERO, Vec2::Y, Vec2::ONE, Vec2::X], paint(&t.color, rng.range(0.6, 1.05), kind::LEAVES), [lerp(0.55, 1.0, f); 4]);
     }

@@ -236,3 +236,43 @@ fn far_away_fewer_triangles_are_drawn() {
     let full = at(&mut w, 60.0);
     assert!(full.0 > near.0 * 9 / 10 && full.1 <= 5, "{full:?}");
 }
+
+#[test]
+fn mesh_files_get_versions_too() {
+    let d = Dir::new("mesh");
+    let g = grid(120, 40.0);
+    let height = |p: [f32; 3]| [p[0], 0.02 * (p[0].sin() + p[2].cos()), p[2]];
+    // One half is another stone to the shader, which it reads out of `uv`.
+    let file = |more: Json| {
+        let (mut p, mut uv, mut i) = (vec![], vec![], vec![]);
+        let mut known = std::collections::HashMap::new();
+        for t in g.indices.chunks_exact(3) {
+            let left = t.iter().all(|i| g.vertices[*i as usize].position[0] <= 0.0);
+            for k in t {
+                let v = &g.vertices[*k as usize];
+                i.push(*known.entry((*k, left)).or_insert_with(|| {
+                    p.push(height(v.position));
+                    uv.push([if left { 100.0 } else { 0.0 }, 0.0]);
+                    p.len() - 1
+                }));
+            }
+        }
+        let mut o = json!({"positions": p, "uvs": uv, "indices": i});
+        o.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        o.to_string()
+    };
+    std::fs::write(d.0.join("models/cave.mesh"), file(json!({}))).unwrap();
+    std::fs::write(d.0.join("models/own.mesh"), file(json!({"far": [{"count": 30, "off": 1.0}]}))).unwrap();
+    let made = sync(&d.0, 3);
+    assert!(made.len() == 1 && made[0].model == "models/cave.mesh" && made[0].result.as_ref().unwrap().contains("28800 triangles, down to"), "{made:?}");
+    let w = d.world();
+    let m = mote_model::custom(&w, "models/cave.mesh").unwrap();
+    assert!(m.chunks.len() >= 3 && m.least() * 10 < 28800, "{} {}", m.chunks.len(), m.least());
+    for t in m.chunks.iter().flat_map(|c| &c.levels).flat_map(|l| l.indices.chunks_exact(3)) {
+        assert!(t.iter().all(|i| m.vertices[*i as usize].uv == m.vertices[t[0] as usize].uv), "stones are mixed");
+    }
+    let own = mote_model::custom(&w, "models/own.mesh").unwrap();
+    assert!(own.chunks.len() == 1 && own.chunks[0].levels[0].indices.len() == 30);
+    // Nothing is worked out twice.
+    assert_eq!(sync(&d.0, 3), []);
+}

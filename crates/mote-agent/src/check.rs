@@ -485,6 +485,20 @@ impl Checker {
             }
         }
     }
+
+    /// Shapes with more triangles than they show, which cost speed in every picture.
+    fn heavy(&mut self) {
+        const MANY: usize = 4000;
+        for f in self.files.clone() {
+            if ext(&f) != "glb" {
+                continue;
+            }
+            let Some((n, false)) = std::fs::File::open(self.assets.0.join(&f)).ok().and_then(mote_model::save::triangles) else { continue };
+            if n > MANY {
+                self.add("warning", &f, 0, format!("{n} triangles; `mote slim {f}` leaves out those that show nothing and bakes their detail into its pictures"));
+            }
+        }
+    }
 }
 
 /// A call whose arguments begin with string literals.
@@ -590,6 +604,7 @@ pub fn project(s: &mut Session) -> Result<Vec<Problem>, String> {
     c.others(&w);
     c.names_in_code(&w);
     c.unused();
+    c.heavy();
     Ok(c.out.into_iter().collect())
 }
 

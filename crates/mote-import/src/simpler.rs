@@ -57,18 +57,27 @@ pub fn shared(m: &Mesh, chunks: &[Vec<u32>]) -> Vec<SimplifyVertex> {
     out
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    Usual,
+    /// With holes in the picture.
+    Leaves,
+    /// The mesh of a game, whose shader may read anything out of colors and `uv`: across a seam nothing is mixed.
+    Data,
+}
+
 /// Versions of a chunk, and vertices for them at other places; those count on from the vertices of the mesh.
-pub fn levels(m: &Mesh, all: &[u32], shared: &[SimplifyVertex], holes: bool) -> (Vec<Level>, Vec<(u32, [f32; 3])>) {
+pub fn levels(m: &Mesh, all: &[u32], shared: &[SimplifyVertex], kind: Kind) -> (Vec<Level>, Vec<(u32, [f32; 3])>) {
     if all.len() / 3 < SMALL {
         return Default::default();
     }
-    if holes {
+    if kind == Kind::Leaves {
         let (levels, moved) = thinner(m, all);
         if !levels.is_empty() {
             return (levels, moved);
         }
     }
-    (simplified(m, all, shared), vec![])
+    (simplified(m, all, shared, kind), vec![])
 }
 
 /// Leaves, grass and the like: fewer but larger ones, so that a tree stays as dense as it was.
@@ -134,7 +143,7 @@ fn thinner(m: &Mesh, all: &[u32]) -> (Vec<Level>, Vec<(u32, [f32; 3])>) {
     (levels, moved)
 }
 
-fn simplified(m: &Mesh, all: &[u32], shared: &[SimplifyVertex]) -> Vec<Level> {
+fn simplified(m: &Mesh, all: &[u32], shared: &[SimplifyVertex], kind: Kind) -> Vec<Level> {
     let mut out: Vec<Level> = vec![];
     // Only the vertices of this chunk.
     let mut new = vec![u32::MAX; m.vertices.len()];
@@ -169,7 +178,7 @@ fn simplified(m: &Mesh, all: &[u32], shared: &[SimplifyVertex]) -> Vec<Level> {
         let mut find = |o: O| meshopt::simplify_with_attributes_and_locks(&indices, &positions, &attributes, &weights, 8 * size_of::<f32>(), &locks, target, size * 0.1, o | O::ErrorAbsolute | O::ErrorClamped, Some(&mut error));
         // Seams of the texture and hard edges stay as long as that is possible.
         let mut found = find(O::None);
-        if !good(&found) {
+        if !good(&found) && kind != Kind::Data {
             found = find(O::Permissive);
         }
         if !good(&found) {

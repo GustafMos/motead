@@ -37,8 +37,8 @@ pub mod part {
 }
 /// The petals of a head end at this share of the square that its face is drawn in.
 pub const HEAD: f32 = 0.88;
-/// Metres by which the two simpler versions are off.
-const ERRORS: [f32; 2] = [0.035, 0.085];
+/// Metres by which the three simpler versions are off.
+const ERRORS: [f32; 3] = [0.006, 0.018, 0.05];
 /// Corners around a head.
 const SIDES: usize = 7;
 
@@ -99,8 +99,16 @@ impl Field<'_> {
     /// Triangles between vertices counted from `first`: all of them, those of a simpler shape, and of one for far away.
     fn tris(&mut self, first: u32, [full, less, least]: [&[u32]; 3]) {
         self.b.idx.extend(full.iter().map(|i| first + i));
+        self.simple[0].extend(full.iter().map(|i| first + i));
+        self.simple[1].extend(less.iter().map(|i| first + i));
+        self.simple[2].extend(least.iter().map(|i| first + i));
+    }
+    /// As `tris`, with the simpler shape already a little farther off.
+    fn tris_soon(&mut self, first: u32, [full, less, least]: [&[u32]; 3]) {
+        self.b.idx.extend(full.iter().map(|i| first + i));
         self.simple[0].extend(less.iter().map(|i| first + i));
-        self.simple[1].extend(least.iter().map(|i| first + i));
+        self.simple[1].extend(less.iter().map(|i| first + i));
+        self.simple[2].extend(least.iter().map(|i| first + i));
     }
     /// A stem with three sides through these places, each with its thickness.
     fn stem(&mut self, p: &Plant, line: &[(Vec3, f32)], dry: f32) {
@@ -122,7 +130,7 @@ impl Field<'_> {
             }
         }
         // Without its lower bend, and as one flat strip.
-        self.tris(first, [&[], &[0, 6, 1, 1, 6, 7, 1, 7, 2, 2, 7, 8, 2, 8, 0, 0, 8, 6, 6, 9, 7, 7, 9, 10, 7, 10, 8, 8, 10, 11, 8, 11, 6, 6, 11, 9], &[0, 6, 1, 1, 6, 7]]);
+        self.tris_soon(first, [&[], &[0, 6, 1, 1, 6, 7, 1, 7, 2, 2, 7, 8, 2, 8, 0, 0, 8, 6, 6, 9, 7, 7, 9, 10, 7, 10, 8, 8, 10, 11, 8, 11, 6, 6, 11, 9], &[0, 6, 1, 1, 6, 7]]);
     }
     /// The shade around its foot, as low plants throw none of their own.
     fn shade(&mut self, p: &Plant, at: DVec2, wide: f32) {
@@ -161,9 +169,9 @@ impl Field<'_> {
                 self.point(p, (at, normal), (0.5 + 0.5 * k * wide, i as f32 / 2.0), part, l.dry, lerp(0.62, 1.0, i as f32 / 2.0));
             }
         }
-        // Also as four triangles, and as two.
+        // Also as four triangles, soon, and as two.
         let tris: [&[u32]; 3] = if fine { [&[0, 1, 3, 1, 4, 3, 1, 2, 4, 2, 5, 4, 3, 4, 6, 4, 7, 6, 4, 5, 7, 5, 8, 7], &[1, 4, 3, 1, 5, 4, 3, 4, 7, 4, 5, 7], &[1, 5, 3, 3, 5, 7]] } else { [&[0, 2, 1, 0, 3, 2, 1, 2, 4, 2, 3, 4], &[0, 3, 1, 1, 3, 4], &[]] };
-        self.tris(first, tris);
+        self.tris_soon(first, tris);
     }
     /// A head of petals and seeds. `to` is where it looks, `flare` how far its petals stand forward, or below 0 back.
     fn head(&mut self, p: &Plant, neck: Vec3, to: Vec3, wide: f32, flare: f32, dry: f32, own: u32) {
@@ -186,8 +194,11 @@ impl Field<'_> {
         let n = SIDES as u32;
         for k in 0..n {
             let (a, b) = (face + 1 + k, face + 1 + (k + 1) % n);
-            self.b.idx.extend([face, a, b, a, a + n, b, b, a + n, b + n]);
-            for simple in &mut self.simple {
+            let all = [face, a, b, a, a + n, b, b, a + n, b + n];
+            self.b.idx.extend(all);
+            // The ring of petals stays longest, it is what one sees of a field.
+            self.simple[0].extend(all);
+            for simple in &mut self.simple[1..] {
                 simple.extend([face, a + n, b + n]);
             }
         }
@@ -293,20 +304,21 @@ impl Field<'_> {
     }
 }
 
-/// The finished mesh of a square. With modelled plants in it, it is cut into quarters, each with two simpler versions for farther
-/// away that the renderer picks by itself.
-pub(crate) fn mesh(b: Build, simple: [Vec<u32>; 2], size: f64) -> Option<Arc<Mesh>> {
+/// The finished mesh of a square. With modelled plants in it, it is cut into `cuts` times `cuts` pieces, each with simpler versions
+/// for farther away that the renderer picks by itself.
+pub(crate) fn mesh(b: Build, simple: [Vec<u32>; 3], size: f64, cuts: usize) -> Option<Arc<Mesh>> {
     if b.idx.is_empty() {
         return None;
     }
     let mut m = Mesh::new(b.v, b.idx);
-    if simple[0].is_empty() {
+    if simple[1].is_empty() {
         return Some(Arc::new(m));
     }
-    let quarter = |i: u32| { let p = m.vertices[i as usize].position; (p[0] as f64 * 2.0 > size) as usize + 2 * (p[2] as f64 * 2.0 > size) as usize };
-    let mut chunks = vec![Chunk { indices: vec![], levels: ERRORS.map(|error| Level { error, indices: vec![] }).into() }; 4];
+    let cell = |v: f32| ((v as f64 / size * cuts as f64) as usize).min(cuts - 1);
+    let piece = |i: u32| { let p = m.vertices[i as usize].position; cell(p[0]) + cuts * cell(p[2]) };
+    let mut chunks = vec![Chunk { indices: vec![], levels: ERRORS.map(|error| Level { error, indices: vec![] }).into() }; cuts * cuts];
     for t in m.indices.chunks_exact(3) {
-        let c = &mut chunks[quarter(t[0])];
+        let c = &mut chunks[piece(t[0])];
         c.indices.extend(t);
         // Cards are the same in all of them.
         if m.vertices[t[0] as usize].uv[0] < (MODELLED * 2) as f32 {
@@ -314,9 +326,11 @@ pub(crate) fn mesh(b: Build, simple: [Vec<u32>; 2], size: f64) -> Option<Arc<Mes
         }
     }
     for (i, tris) in simple.iter().enumerate() {
-        tris.chunks_exact(3).for_each(|t| chunks[quarter(t[0])].levels[i].indices.extend(t));
+        tris.chunks_exact(3).for_each(|t| chunks[piece(t[0])].levels[i].indices.extend(t));
     }
     chunks.retain(|c| !c.indices.is_empty());
+    // Where no plant has a shape between.
+    chunks.iter_mut().filter(|c| c.levels[0].indices.len() == c.indices.len()).for_each(|c| drop(c.levels.remove(0)));
     m.chunks = chunks;
     Some(Arc::new(m))
 }
@@ -508,12 +522,12 @@ mod tests {
             f.pair(at + 2.0, 0.0, 1.0, 0.5, 0.5, colored(Vec3::ONE, sort::GRASS), 7);
         }
         let all = f.b.idx.len();
-        let m = mesh(f.b, f.simple, 64.0).unwrap();
+        let m = mesh(f.b, f.simple, 64.0, 2).unwrap();
         assert_eq!(m.chunks.len(), 4);
         assert_eq!(m.chunks.iter().map(|c| c.indices.len()).sum::<usize>(), all);
         for c in &m.chunks {
             let sizes: Vec<_> = [c.indices.len()].into_iter().chain(c.levels.iter().map(|l| l.indices.len())).collect();
-            assert!(sizes[1] < sizes[0] * 7 / 10 && sizes[2] < sizes[0] * 4 / 10 && sizes[2] > 0, "{sizes:?}");
+            assert!(sizes.len() == 4 && sizes[1] < sizes[0] * 7 / 10 && sizes[2] < sizes[1] && sizes[3] < sizes[0] * 4 / 10 && sizes[3] > 0, "{sizes:?}");
             assert!(c.indices.iter().chain(c.levels.iter().flat_map(|l| &l.indices)).all(|i| (*i as usize) < m.vertices.len()));
         }
     }

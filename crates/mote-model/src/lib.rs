@@ -158,8 +158,24 @@ pub fn custom(w: &World, path: &str) -> Result<Arc<Mesh>, String> {
     if let Some(m) = CUSTOM.with_borrow(|c| c.get(path).filter(|(src, _)| src.ptr_eq(&source)).map(|(_, m)| m.clone())) {
         return m;
     }
-    let m = w.read_resource(path, "mesh").and_then(|v| Mesh::from_value(&v)).map(Arc::new);
+    let m = w.read_resource(path, "mesh").and_then(|v| Mesh::from_value(&v)).map(|m| Arc::new(lighter(&*w.assets, path, m)));
     CUSTOM.with_borrow_mut(|c| c.insert(path.into(), (source, m.clone())));
+    m
+}
+
+/// The mesh of a `.mesh` file as it is written, for tools.
+pub fn written(assets: &dyn AssetSource, path: &str) -> Result<Mesh, String> {
+    let bytes = assets.read(path).ok_or_else(|| format!("{path} does not exist"))?;
+    World::parse_resource(path, &bytes, "mesh").and_then(|v| Mesh::from_value(&v))
+}
+
+/// With the versions for far away that `mote-import` has made, unless the file brings its own.
+fn lighter(assets: &dyn AssetSource, path: &str, mut m: Mesh) -> Mesh {
+    if m.chunks.is_empty() && path.ends_with(".mesh") {
+        if let Some(e) = file_key(assets, path).and_then(|key| extra::find(assets, path, key)).and_then(|e| e.into_iter().next()) {
+            e.apply(&mut m);
+        }
+    }
     m
 }
 
@@ -212,12 +228,11 @@ pub fn ahead(w: &World, needs: &[Need]) {
     }
     // Files are read here, because their source belongs to this thread.
     let files: Vec<Few> = needs.iter().map(|n| Few(match n {
-        Need::Model(p) => vec![p.clone(), extra::file(p)],
-        Need::Mesh(p) => vec![p.clone()],
+        Need::Model(p) | Need::Mesh(p) => [p.clone(), extra::file(p)],
     }.into_iter().filter_map(|p| w.assets.read(&p).map(|b| (p, b))).collect())).collect();
     let one = |i: usize| match &needs[i] {
         Need::Model(p) => Done::Model(load::load(&files[i], p, true)),
-        Need::Mesh(p) => Done::Mesh(files[i].read(p).ok_or_else(String::new).and_then(|b| World::parse_resource(p, &b, "mesh")).and_then(|v| Mesh::from_value(&v)).map(Arc::new)),
+        Need::Mesh(p) => Done::Mesh(written(&files[i], p).map(|m| Arc::new(lighter(&files[i], p, m)))),
     };
     let next = std::sync::atomic::AtomicUsize::new(0);
     let work = || std::iter::from_fn(|| Some(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)).filter(|i| *i < needs.len())).map(|i| (i, one(i))).collect::<Vec<_>>();

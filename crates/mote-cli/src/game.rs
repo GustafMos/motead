@@ -19,6 +19,7 @@ GAMES (in a project folder, or with --project <dir>)
   mote transcribe [test] [--get]     the voice of a recorded test into words; --get fetches the speech model
   mote do <command> [values]   run one command in the game; `mote do` lists them
   mote check [--json]          find mistakes in all files
+  mote slim <files> [error=0.0012]   fewer triangles for .glb models, their detail baked into the pictures
   mote test [filter] [--update]   run tests/*.test
   mote shot [node] [-o file.png] [key=value ...]   picture of the game
   mote replay save|load|verify <file>
@@ -70,6 +71,7 @@ pub fn main(args: &[String]) -> Option<ExitCode> {
         "play" => root().and_then(|r| play(&r, rest)),
         "do" => root().and_then(|r| act(&r, rest)),
         "check" => root().and_then(|r| check(&r, rest)),
+        "slim" => slim(rest),
         "test" => root().and_then(|r| test(&r, rest)),
         "shot" => root().and_then(|r| shot(&r, rest)),
         "replay" => root().and_then(|r| replay(&r, rest)),
@@ -449,6 +451,11 @@ fn check(root: &Path, a: &[String]) -> Res {
         println!("{errors} errors, {} warnings", list.len() - errors);
     }
     if errors > 0 { Err(String::new()) } else { Ok(()) }
+}
+
+fn slim(a: &[String]) -> Res {
+    mote_import::slim::command(a)?.iter().for_each(|l| println!("{l}"));
+    Ok(())
 }
 
 fn test(root: &Path, a: &[String]) -> Res {

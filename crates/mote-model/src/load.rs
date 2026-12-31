@@ -23,7 +23,7 @@ pub(crate) fn load(src: &dyn AssetSource, path: &str, extras: bool) -> Result<Mo
 /// Changes whenever something in the file changes that `mote-import` works with.
 pub fn file_key(src: &dyn AssetSource, path: &str) -> Option<u64> {
     let bytes = src.read(path)?;
-    if path.ends_with(".glb") {
+    if path.ends_with(".glb") || path.ends_with(".mesh") {
         return Some(fingerprint(&bytes));
     }
     open(src, path, &bytes).ok().map(|o| o.2)

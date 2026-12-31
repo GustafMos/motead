@@ -9,6 +9,7 @@ pub fn hash(seed: u64, x: i64, z: i64) -> u64 {
 }
 
 /// A short run of random numbers.
+#[derive(Clone)]
 pub struct Rng(u64);
 impl Rng {
     pub fn new(seed: u64, x: i64, z: i64) -> Rng {

@@ -539,6 +539,11 @@ fn perf(s: &mut Session, a: &Args) -> Result<Reply, String> {
     if let Some(r) = r {
         let t = r.stats();
         out.push(format!("last picture: {} draw calls, {} instances, {} triangles, {} lights, {} shadow maps, on {}", t.draw_calls, t.instances, t.triangles, t.lights, t.shadow_maps, r.adapter()));
+        let heavy = r.heavy();
+        let all: u64 = heavy.iter().map(|h| h.triangles + h.shadow_triangles).sum();
+        for h in heavy.iter().take(5).filter(|h| (h.triangles + h.shadow_triangles) * 20 > all && all > 200_000) {
+            out.push(format!("  {}% of its triangles: {}, {} times {} triangles", (h.triangles + h.shadow_triangles) * 100 / all.max(1), g.world.path_of(h.node), h.copies, h.whole));
+        }
     }
     let mut types: BTreeMap<&str, usize> = BTreeMap::new();
     for id in g.world.subtree(g.world.root) {
