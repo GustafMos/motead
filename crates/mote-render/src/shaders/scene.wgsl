@@ -51,6 +51,15 @@ struct Known {
 }
 /// For the pixel that is being drawn, see `known`.
 var<private> shown: Known;
+/// Where that pixel is, and whether `shown` is about it yet. Looking it up waits until it is needed: much of what is drawn is
+/// a hole between leaves.
+var<private> known_at: vec3<f32>;
+var<private> looked_up: bool;
+fn look_up() {
+    if looked_up { return; }
+    shown = known(known_at);
+    looked_up = true;
+}
 
 @group(2) @binding(0) var light_tex: texture_2d<f32>;
 @group(2) @binding(1) var grid_tex: texture_2d<f32>;
@@ -340,7 +349,7 @@ fn revealed(at: vec3<f32>) -> f32 {
     var most = 0.0;
     for (var i = 0; i < 16; i++) {
         let r = g.reveal[i];
-        if r.w <= 0.0 { continue; }
+        if r.w <= 0.0 { break; }
         var to = r.xyz - g.camera.xyz;
         if g.forward.w > 0.5 { to = g.forward.xyz * dot(to, g.forward.xyz); }
         let far = length(to);
@@ -365,7 +374,7 @@ fn hiding(at: vec3<f32>, reach: f32) -> f32 {
     var most = 0.0;
     for (var i = 0; i < 16; i++) {
         let r = g.reveal[i];
-        if r.w <= 0.0 { continue; }
+        if r.w <= 0.0 { break; }
         var to = r.xyz - g.camera.xyz;
         if g.forward.w > 0.5 { to = g.forward.xyz * dot(to, g.forward.xyz); }
         let far = length(to);
@@ -379,6 +388,7 @@ fn hiding(at: vec3<f32>, reach: f32) -> f32 {
             aside *= far / max(along, 1e-3);
         }
         let near = max(1.0 - aside / (r.w * reach), 0.0);
+        if near <= 0.0 { continue; }
         // A tall wall behind the place reaches closer to the camera than the place itself, and hides nothing.
         let flat_ = length(dir.xz);
         let before = mix(1.0, smoothstep(-2.0, 0.5, dot((r.xyz - g.camera.xyz - p).xz, dir.xz / max(flat_, 1e-3))), smoothstep(0.05, 0.2, flat_));
@@ -395,7 +405,7 @@ fn lifted(p: vec3<f32>) -> f32 {
     if g.grid.w <= 0.0 { return most; }
     for (var i = 0; i < 16; i++) {
         let r = g.reveal[i];
-        if r.w <= 0.0 { continue; }
+        if r.w <= 0.0 { break; }
         most = max(most, (1.0 - smoothstep(0.3, 2.2, distance(p, r.xyz) / r.w)) * g.open[i / 4][i % 4]);
     }
     return most * g.grid.w;
@@ -541,6 +551,7 @@ fn shroud_cells(p: vec2<f32>) -> vec3<f32> { return textureSampleLevel(shroud_te
 /// How much the pixel that is being drawn shows a memory and not what is there now, 0 to 1. A `surface` leaves out by it what
 /// came later, such as dirt, holes and wrecks.
 fn dreamt() -> f32 {
+    look_up();
     return (1.0 - max(shown.sight, shown.seen)) * smoothstep(0.0, 0.25, shown.memory);
 }
 /// What lies over places that nobody knows: soft billows in the color of `unknown_color`, pale on top and deep between.

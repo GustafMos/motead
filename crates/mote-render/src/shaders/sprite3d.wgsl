@@ -121,7 +121,9 @@ fn fs_main(v: Out) -> @location(0) vec4<f32> {
     let c = picture(v);
     if c.a < 0.004 { discard; }
     var rgb = c.rgb * v.light;
-    shown = known(v.world + g.origin.xyz);
+    known_at = v.world + g.origin.xyz;
+    looked_up = false;
+    look_up();
     var alpha = c.a;
     if (v.info.x & 16u) != 0u {
         let behind = scene_depth(v.pos.xy * g.viewport.zw) - view_depth(v.world);

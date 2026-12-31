@@ -242,7 +242,7 @@ pub fn check_shader(path: &str, user: &str, params: &[(String, Param)]) -> Resul
 fn compose(t: &Template, types: &str, user: &str) -> String {
     // Most shaders leave `displace` out; it then does nothing.
     let displace = if t.source.contains("displace(") && !user.contains("fn displace(") { "fn displace(position: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> { return position; }\n" } else { "" };
-    t.source.replace("//PARAMS", types).replace("//USER", &format!("{user}\n{displace}"))
+    t.source.replace("//PARAMS", types).replace("//USER", &format!("{user}\n{displace}const READS_SHOWN: bool = {};\n", user.contains("shown.")))
 }
 
 /// Line and message of the first error.
