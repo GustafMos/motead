@@ -2235,7 +2235,9 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 let most = if hood && which == 0 { if fresh { 0.003 } else { 0.0 } } else { most };
                 let sunk = (if which == 0 { scalp.at(p) } else { face_at.at(p) } - 0.0004 * u).clamp(0.0, most * u);
                 let sunk = if which == 0 { let k = under_hat(q); sunk + ((scalp.at(p) + 0.002 * u).clamp(0.0, 0.05 * u) - sunk) * step_at(0.0, 0.5, k) } else { sunk };
-                (if hidden(p - sheet.n[i] * sunk, 0.0, hat_piece.unwrap_or(usize::MAX)) || which == 0 && q.y < -0.6 { 0.0 } else { sunk }, tint * (0.45 + 0.6 * hair.element_sum() / 3.0).min(0.72))
+                // Below the cloth it goes into the head: cloth of few triangles cuts its corners there.
+                let sunk = if hood && which == 0 && hidden(p, 0.002 * u, usize::MAX) { (scalp.at(p) + 0.003 * u).max(sunk) } else { sunk };
+                (if !hood && hidden(p - sheet.n[i] * sunk, 0.0, hat_piece.unwrap_or(usize::MAX)) || which == 0 && q.y < -0.6 { 0.0 } else { sunk }, tint * (0.45 + 0.6 * hair.element_sum() / 3.0).min(0.72))
             } else { (0.0, tint) };
             hv.push(Vertex { p: sheet.p[i] - sheet.n[i] * sunk, n: sheet.n[i], uv: vec2(uv.x * if tight_curls { 1.0 } else { 2.0 }, strip + (1.0 - strip) * if tight_curls { 0.06 + 0.88 * uv.y } else { 0.30 + 0.60 * uv.y }), c: tint });
             hw.push(four(&hung[i * count..(i + 1) * count]));
