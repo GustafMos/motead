@@ -34,19 +34,24 @@ every move, and what hangs on a hand goes with it.
   bone_name = "Head"
   [CrowdInstance3D] Harmonica
     mesh_file = "models/harmonica.glb"
-    hands = {"LeftHand": {"at": [0.05, 0, 0], "from": [1, -0.3, 0.4]}, "RightHand": {"at": [-0.05, 0, 0], "from": [-1, -0.3, 0.4]}}
+    hands = {"LeftHand": {"at": [0.045, 0, 0], "pinch": [0, 1, 0], "from": [1, 0.1, 0.5], "fingers": [-0.25, 1, -0.3]}, "RightHand": {"at": [-0.045, 0, 0], "pinch": [0, 1, 0], "from": [-1, 0.1, 0.5], "fingers": [0.25, 1, -0.3]}}
 [BoneAttachment3D] Fist
   bone_name = "RightGrip"
   [CrowdInstance3D] Spade
     mesh_file = "models/spade.glb"
-    hands = {"LeftHand": {"at": [0, 0, 0.25], "around": [0, 0, 1], "slide": [-0.13, 0.13], "poses": [4]}}
+    hands = {"LeftHand": {"at": [0, 0, 0.25], "around": [0, 0, 1], "slide": [-0.13, 0.13], "side": [0, -1, 0], "poses": [4]}}
 ```
 
 - `from` is the side the hand comes from on its way to `at`. It lies on the first surface it meets.
 - `around` is the way a handle runs, in place of `from`. The hand comes from where the move has it, and `slide` lets it move
   along the handle to where the arm gets to.
+- `side` is from where a hand takes a handle, seen by the one who holds it: `[0, -1, 0]` is from underneath with the palm up, as the
+  lower hand on a spade. Without it the hand comes as the move has it.
+- `pinch` is for what is held between thumb and forefinger, such as a mouth organ, a cup or a coin: the way through it from the
+  thumb to the forefinger. `at` is a point inside of it, `from` where the back of the hand looks, `fingers` where the hand points.
+  The other fingers are curled up, or lie beside the forefinger along something long such as a flute.
 - `fingers` is where they point, if the arm alone gives a wrong way. `poses` limits it to some poses.
-- `ahead` is for what the fingers hold and not the palm, such as a harmonica or a cup: with 0.06 the point is 6 cm before the
+- `ahead` is for what lies under the fingers and not under the palm, such as keys: with 0.06 the point is 6 cm before the
   middle of the palm.
 - The hand that carries the thing needs no entry: a `RightGrip` and `grips` close it.
 
@@ -70,6 +75,11 @@ and by how much an arm is too short. A few millimetres are cloth that gives way.
 | no hand lies on anything | they are less than 60 pixels high or out of the picture: use `eye` and `target` |
 | `hands` meets nothing of the mesh | `at` and `from` are in the metres of the mesh; `mote do model` shows its size |
 | the arm goes through a body | the move holds the elbow there: choose a move with the arms raised about like that |
+
+**Look at photographs first.** The millimetres can all be right and the hold still be one that nobody uses. Find two or three pictures of
+people who really do it, from the front and from the side, and say for each hand: which side of the thing it is on, where thumb and
+forefinger are, where the wrist and the elbow are. Set `from`, `side`, `pinch` and `fingers` from that, bring the arms of the move near to it, and
+hold the screenshot next to the photograph.
 
 ## What to know
 

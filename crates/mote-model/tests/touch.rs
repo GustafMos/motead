@@ -120,3 +120,38 @@ fn hands_lie_on_other_people() {
         }
     }
 }
+
+/// Something thin such as a mouth organ: the thumb presses from below and the forefinger from above, also with hands whose fingers
+/// move two by two.
+#[test]
+fn thin_things_are_held_between_thumb_and_forefinger() {
+    let half = Vec3::new(0.055, 0.013, 0.015);
+    let thing = mote_model::primitive("box", half * 2.0, 1);
+    let points: Vec<Vec3> = thing.vertices.iter().map(|v| v.position.into()).collect();
+    let tri: Vec<[usize; 3]> = thing.indices.chunks_exact(3).map(|t| [t[0] as usize, t[1] as usize, t[2] as usize]).collect();
+    for fingers in ["true", "\"few\""] {
+        let m = person(&format!(r#""outfit": "town", "fingers": {fingers}"#));
+        let body = Body::new(&m).unwrap();
+        let mut mine = rows(&m);
+        let to = Mat4::from_translation(Vec3::new(0.0, 1.45, 0.32));
+        for (side, s) in [(0, 1.0), (1, -1.0)] {
+            let (hand, arm) = (Hand::new(&body, side).unwrap(), Arm::new(&body, side).unwrap());
+            let (spot, patch, ends) = Spot::pinched(&[&thing], Vec3::new(0.045 * s, 0.0, 0.0), Vec3::Y, Vec3::new(s, 0.1, 0.5), Vec3::new(-0.25 * s, 1.0, -0.3)).unwrap();
+            let grasp = hand.pinch(&patch, ends, 1.0);
+            arm.solve(&body, &hand, &mut mine, &Aim { at: hand.at(to * spot.frame, Vec3::X, &grasp, 1.0), grasp: Some(&grasp), weight: 1.0, last: None, leans: true }, &[]);
+        }
+        let (p, who, _) = skin(&m, &mine, Mat4::IDENTITY);
+        let points: Vec<Vec3> = points.iter().map(|p| to.transform_point3(*p)).collect();
+        for side in ["Left", "Right"] {
+            for (finger, up) in [("Thumb", -1.0), (if fingers == "true" { "Index" } else { "Middle" }, 1.0)] {
+                let (mut near, mut deep) = (f32::MAX, 0.0f32);
+                for (p, _) in p.iter().zip(&who).filter(|(_, w)| w.starts_with(&format!("{side}{finger}"))) {
+                    let own = to.inverse().transform_point3(*p);
+                    let d = off(*p, &points, &tri);
+                    if own.abs().cmplt(half).all() { deep = deep.max(d) } else if own.y * up > 0.0 { near = near.min(d) }
+                }
+                assert!(near < 0.006 && deep < 0.006, "fingers {fingers}, {side}{finger}: {:.1} mm off, {:.1} mm inside", near * 1000.0, deep * 1000.0);
+            }
+        }
+    }
+}

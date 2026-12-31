@@ -5,6 +5,7 @@
 
 use crate::body::{Build, data};
 use crate::glb::{Hung, Look, Scene, Skin};
+use crate::hair as cut_hair;
 use crate::hand::{self, Detail};
 use crate::last::Last;
 use crate::maths::*;
@@ -893,7 +894,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         low
     };
     // Where the crown of a balding man is bare: 0..1.
-    let bare_top = move |q: Vec3| if style == Hair::Balding { step_at(-0.03, 0.03, q.y - 0.42 + 0.2 * step_at(-0.3, -0.5, q.z)) } else { 0.0 };
+    // Under a hat the hair is pushed back from the brow: 0..1.
+    let hatted = hat.is_some() && !hood && style != Hair::Rows;
+    let under_hat = move |q: Vec3| if hatted { step_at(-0.20, -0.10, q.z) * step_at(-0.02, 0.06, q.y) * step_at(0.32, 0.25, q.x.abs()) } else { 0.0 };
+    let bare_top = move |q: Vec3| if style == Hair::Balding { step_at(-0.05, 0.05, q.y - 0.35 + 0.13 * step_at(-0.3, -0.5, q.z) + 0.09 * (ragged.at(q.x * hs * 1.6 + 9.0, q.z * hs * 1.6 + 9.0) - 0.5)) } else { 0.0 };
     // A hat that is not of cloth: it gets an ordered skin like the hair.
     let mut hat_piece: Option<usize> = None;
     let mut hair_field: Option<Field> = None;
@@ -1316,14 +1320,33 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // A finger that goes along with its neighbour lies as if it had the same turns from the start.
         let (mut at, mut n) = (p, v.n);
         if !v.root && matches!(fingers, Fingers::Some(Few::Few)) {
+            // Its joints are not beside those of its neighbour, and it can only bend where those are: by how far out a
+            // place is, not by which bone of its own it had. Else the end of the little finger folds over.
+            let (mut much, mut lies, mut looks) = (0.0f32, Vec3::ZERO, Vec3::ZERO);
+            let mut first = None;
             for (i, s) in v.on.0.into_iter().zip(v.on.1) {
                 for j in 0..4 {
                     let (own, to) = (d.joints[i as usize][j] as usize, to_bone[d.joints[i as usize][j] as usize]);
                     if own == to { continue }
-                    let much = s * d.weights[i as usize][j];
-                    let back = body.turn[to].inverse();
-                    at += (body.head[to] + back * (body.turn[own] * (p - body.head[own]) + body.rest[own] - body.rest[to]) - p) * much;
-                    n += (back * (body.turn[own] * v.n) - v.n) * much;
+                    let k = s * d.weights[i as usize][j];
+                    (much, w[to]) = (much + k, w[to] - k);
+                    lies += (body.turn[own] * (p - body.head[own]) + body.rest[own]) * k;
+                    looks += body.turn[own] * v.n * k;
+                    let name = d.bones().nth(to).expect("bone").0;
+                    first = Some(d.bone(&name.replace("Intermediate", "Proximal").replace("Distal", "Proximal")));
+                }
+            }
+            if let Some(a) = first.filter(|_| much > 1e-4) {
+                let name = d.bones().nth(a).expect("bone").0;
+                let line = [a, d.bone(&name.replace("Proximal", "Intermediate")), d.bone(&name.replace("Proximal", "Distal"))];
+                let (lies, looks) = (lies / much, looks / much);
+                let past = |j: usize| step_at(-0.005 * u, 0.005 * u, (lies - body.rest[line[j]]).dot((body.rest[line[j]] - body.rest[line[j - 1]]).normalize_or_zero()));
+                let (one, two) = (past(1), past(2).min(past(1)));
+                for (to, k) in line.into_iter().zip([1.0 - one, one - two, two]) {
+                    let (back, k) = (body.turn[to].inverse(), k * much);
+                    w[to] += k;
+                    at += (body.head[to] + back * (lies - body.rest[to]) - p) * k;
+                    n += (back * looks - v.n) * k;
                 }
             }
         }
@@ -1701,7 +1724,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // Where hair grows, the scalp has its color: the hair itself begins a little further in.
         if has_hair || baby {
             let root = q.y - hair_low(p) + (roots.at(p.x + p.z * 0.6 + 5.0, p.y + 5.0) - 0.5) * if tight_curls { 0.008 } else { 0.028 };
-            let much = if baby { 0.4 * step_at(0.28, 0.42, q.y - 0.3 * (q.z + 0.3).min(0.0)) } else if hood { 0.0 } else { step_at(-0.015, 0.045, root) * (1.0 - bare_top(q)) * (1.0 - ear) };
+            let much = if baby { 0.4 * step_at(0.28, 0.42, q.y - 0.3 * (q.z + 0.3).min(0.0)) } else if hood { 0.0 } else { step_at(-0.015, if fresh && !tight_curls { 0.11 } else { 0.045 }, root) * (1.0 - bare_top(q)) * (1.0 - ear) * (1.0 - under_hat(q)) };
             c = c.lerp(hair * 0.62, much * 0.94);
         }
         if rot > 0.0 {
@@ -2144,7 +2167,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let hair_skin = hair_field.as_ref().map(|f| {
         let end = if waves { if style == Hair::Long { 1.10 } else { 0.80 } } else { 0.50 } * hs;
         let keys = [(0.0f32, 90.0f32, 0.0f32), (0.30, 20.0, 0.0), (0.50, -25.0, 0.0), (0.75, -25.0, end * 0.5), (1.0, -25.0, end)];
-        (skin_of(f, &bare, &|p| hat_at(p) + 0.004 * u, hat_piece.unwrap_or(usize::MAX), keys, if k.triangles >= 18000 { (224, 128) } else if k.triangles >= 4000 { (128, 80) } else { (64, 48) }, (all * if waves { 0.16 } else { 0.12 }) as usize, 0.05, if waves { 8 } else { 2 }), if waves { Hang::Skin(12) } else { Hang::Bone(hb) }, Vec3::ONE)
+        (skin_of(f, &bare, &|p| hat_at(p) + 0.004 * u, hat_piece.unwrap_or(usize::MAX), keys, if k.triangles >= 18000 { (224, 128) } else if k.triangles >= 4000 { (128, 80) } else { (64, 48) }, (all * if waves { 0.16 } else { 0.12 } * if !fresh && all >= 2000.0 { 0.48 } else { 1.0 }) as usize, 0.05, if waves { 8 } else { 2 }), if waves { Hang::Skin(12) } else { Hang::Bone(hb) }, Vec3::ONE)
     });
     let beard_skin = beard_field.as_ref().map(|f| {
         let keys = [(0.0f32, 90.0f32, 0.0f32), (0.08, 0.0, 0.0), (0.30, -30.0, 0.0), (0.85, -30.0, 0.5 * hs), (1.0, -30.0, 0.62 * hs)];
@@ -2153,6 +2176,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let mut strands = Rng::new(seed, 56);
     // Single hairs of the head: a mesh of their own, because no face moves them and their shadows are not worth it.
     let mut loose: (Vec<Vertex>, Vec<([u8; 4], [f32; 4])>) = Default::default();
+    let still_head = four(&{ let mut w = [0.0f32; 64]; w[to_bone[hb]] = 1.0; w }[..count]);
+    let locked = fresh || k.triangles >= 2000;
+    // Whole locks lie over the smooth shape, which is only the dark between them. Those of a beard go along with the chin.
+    let mut locks: [(Vec<Vertex>, Vec<([u8; 4], [f32; 4])>, Vec<Hold>); 2] = Default::default();
     let mut which = if hair_skin.is_some() { 0 } else { 1 };
     let ride = live.as_ref().map(|h| h.finder(0.02 * u));
     let mut head_used = if fresh { 0 } else { hv.len() / 3 } + hat_skin.as_ref().map_or(0, |h| h.1.len()) + brim.len();
@@ -2182,12 +2209,32 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 for i in 0..sheet.p.len() { let l = sheet.like(i); if l != i { for k in 0..count { hung[i * count + k] = hung[l * count + k]; } } }
             }
         }
-        for i in tris.iter().flatten().map(|&i| i as usize) {
+        let cap_from = hv.len();
+        // On the shoulders there are only locks.
+        let brow_free = |t: &[u32; 3]| locked && which == 0 && hat_piece.is_some() && !hood && t.iter().all(|&i| under_hat(q_of(sheet.p[i as usize])) > 0.95)
+            || fresh && which == 0 && waves && t.iter().all(|&i| { let q = q_of(sheet.p[i as usize]); q.y < -0.40 && q.z > -0.34 });
+        for i in tris.iter().filter(|t| !brow_free(t) && !(fresh && which == 1 && t.iter().all(|&i| q_of(sheet.p[i as usize]).y > -0.27)) && !(locked && which == 0 && waves && t.iter().all(|&i| q_of(sheet.p[i as usize]).y < if fresh { -0.46 } else if k.triangles >= 8000 { -0.74 } else { -9.0 }))).flatten().map(|&i| i as usize) {
             let uv = sheet.uv(i);
-            hv.push(Vertex { p: sheet.p[i], n: sheet.n[i], uv: vec2(uv.x * if tight_curls { 1.0 } else { 2.0 }, strip + (1.0 - strip) * if tight_curls { 0.06 + 0.88 * uv.y } else { 0.30 + 0.60 * uv.y }), c: tint });
+            let (sunk, tint) = if locked && (style != Hair::Rows || which == 1) {
+                let (p, q) = (sheet.p[i], q_of(sheet.p[i]));
+                // Over the forehead it goes back to the skin, or its edge is seen as that of a cap.
+                let most = if tight_curls && which == 0 { 0.0035 } else { 0.0075 } + if fresh && which == 0 && !tight_curls && !hood { 0.022 * step_at(-0.20, 0.0, q.z) * step_at(0.10, 0.16, q.y) * step_at(0.42, 0.34, q.y) } else { 0.0 }
+                    + if which == 1 { 0.02 * step_at(-0.30, -0.18, q.y) } else { 0.0 }
+                    + if which == 0 && matches!(style, Hair::Side | Hair::Waves | Hair::Long) { 0.008 * bump(q.x, -0.11, 0.07) * step_at(0.28, 0.36, q.y) * step_at(-0.55, -0.45, q.z) } else { 0.0 };
+                let sunk = (if which == 0 { scalp.at(p) } else { face_at.at(p) } - 0.0004 * u).clamp(0.0, most * u);
+                let sunk = if which == 0 { let k = under_hat(q); sunk + ((scalp.at(p) + 0.002 * u).clamp(0.0, 0.05 * u) - sunk) * step_at(0.0, 0.5, k) } else { sunk };
+                (if hidden(p - sheet.n[i] * sunk, 0.0, hat_piece.unwrap_or(usize::MAX)) || which == 0 && q.y < -0.6 { 0.0 } else { sunk }, tint * (0.45 + 0.6 * hair.element_sum() / 3.0).min(0.72))
+            } else { (0.0, tint) };
+            hv.push(Vertex { p: sheet.p[i] - sheet.n[i] * sunk, n: sheet.n[i], uv: vec2(uv.x * if tight_curls { 1.0 } else { 2.0 }, strip + (1.0 - strip) * if tight_curls { 0.06 + 0.88 * uv.y } else { 0.30 + 0.60 * uv.y }), c: tint });
             hw.push(four(&hung[i * count..(i + 1) * count]));
             // A beard goes along with the chin.
             hon.push(if which == 1 { live.as_ref().zip(ride.as_ref()).and_then(|(h, f)| f.nearest(&h.p, &h.tris, sheet.p[i]).map(|(t, s, _)| Hold::Skin(h.tris[t], s, 0.0))).unwrap_or(Hold::Still) } else { Hold::Still });
+        }
+        // Between long hair and neck one looks at its inside.
+        if fresh && which == 0 && waves {
+            for t in (cap_from..hv.len()).step_by(3).filter(|t| (0..3).any(|k| q_of(hv[t + k].p).y < 0.05)).collect::<Vec<_>>() {
+                for i in [t, t + 2, t + 1] { let v = hv[i]; hv.push(Vertex { c: v.c * 0.7, ..v }); hw.push(hw[i]); hon.push(hon[i]); }
+            }
         }
         if fresh {
             // Single strands over the smooth shape, which run on beyond its edge, so that hair ends in hairs.
@@ -2196,7 +2243,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             let at_hair = |p: Vec3| field.as_ref().map_or(1.0, |f| f(p));
             let areas: Vec<f32> = tris.iter().scan(0.0, |sum, t| { let [a, b, c] = t.map(|i| sheet.p[i as usize]); *sum += (b - a).cross(c - a).length(); Some(*sum) }).collect();
             let total = areas.last().copied().unwrap_or(0.0);
-            let (many, long, steps) = if bearded { (1500, 0.016, 3) } else if tight_curls { (0, 0.0, 1) } else if waves { (3600, 0.060, 5) } else { (4200, 0.028, 4) };
+            let (many, long, steps) = if bearded { (260, 0.016, 3) } else if tight_curls { (0, 0.0, 1) } else if waves { (420, 0.060, 5) } else { (420, 0.028, 4) };
             let flow = Noise { cell: vec2(1.0, 1.0), seed: seed + 58, octaves: 2, wrap: 6 };
             let on_mouth = |p: Vec3| { let q = q_of(p); q.z > 0.0 && q.x > lip_ends.0 - 0.004 && q.x < lip_ends.1 + 0.004 && q.y < rim_at(0, q.x) + 0.004 && q.y > rim_at(1, q.x) - 0.004 };
             for one in 0..if tris.is_empty() { 0 } else { many * 2 } {
@@ -2218,7 +2265,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 for i in 0..=steps {
                     let (p, n) = sheet.at(at.x, at.y);
                     let k = i as f32 / steps as f32;
-                    if hat_at(p) < 0.003 * u || hidden(p + n * 0.002 * u, 0.0, hat_piece.unwrap_or(usize::MAX)) { break }
+                    if hat_at(p) < 0.003 * u || !bearded && under_hat(q_of(p)) > 0.1 || hidden(p + n * 0.002 * u, 0.0, hat_piece.unwrap_or(usize::MAX)) { break }
                     if line.last().is_some_and(|l: &(Vec3, Vec3)| l.0.distance(p) > 2.2 * len / steps as f32 || l.1.dot(n) < 0.5) || !bearded && waves && q_of(p).y < hair_end + 0.012 { break }
                     if on_mouth(p) { break }
                     if at_hair(p) > 0.002 * u { over += 1.0; if over > if bearded { 1.0 } else { 1.5 } { break } }
@@ -2259,6 +2306,89 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                             }
                         }
                     }
+                }
+            }
+        }
+        if locked && !tris.is_empty() && !(which == 0 && (style == Hair::Rows || hood)) {
+            let bearded = which == 1;
+            let field = if bearded { &beard_field } else { &hair_field };
+            let cut = if bearded { if beard == Beard::Full { cut_hair::Cut::Beard } else { cut_hair::Cut::Moustache } } else {
+                match style { Hair::Short => cut_hair::Cut::Short, Hair::Side => cut_hair::Cut::Side, Hair::Waves => cut_hair::Cut::Waves, Hair::Long => cut_hair::Cut::Long, Hair::Bun => cut_hair::Cut::Bun, Hair::Coils => cut_hair::Cut::Coils, Hair::Curls => cut_hair::Cut::Curls, _ => cut_hair::Cut::Thin }
+            };
+            let areas: Vec<f32> = tris.iter().scan(0.0, |sum, t| { let [a, b, c] = t.map(|i| sheet.p[i as usize]); *sum += (b - a).cross(c - a).length() * 0.5; Some(*sum) }).collect();
+            let total = areas.last().copied().unwrap_or(0.0);
+            let large = if fresh { 1.0 } else if k.triangles >= 8000 { 1.9 } else { 3.0 };
+            let mut left = (total / (0.005 * u * 0.005 * u) * 4.0 / (large * large)) as usize;
+            let mut dice = Rng::new(seed, 59 + which as u32);
+            let mut places = || {
+                left = left.checked_sub(1)?;
+                let want = dice.unit() * total;
+                let t = tris[areas.partition_point(|a| *a < want).min(tris.len() - 1)].map(|i| i as usize);
+                let (mut a, mut b) = (dice.unit(), dice.unit());
+                if a + b > 1.0 { (a, b) = (1.0 - a, 1.0 - b); }
+                let mix = |v: &[Vec3]| v[t[0]] * (1.0 - a - b) + v[t[1]] * a + v[t[2]] * b;
+                Some((mix(&sheet.p), mix(&sheet.n).normalize_or(Vec3::Y)))
+            };
+            let on_lips = |p: Vec3| { let q = q_of(p); bearded && q.z > 0.0 && q.x > lip_ends.0 && q.x < lip_ends.1 && q.y < rim_at(0, q.x) + 0.002 && q.y > rim_at(1, q.x) - 0.002 };
+            let ground = cut_hair::Ground {
+                hair: &|p| field.as_ref().map_or(1.0, |f| f(p)),
+                head: &|p| if bearded { face_at.at(p) } else { face_at.at(p).min(s1.at(p)) },
+                // Locks may begin below a hat, where nobody sees it.
+                over: &|p| hat_at(p) < -0.010 * u || !bearded && under_hat(q_of(p)) > 0.5 || on_lips(p) || hidden(p, 0.0, hat_piece.unwrap_or(usize::MAX)),
+                cloth: &|p| pieces.iter().enumerate().filter(|(i, g)| Some(*i) != hat_piece && p.cmpge(g.lo).all() && p.cmple(g.hi).all()).map(|(_, g)| (g.f)(p)).fold(1.0, f32::min),
+                to_head: &q_of, u, part: -0.11, end: if !bearded && waves { hair_end } else { -9.0 },
+                knot: vec3(0.0, 0.08, (skull.z - between.z - long) / hs - 0.10),
+            };
+            let near_by = 0.015 * u;
+            let cell = |p: Vec3| (p / near_by).floor().to_array().map(|v| v as i32);
+            let mut there: std::collections::HashMap<[i32; 3], Vec<usize>> = Default::default();
+            for (i, p) in sheet.p.iter().enumerate() { there.entry(cell(*p)).or_default().push(i); }
+            // Along the parting one sees the scalp.
+            if fresh && !bearded && matches!(style, Hair::Side | Hair::Waves | Hair::Long) && !hidden(skull + Vec3::Y * 0.5 * hs, 0.0, hat_piece.unwrap_or(usize::MAX)) && hat_piece.is_none() {
+                let place = |z: f32| {
+                    let x = between.x + (-0.11 + 0.010 * sin(z * 9.0 + seed as f32)) * hs;
+                    let mut p = vec3(x, between.y + 0.9 * hs, between.z + z * hs);
+                    for _ in 0..60 { let far = face_at.at(p).min(s1.at(p)); p.y -= far.clamp(-0.01 * u, 0.02 * u); }
+                    p
+                };
+                let row: Vec<(Vec3, f32)> = (0..=22).map(|i| { let k = i as f32 / 22.0; let z = -0.02 - 0.50 * k; (place(z), sin(PI * k.clamp(0.04, 1.0)).max(0.0) * 0.0030 * u) }).filter(|(p, _)| q_of(*p).y > hair_low(*p) + 0.01).collect();
+                let lit = lin("#ffffff") * skin.lerp(hair, 0.45) * 0.62 / weave / 0.98;
+                for w in row.windows(2) {
+                    let c = [(0usize, -1.0f32), (0, 1.0), (1, 1.0), (1, -1.0)].map(|(i, s)| w[i].0 + Vec3::X * w[i].1 * s + Vec3::Y * 0.0042 * u);
+                    for t in [[0, 1, 2], [0, 2, 3]] {
+                        let up = (c[t[1]] - c[t[0]]).cross(c[t[2]] - c[t[0]]).y > 0.0;
+                        for i in if up { t } else { [t[0], t[2], t[1]] } {
+                            hv.push(Vertex { p: c[i], n: (c[i] - skull).normalize_or(Vec3::Y), uv: white, c: lit });
+                            hw.push(still_head);
+                            hon.push(Hold::Still);
+                        }
+                    }
+                }
+            }
+            let most = if fresh { usize::MAX } else { k.triangles as usize / if bearded { 20 } else { 9 } };
+            let mut used = 0;
+            for lock in cut_hair::locks(cut, &ground, &mut places, large, seed + which as u32) {
+                used += lock.tris.len();
+                if used > most { break }
+                if !fresh { head_used += lock.tris.len(); }
+                let on = if bearded { live.as_ref().zip(ride.as_ref()).and_then(|(h, f)| f.nearest(&h.p, &h.tris, lock.tris[0][0].p).map(|(t, s, _)| Hold::Skin(h.tris[t], s, 0.0))).unwrap_or(Hold::Still) } else { Hold::Still };
+                let mut last = 0;
+                for mut c in lock.tris.into_iter().flatten() {
+                    // Close below a hat it is darker.
+                    if fresh && hatted && !bearded { c.shade *= 0.5 + 0.5 * step_at(-0.004 * u, 0.034 * u, hat_at(c.p)); }
+                    if matches!(hang, Hang::Skin(_)) {
+                        let at = cell(c.p);
+                        last = (0..27).filter_map(|i| there.get(&[at[0] + i % 3 - 1, at[1] + i / 3 % 3 - 1, at[2] + i / 9 - 1])).flatten().copied().min_by(|&a, &b| sheet.p[a].distance_squared(c.p).total_cmp(&sheet.p[b].distance_squared(c.p))).unwrap_or(last);
+                    }
+                    if !fresh {
+                        hv.push(Vertex { p: c.p, n: c.n, uv: vec2(0.5, strip + (1.0 - strip) * 0.6), c: tint * c.shade });
+                        hw.push(four(&hung[last * count..(last + 1) * count]));
+                        hon.push(on);
+                        continue;
+                    }
+                    locks[which].0.push(Vertex { p: c.p, n: c.n, uv: c.uv, c: tint * c.shade });
+                    locks[which].1.push(four(&hung[last * count..(last + 1) * count]));
+                    locks[which].2.push(on);
                 }
             }
         }
@@ -2438,6 +2568,17 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                         }
                     }
                 }
+                // Below the armpit an arm does not pull the cloth of the trunk along, or it hangs like a tent from the elbow and
+                // what is worn below comes through. One rule for all that is worn there, so that they stay on each other.
+                let chest_bone = to_bone[d.bone("UpperChest")];
+                let side = edge.max(torso) + if has_jacket { 0.030 } else { 0.012 } * u;
+                for (i, p) in points.iter().enumerate() {
+                    let much = step_at(0.03 * u, -0.03 * u, p.x.abs() - side) * step_at(pit + 0.05 * u, pit - 0.04 * u, p.y);
+                    if much == 0.0 { continue }
+                    let own = &mut hung[i * count..(i + 1) * count];
+                    let taken: f32 = (0..count).filter(|&j| on_arm[j]).map(|j| { let w = own[j] * much; own[j] -= w; w }).sum();
+                    own[chest_bone] += taken;
+                }
                 if matches!(piece.hang, Hang::Skirt) {
                     let b = |n: &str| to_bone[d.bone(n)];
                     let (hip, upper, lower) = (b("Hips"), [b("LeftUpperLeg"), b("RightUpperLeg")], [b("LeftLowerLeg"), b("RightLowerLeg")]);
@@ -2473,11 +2614,14 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         }
         let cloth = !matches!(piece.hang, Hang::Bone(_));
         let first = ps.len() as u32;
-        let under: Vec<bool> = points.iter().map(|&p| well_under(p, 0.003 * u, g)
+        let under: Vec<bool> = points.iter().map(|&p| if g == shirt_piece && waistcoat {
+            // Not up to the edge of the waistcoat: fewer triangles would leave a gap there.
+            vest_cut(p) < -0.025 * u && below(p, 0.003 * u, g, &bands)
+        } else { well_under(p, 0.003 * u, g)
             // A shirt ends right under a waistcoat and inside a sleeve: a bent back or arm would push it through.
             // Of a waistcoat below a jacket one only sees what the open front shows.
             || g == vest_piece && has_jacket && [-0.02, 0.02].iter().all(|x| below(along_cloth(p, *x, 0.0, g), 0.003 * u, g, &bands))
-            || g == shirt_piece && (has_jacket || k.vest.is_some() && p.y < chest.y) && [(-0.03, 0.0), (0.0, 0.0), (0.03, 0.0), (0.0, if has_jacket { 0.0 } else { 0.05 })].iter().all(|&(x, y)| below(along_cloth(p, x, y, g), 0.003 * u, g, &bands))).collect();
+            || g == shirt_piece && has_jacket && [(-0.03, 0.0), (0.0, 0.0), (0.03, 0.0)].iter().all(|&(x, y)| below(along_cloth(p, x, y, g), 0.003 * u, g, &bands)) }).collect();
         for (i, &p) in points.iter().enumerate() {
             let n = normals[i];
             let mut c = piece.color * (piece.paint)(p) * (0.94 + 0.12 * fine.at(p.x + p.z + 7.0, p.y + 7.0));
@@ -2574,6 +2718,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         ids.push(from_skin[i]);
     }
     let (mut faces, mut bends) = (vec![], vec![]);
+    let mut beard_moves: (Vec<(String, Vec<Vec3>)>, Vec<Vec<Vec3>>) = Default::default();
     if let Some(head) = &live {
         let moved = |name: &str| {
             let mut all = vec![Vec3::ZERO; body.p.len()];
@@ -2583,6 +2728,12 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         for m in portrait::moves(head, &hv, &hon, &moved, eye, eye_r) {
             faces.push((m.name.to_string(), m.p));
             bends.push(m.n);
+        }
+        if !locks[1].0.is_empty() {
+            for m in portrait::moves(head, &locks[1].0, &locks[1].2, &moved, eye, eye_r) {
+                beard_moves.0.push((m.name.to_string(), m.p));
+                beard_moves.1.push(m.n);
+            }
         }
     } else if k.faces {
         for name in d.face_shapes() {
@@ -2628,6 +2779,17 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let node = s.node("strands", Some(root), Mat4::IDENTITY, Some(mesh));
         s.casts_none(node);
         also.push(Hung { mesh, bones: loose.1.iter().map(|w| w.0.map(short)).collect(), weights: loose.1.iter().map(|w| w.1).collect(), faces: vec![], bends: vec![] });
+    }
+    let mut beard_faces = Some(beard_moves);
+    let lock_look = (!locks[0].0.is_empty() || !locks[1].0.is_empty()).then(|| s.look(Look { name: "hair", paint: Some(cut_hair::picture(1024, hair, tight_curls, 0.0, seed)), light: k.light, rough: if tight_curls { 0.85 } else { 0.6 }, double: true, ..Look::default() }));
+    for (n, (v, w, _)) in locks.into_iter().enumerate() {
+        if v.is_empty() { continue }
+        let name = ["hair", "beard"][n];
+        let mesh = s.mesh(name, vec![(Mesh { v }, lock_look.expect("made for them"))]);
+        let node = s.node(name, Some(root), Mat4::IDENTITY, Some(mesh));
+        if n == 1 { s.casts_none(node); }
+        let (faces, bends) = if n == 1 { beard_faces.take().unwrap_or_default() } else { Default::default() };
+        also.push(Hung { mesh, bones: w.iter().map(|w| w.0.map(short)).collect(), weights: w.iter().map(|w| w.1).collect(), faces, bends });
     }
     s.skin = Some(Skin { joints: (0..binds.len()).map(|i| first + i).collect(), bones: joints, weights, binds, faces: vec![], also });
     Ok(s)

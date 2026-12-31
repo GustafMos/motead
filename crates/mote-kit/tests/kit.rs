@@ -138,6 +138,26 @@ fn a_portrait_fits_the_usual_body() {
     }
     let strands = near["nodes"].as_array().unwrap().iter().find(|n| n["name"] == "strands").unwrap();
     assert_eq!(strands["extras"]["casts"], false);
+    // Locks with a picture that has holes, so that they end in single hairs. The usual body has none of it.
+    let has = |j: &serde_json::Value, name: &str| j["meshes"].as_array().unwrap().iter().any(|m| m["name"] == name);
+    let part = &near["meshes"].as_array().unwrap().iter().find(|m| m["name"] == "hair").unwrap()["primitives"][0];
+    assert_eq!(near["materials"][part["material"].as_u64().unwrap() as usize]["alphaMode"], "MASK");
+    assert!(!has(&usual, "hair"));
+}
+
+/// Hairstyles have locks up close, plaits aside, and a beard goes along with the chin.
+#[test]
+fn hair_up_close_is_made_of_locks() {
+    let of = |more: &str| head(&mote_kit::build(&format!(r#"{{"kind": "person", "seed": 5, "hat": null, "triangles": 6000, "portrait": true, {more}}}"#)).unwrap());
+    let many = |j: &serde_json::Value, name: &str| j["meshes"].as_array().unwrap().iter().position(|m| m["name"] == name).map_or(0, |i| triangles(j)[i]);
+    for style in ["short", "long", "curls"] {
+        let n = many(&of(&format!(r#""hair_style": "{style}""#)), "hair");
+        assert!((1000..40_000).contains(&n), "{style} has {n} triangles");
+    }
+    assert_eq!(many(&of(r#""hair_style": "rows""#), "hair"), 0);
+    let beard = of(r#""figure": "man", "beard": "full""#);
+    let mesh = beard["meshes"].as_array().unwrap().iter().find(|m| m["name"] == "beard").unwrap();
+    assert!(mesh["extras"]["targetNames"].as_array().unwrap().iter().any(|n| n == "jawOpen"));
 }
 
 /// How many triangles each mesh has.
@@ -305,7 +325,7 @@ fn a_strap_crosses_the_whole_back_of_a_coat() {
         let seen: f32 = mesh.indices.chunks(3).map(|t| {
             let v = [0, 1, 2].map(|i| &mesh.vertices[t[i] as usize]);
             let red = v.iter().all(|v| v.color[0] > 50 && v.color[1] < v.color[0] / 10);
-            let p = v.map(|v| glam::Vec3::from(v.position));
+            let p = v.map(|v| mote_core::glam::Vec3::from(v.position));
             let (n, y) = ((p[1] - p[0]).cross(p[2] - p[0]) / 2.0, (p[0].y + p[1].y + p[2].y) / 3.0);
             if red && (y - height).abs() < 0.05 { (-n.z).max(0.0) } else { 0.0 }
         }).sum();
@@ -321,4 +341,50 @@ fn held(model: &mote_model::Model, bone: u32) -> usize {
         let most = (0..4).max_by(|&a, &b| s.weights[a].total_cmp(&s.weights[b])).unwrap();
         s.joints[most] as u32 == bone
     }).count()
+}
+
+/// An arm that is held out does not pull a waistcoat along: it hung like a tent from the elbow, and the shirt came through.
+#[test]
+fn a_raised_arm_leaves_the_cloth_at_the_side() {
+    use mote_core::glam::{Quat, Vec3};
+    for (outfit, triangles) in [("farmer", 2500), ("farmer", 12000), ("worker", 2500)] {
+        let files = mote_core::MemoryAssets::default();
+        files.0.borrow_mut().insert("a.glb".into(), build(&format!(r#"{{"kind": "person", "outfit": "{outfit}", "age": "adult", "seed": 5, "triangles": {triangles}}}"#)).unwrap().into());
+        let model = mote_model::parse(&files, "a.glb").unwrap();
+        let node = |n: &str| model.nodes.iter().position(|x| x.name == n).unwrap();
+        let rest = model.rest_pose();
+        let shoulder = model.globals(&rest)[node("LeftUpperArm")].w_axis.truncate();
+        let mut pose = rest.clone();
+        pose.locals[node("LeftUpperArm")].r = Quat::from_rotation_arc(Vec3::X, Vec3::Z);
+        let part = &model.meshes.iter().find(|m| m.name == "body").unwrap().parts[0].mesh;
+        let at = |pose: &mote_model::Pose| {
+            let j = model.joint_matrices(0, &model.globals(pose));
+            part.vertices.iter().zip(&part.skin).map(|(v, s)| (0..4).map(|i| j[s.joints[i] as usize].transform_point3(v.position.into()) * s.weights[i]).sum::<Vec3>()).collect::<Vec<_>>()
+        };
+        // Off the arm, and a hand's breadth and more below the armpit.
+        let (before, after) = (at(&rest), at(&pose));
+        let side = |p: &Vec3| p.x > 0.0 && p.x < shoulder.x + 0.1 && p.y < shoulder.y - 0.12 && p.y > shoulder.y - 0.35;
+        let most = before.iter().zip(&after).filter(|(p, _)| side(p)).map(|(p, q)| p.distance(*q)).fold(0.0f32, f32::max);
+        assert!(most < 0.015, "{outfit} with {triangles} triangles: the cloth at the side moves by {:.0} mm", most * 1000.0);
+    }
+}
+
+/// With few bones the little finger follows the ring finger, whose joints lie further out: its end used to fold over.
+#[test]
+fn a_finger_that_follows_bends_where_its_neighbour_does() {
+    let files = mote_core::MemoryAssets::default();
+    files.0.borrow_mut().insert("a.glb".into(), build(r#"{"kind": "person", "outfit": "town", "fingers": "few", "triangles": 12000}"#).unwrap().into());
+    let model = mote_model::parse(&files, "a.glb").unwrap();
+    let skin = &model.skins[0];
+    let bone = |name: &str| skin.joints.iter().position(|j| model.nodes[*j].name == name).unwrap();
+    let (joint, end) = (bone("LeftRingIntermediate"), bone("LeftRingDistal"));
+    let at = |b: usize| skin.inverse[b].inverse().w_axis.truncate();
+    let way = (at(end) - at(joint)).normalize();
+    let mut behind = 0.0f32;
+    for part in model.meshes.iter().flat_map(|m| &m.parts) {
+        for (v, s) in part.mesh.vertices.iter().zip(&part.mesh.skin) {
+            if (0..4).any(|i| s.joints[i] as usize == end && s.weights[i] > 0.5) { behind = behind.max((at(end) - mote_core::glam::Vec3::from(v.position)).dot(way)); }
+        }
+    }
+    assert!(behind < 0.004, "{behind} m before the joint hangs on what is behind it");
 }
