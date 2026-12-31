@@ -47,6 +47,8 @@ pub struct Painter {
     /// Rounds until stepping down is tried again, and how many times it was in vain.
     rest: u32,
     vain: u32,
+    /// Frame time when it was. A view that takes much longer than that is worth another try at once.
+    gave_up: f64,
     easy: u32,
     patience: u32,
     raised: bool,
@@ -54,7 +56,7 @@ pub struct Painter {
 
 impl Default for Painter {
     fn default() -> Self {
-        Painter { level: 0, times: vec![], before: None, stuck: (0, 0.0), fell: None, rest: 0, vain: 0, easy: 0, patience: 6, raised: false }
+        Painter { level: 0, times: vec![], before: None, stuck: (0, 0.0), fell: None, rest: 0, vain: 0, gave_up: 0.0, easy: 0, patience: 6, raised: false }
     }
 }
 
@@ -67,20 +69,25 @@ impl Painter {
     const SHORT: f64 = 0.0178;
     /// A frame was shown `seconds` after the last one, at the level the player chose or with `None` as found here.
     /// Gives the level to draw at. While one is chosen nothing is tried, so it starts afresh with the next `None`.
-    pub fn draws(&mut self, seconds: f64, chosen: Option<u8>) -> usize {
+    /// `least`: shortest time between frames that is allowed now, which is no reason to draw less.
+    pub fn draws(&mut self, seconds: f64, chosen: Option<u8>, least: f64) -> usize {
         match chosen {
             Some(level) => {
                 *self = Painter::default();
                 usize::from(level)
             }
             None => {
-                self.frame(seconds);
+                self.frame(seconds, least);
                 self.level
             }
         }
     }
-    fn frame(&mut self, seconds: f64) {
+    fn frame(&mut self, seconds: f64, least: f64) {
+        let (long, short) = (Self::LONG.max(least * 1.25), Self::SHORT.max(least * 1.07));
         self.stuck = if seconds > Self::STUCK { (self.stuck.0 + 1, if self.stuck.0 == 0 { seconds } else { self.stuck.1.min(seconds) }) } else { (0, 0.0) };
+        if self.stuck.0 >= 3 && self.stuck.1 > self.gave_up * 1.5 {
+            self.rest = 0;
+        }
         // Another view may take ten times as long. Waiting for a dozen such frames would look like a crash.
         if self.stuck.0 >= 3 && self.level < Self::ROUGHEST && self.rest == 0 {
             // All the way down, so there is no second try.
@@ -103,8 +110,8 @@ impl Painter {
         let most = &self.times[..self.times.len() * 9 / 10];
         let mean = most.iter().sum::<f64>() / most.len() as f64;
         self.times.clear();
-        self.rest = self.rest.saturating_sub(1);
-        if let Some((was, from, tries)) = self.before.take().filter(|b| mean > Self::LONG && mean > b.0 * 0.93) {
+        self.rest = if mean > self.gave_up * 1.5 { 0 } else { self.rest.saturating_sub(1) };
+        if let Some((was, from, tries)) = self.before.take().filter(|b| mean > long && mean > b.0 * 0.93) {
             // A display may round both up to the same time, so one more step before giving up.
             if tries == 0 && self.level < Self::ROUGHEST {
                 self.before = Some((was, from, 1));
@@ -113,13 +120,14 @@ impl Painter {
             }
             (self.level, self.fell) = (from, None);
             self.vain += 1;
+            self.gave_up = mean.max(was);
             self.rest = 60 * self.vain.min(10);
-        } else if mean > Self::LONG {
+        } else if mean > long {
             (self.easy, self.fell) = (0, None);
             if self.level < Self::ROUGHEST && self.rest == 0 {
                 self.before = Some((mean, self.level, 0));
                 // Far too slow: half the way at once.
-                self.level = (self.level + if mean > 2.0 * Self::LONG { 2 } else { 1 }).min(Self::ROUGHEST);
+                self.level = (self.level + if mean > 2.0 * long { 2 } else { 1 }).min(Self::ROUGHEST);
                 if std::mem::take(&mut self.raised) {
                     self.patience = (self.patience * 4).min(400);
                 }
@@ -128,7 +136,7 @@ impl Painter {
             // More again, a step at a time, until it is as before or just fast enough.
             self.level = self.level.saturating_sub(1).max(to);
             self.fell = (self.level > to).then_some(to);
-        } else if mean < Self::SHORT && self.level > 0 {
+        } else if mean < short && self.level > 0 {
             self.easy += 1;
             if self.easy >= self.patience {
                 (self.easy, self.raised) = (0, true);
@@ -153,7 +161,7 @@ mod tests {
             let k = [1.0, 0.8, 0.55, 0.4, 0.25][p.level];
             let needs = picture * k + game;
             let took = if whole { (needs * 60.0).ceil() / 60.0 } else { needs.max(1.0 / 60.0) };
-            p.frame(took);
+            p.frame(took, 0.0);
             t += took;
             changes += (p.level != level) as usize;
             level = p.level;
@@ -207,7 +215,7 @@ mod tests {
         plays(&mut p, 60.0, 0.012, 0.002);
         assert_eq!(p.level, 0, "and comes back");
         // A few slow pictures, as while something loads, cost it only for seconds.
-        (0..4).for_each(|_| p.frame(0.4));
+        (0..4).for_each(|_| p.frame(0.4, 0.0));
         assert_eq!(p.level, 4);
         plays(&mut p, 9.0, 0.014, 0.002);
         assert_eq!(p.level, 0);
@@ -224,10 +232,32 @@ mod tests {
         plays(&mut p, 600.0, 0.002, 0.03);
         assert!(p.rest > 0, "not trying for a while");
         for _ in 0..600 {
-            assert_eq!(p.draws(0.045, Some(0)), 0, "the chosen level is drawn");
+            assert_eq!(p.draws(0.045, Some(0), 0.0), 0, "the chosen level is drawn");
         }
         plays(&mut p, 6.0, 0.045, 0.002);
         assert!(p.level > 0, "Automatic does something at once");
+    }
+
+    #[test]
+    fn a_limit_is_no_reason_to_draw_less() {
+        let mut p = Painter::default();
+        for _ in 0..900 {
+            p.frame(0.0335, 1.0 / 30.0);
+        }
+        assert_eq!(p.level, 0);
+        // Two seconds of a view that is too slow for that limit too.
+        (0..35).for_each(|_| p.frame(0.06, 1.0 / 30.0));
+        assert!(p.level > 0);
+    }
+
+    #[test]
+    fn a_much_slower_view_is_tried_again_at_once() {
+        // The game itself was slow, so it gave up for minutes.
+        let mut p = Painter::default();
+        plays(&mut p, 600.0, 0.002, 0.03);
+        assert!(p.rest > 0 && p.level == 0);
+        plays(&mut p, 6.0, 0.08, 0.002);
+        assert!(p.level >= 2, "level {}", p.level);
     }
 
     #[test]

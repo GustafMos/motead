@@ -115,7 +115,9 @@ A light with `shadow_enabled` is stopped by occluders:
 - The last step of the picture can be graded: `contrast`, `saturation`, `shadow_tint` and `light_tint` (their
   brightness does not matter, only the color), `vignette`, `sharpness`, which clears fine lines without bright rims,
   and `grain`, as of film. All of them cost next to nothing. Finer edges cost more: `msaa` and `scale_3d` above 1. The
-  latter stops at the pixels of a 4K screen, and is the first thing `Renderer::detail` takes away.
+  latter stops at the pixels of a 4K screen, and is the first thing `Renderer::detail` takes away. On a dense screen, such as
+  Apple's Retina with two real pixels for each of the system, 3D is drawn at no more than one and a half for each, and enlarged.
+  The interface keeps every pixel.
 - The sky lights the scene and shows in reflections. `physical` follows the first sun.
 - A `gradient` sky can show weather: `sky_clouds` (0.3 a fine day, 1 a closed ceiling), `sky_sun` (the disc and glow of the first
   sun, or a moon when that is weak) and `sky_stars`. For a wide view set `fog_sky` to 1: haze then has the color of the

@@ -254,17 +254,11 @@ pub fn lookup(w: &World, path: &str) -> Option<NodeId> {
     w.find(w.scene_root(), path).or_else(|| w.find(w.root, path)).or_else(by_name)
 }
 
-/// `_maxHealth`, `MaxHealth` and `max_health` are one name.
-fn fold(s: &str) -> String {
-    s.chars().filter(|c| *c != '_').flat_map(char::to_lowercase).collect()
-}
-
 /// A property, exported field or private field.
 pub fn read(w: &World, id: NodeId, name: &str) -> Option<Value> {
     w.get(id, name).or_else(|| {
         let n = w.get_node(id).filter(|n| n.script_attached)?;
-        let fields = w.host()?.state(w, n.id);
-        fields.get(name).or_else(|| fields.iter().find(|(k, _)| fold(k) == fold(name)).map(|(_, v)| v)).cloned()
+        w.host()?.field(w, n.id, name)
     })
 }
 

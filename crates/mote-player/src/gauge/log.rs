@@ -11,13 +11,16 @@ const EVERY: f64 = 10.0;
 /// Files that stay; older ones are deleted.
 const KEPT: usize = 60;
 const STUTTERS: usize = 300;
-const HEAD: &str = "seconds,pictures_a_second,typical_ms,slowest_5_percent_ms,slowest_1_percent_ms,worst_ms,stutters,game_ms,scripts_ms,preparing_ms,waiting_ms,card_ms,card_shadows_ms,card_world_ms,card_effects_ms,card_interface_ms,limited_by,picture_level,automatic,width,height,triangles,calls,memory_mb,card_memory_mb,game_says";
+const HEAD: &str = "seconds,pictures_a_second,typical_ms,slowest_5_percent_ms,slowest_1_percent_ms,worst_ms,stutters,game_ms,scripts_ms,preparing_ms,waiting_ms,card_ms,card_shadows_ms,card_world_ms,card_effects_ms,card_interface_ms,limited_by,picture_level,automatic,width,height,triangles,calls,memory_mb,card_memory_mb,game_says,pixels_3d,on_battery,tools_ms";
 
 /// What a line says besides times.
 pub struct Facts {
     pub level: usize,
     pub automatic: bool,
     pub size: (u32, u32),
+    /// Of the 3D picture.
+    pub pixels: u32,
+    pub battery: bool,
     pub triangles: u64,
     pub calls: u32,
     pub card: Option<CardTime>,
@@ -65,7 +68,7 @@ impl Log {
             self.stutters_now += 1;
             if self.stutters <= STUTTERS {
                 let most = c.parts.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(n, v)| format!(", most of it {n} {v:.0}")).unwrap_or_default();
-                self.note(&format!("stutter of {:.0} ms: game {:.0}{most}; preparing the picture {:.0}; waiting {:.0}", c.whole, c.game, c.picture, c.wait));
+                self.note(&format!("stutter of {:.0} ms: game {:.0}{most}; preparing the picture {:.0}; waiting {:.0}; tools {:.0}", c.whole, c.game, c.picture, c.wait, c.tools));
             }
         }
     }
@@ -104,11 +107,11 @@ impl Log {
             out += &format!("# {n}\n");
         }
         out += &format!(
-            "{t:.0},{:.1},{:.1},{:.1},{:.1},{:.1},{},{:.2},{:.2},{:.2},{:.2},{card},{},{},{},{},{},{},{},{:.0},{},\"{}\"\n",
+            "{t:.0},{:.1},{:.1},{:.1},{:.1},{:.1},{},{:.2},{:.2},{:.2},{:.2},{card},{},{},{},{},{},{},{},{:.0},{},\"{}\",{},{},{:.2}\n",
             1000.0 / c.whole.max(1e-6), at(&times, 0.5), at(&times, 0.95), at(&times, 0.99), at(&times, 1.0), std::mem::take(&mut self.stutters_now),
             c.game, c.parts.get("scripts").copied().unwrap_or(0.0), c.picture, c.wait,
             sum.limit().replace(',', ""), f.level, f.automatic, f.size.0, f.size.1, f.triangles, f.calls, f.memory,
-            f.card_memory.map_or(String::new(), |m| format!("{m:.0}")), f.own.replace('"', "'").replace('\n', " "),
+            f.card_memory.map_or(String::new(), |m| format!("{m:.0}")), f.own.replace('"', "'").replace('\n', " "), f.pixels, f.battery, c.tools,
         );
         self.put(&out);
     }
@@ -153,11 +156,11 @@ mod tests {
     fn a_session_becomes_a_table() {
         let dir = std::env::temp_dir().join(format!("mote-measured-{}", std::process::id()));
         let mut l = Log::new(dir.clone());
-        let ordinary = Cost { whole: 10.0, game: 2.0, picture: 3.0, wait: 5.0, parts: [("scripts", 1.5)].into() };
+        let ordinary = Cost { whole: 10.0, game: 2.0, picture: 3.0, wait: 5.0, tools: 0.0, parts: [("scripts", 1.5)].into() };
         (0..990).for_each(|_| l.picture(&ordinary));
         l.picture(&Cost { whole: 100.0, game: 90.0, parts: [("land", 80.0), ("scripts", 5.0)].into(), ..Default::default() });
         assert!(!l.due(9.0) && l.due(10.0));
-        let facts = || Facts { level: 2, automatic: true, size: (1920, 1080), triangles: 1_000_000, calls: 500, card: None, memory: 900.0, card_memory: None, own: "Place: \"home\", 3".into() };
+        let facts = || Facts { level: 2, automatic: true, size: (1920, 1080), pixels: 2_000_000, battery: false, triangles: 1_000_000, calls: 500, card: None, memory: 900.0, card_memory: None, own: "Place: \"home\", 3".into() };
         l.write(&Settings::default(), None, 10.0, facts());
         assert!(!l.due(15.0));
         l.finish();

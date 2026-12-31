@@ -8,6 +8,8 @@
 mod clock;
 mod crash;
 #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+mod battery;
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
 mod desktop;
 #[cfg(all(feature = "export", not(target_arch = "wasm32")))]
 pub mod export;

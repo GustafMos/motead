@@ -140,6 +140,8 @@ public static partial class Crowd
 /// <summary>Functions of <c>display</c>.</summary>
 public static partial class Display
 {
+    /// <summary>Is less drawn on battery?</summary>
+    public static bool GetBatterySaver() { using var c = new Call("display.get_battery_saver"u8, 0); return c.Bool(); }
     /// <summary>The most pictures a second, 0 without a limit.</summary>
     public static int GetMaxFps() { using var c = new Call("display.get_max_fps"u8, 0); return c.Int(); }
     /// <summary>The name of the chosen screen, also while it is unplugged. Empty: where the system puts the window.</summary>
@@ -148,14 +150,20 @@ public static partial class Display
     public static bool GetVsync() { using var c = new Call("display.get_vsync"u8, 0); return c.Bool(); }
     /// <summary>Does the window fill the screen?</summary>
     public static bool IsFullscreen() { using var c = new Call("display.is_fullscreen"u8, 0); return c.Bool(); }
+    /// <summary>Does the computer run on its battery now? False where that cannot be told.</summary>
+    public static bool OnBattery() { using var c = new Call("display.on_battery"u8, 0); return c.Bool(); }
     /// <summary>The screens of this computer from left to right, each with name, width, height, hertz and main. It looks again with every call, so what was plugged in shows a moment later. Empty without a window. Like everything of <c>display</c> it differs between computers: only for a settings page, never for the rules of a game.</summary>
     public static List<Variant> Screens() { using var c = new Call("display.screens"u8, 0); return c.Run().ToList<Variant>(); }
+    /// <summary>While the computer runs on its battery, draw at most 30 pictures a second and at least two levels less of the 3D picture. On by default.</summary>
+    public static void SetBatterySaver(bool on) { using var c = new Call("display.set_battery_saver"u8, 1); c.Add(on); c.Run(); }
     /// <summary>Fill the screen, or go back to a window.</summary>
     public static void SetFullscreen(bool on) { using var c = new Call("display.set_fullscreen"u8, 1); c.Add(on); c.Run(); }
     /// <summary>Draw no more pictures a second than this, 20 or more, which keeps a computer cool and quiet. 0: no limit.</summary>
     public static void SetMaxFps(int limit) { using var c = new Call("display.set_max_fps"u8, 1); c.Add(limit); c.Run(); }
     /// <summary>Move the window to a screen. The next start remembers it, as with everything of <c>display</c>. While it is unplugged the window is where the system puts it.</summary>
     public static void SetScreen(string name) { using var c = new Call("display.set_screen"u8, 1); c.Add(name); c.Run(); }
+    /// <summary>While the game is paused, keep the 3D picture instead of drawing it anew, for a menu that lies over it: a computer then rests. It is still drawn when the camera moves, and once every 30 pictures.</summary>
+    public static void SetStill(bool on) { using var c = new Call("display.set_still"u8, 1); c.Add(on); c.Run(); }
     /// <summary>Wait for the screen with each picture. Off, there may be more pictures than it shows, and torn ones.</summary>
     public static void SetVsync(bool on) { using var c = new Call("display.set_vsync"u8, 1); c.Add(on); c.Run(); }
 }

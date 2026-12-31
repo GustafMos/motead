@@ -31,6 +31,10 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "display.set_vsync", sig: "(on: Bool)", doc: "Wait for the screen with each picture. Off, there may be more pictures than it shows, and torn ones." },
     GlobalDef { name: "display.get_max_fps", sig: "() -> Int", doc: "The most pictures a second, 0 without a limit." },
     GlobalDef { name: "display.set_max_fps", sig: "(limit: Int)", doc: "Draw no more pictures a second than this, 20 or more, which keeps a computer cool and quiet. 0: no limit." },
+    GlobalDef { name: "display.on_battery", sig: "() -> Bool", doc: "Does the computer run on its battery now? False where that cannot be told." },
+    GlobalDef { name: "display.get_battery_saver", sig: "() -> Bool", doc: "Is less drawn on battery?" },
+    GlobalDef { name: "display.set_battery_saver", sig: "(on: Bool)", doc: "While the computer runs on its battery, draw at most 30 pictures a second and at least two levels less of the 3D picture. On by default." },
+    GlobalDef { name: "display.set_still", sig: "(on: Bool)", doc: "While the game is paused, keep the 3D picture instead of drawing it anew, for a menu that lies over it: a computer then rests. It is still drawn when the camera moves, and once every 30 pictures." },
     GlobalDef { name: "tree.quit", sig: "()", doc: "Close the game." },
     GlobalDef { name: "tree.group", sig: "(name: Str) -> List", doc: "Nodes of a group in tree order." },
     GlobalDef { name: "tree.call_group", sig: "(group: Str, method: Str, args: List = [])", doc: "Call a method on every node of a group." },
@@ -488,12 +492,19 @@ pub(crate) fn call_global(w: &mut World, func: &str, args: Args) -> CallResult {
         "display.is_fullscreen" => w.display.fullscreen.into(),
         "display.get_vsync" => w.display.vsync.into(),
         "display.get_max_fps" => (w.display.max_fps as i64).into(),
-        "display.set_screen" | "display.set_fullscreen" | "display.set_vsync" | "display.set_max_fps" => {
+        "display.on_battery" => w.display.battery.into(),
+        "display.set_still" => {
+            w.display.still = a[0].as_bool();
+            Value::Nil
+        }
+        "display.get_battery_saver" => w.display.saver.into(),
+        "display.set_screen" | "display.set_fullscreen" | "display.set_vsync" | "display.set_max_fps" | "display.set_battery_saver" => {
             let d = &mut w.display;
             match func {
                 "display.set_screen" => d.screen = a[0].as_str().lines().next().unwrap_or("").into(),
                 "display.set_fullscreen" => d.fullscreen = a[0].as_bool(),
                 "display.set_vsync" => d.vsync = a[0].as_bool(),
+                "display.set_battery_saver" => d.saver = a[0].as_bool(),
                 _ => d.max_fps = crate::display::limit(a[0].as_i64().clamp(0, 1000) as u32),
             }
             d.asked = true;

@@ -218,6 +218,12 @@ pub enum Callback {
     ExitTree = 4,
 }
 
+/// `_maxHealth`, `MaxHealth` and `max_health` are one name.
+fn same_name(a: &str, b: &str) -> bool {
+    let plain = |s: &str| s.chars().filter(|c| *c != '_').flat_map(char::to_lowercase).collect::<String>();
+    plain(a) == plain(b)
+}
+
 /// Runs user code. Methods take `&self` because scripts re-enter the host through the world.
 pub trait ScriptHost {
     fn classes(&self) -> Vec<ScriptClass>;
@@ -238,6 +244,12 @@ pub trait ScriptHost {
     }
     /// All fields, including private ones, for inspection.
     fn state(&self, w: &World, node: NodeId) -> BTreeMap<String, Value>;
+    /// One of them, by a name in any spelling. Much cheaper where a script keeps a whole world in its fields.
+    fn field(&self, w: &World, node: NodeId, name: &str) -> Option<Value> {
+        let mut all = self.state(w, node);
+        let key = if all.contains_key(name) { name.to_string() } else { all.keys().find(|k| same_name(k, name))?.clone() };
+        all.remove(&key)
+    }
     fn save(&self, w: &World) -> Vec<u8>;
     fn load(&self, w: &mut World, data: &[u8]) -> Result<(), String>;
     /// Like `load`, for the state of another player's computer: local fields keep their values.

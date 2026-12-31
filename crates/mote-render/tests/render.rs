@@ -736,6 +736,34 @@ fn things_sit_in_a_hand() {
 }
 
 /// A crowd of robots looks like robots placed one by one, each with its own thing in its hand.
+/// Behind the menu of a paused game nothing is drawn anew, and yet all is there.
+#[test]
+fn a_paused_picture_is_kept_behind_a_menu() {
+    let ball = |x: f32, color: &str| format!("  [MeshInstance3D] B{color}\n    mesh = \"box\"\n    position = [{x}, 0, 0]\n    material = {{\"albedo\": \"#{color}\", \"unshaded\": true}}\n");
+    let mut g = game("", &format!("[Node3D] Root\n  [Camera3D] C\n    position = [0, 0, 5]\n{}", ball(0.0, "ff0000")));
+    let first = g.draw();
+    let b = g.at("Bff0000");
+    let away = |x: f32| mote_core::Value::from(mote_core::glam::Vec3::new(x, 0.0, 0.0));
+    g.w.set(b, "position", away(90.0)).unwrap();
+    g.w.paused = true;
+    assert!(g.draw().rgba != first.rgba, "paused alone it is drawn");
+    g.w.set(b, "position", away(0.0)).unwrap();
+    g.w.display.still = true;
+    let gone = g.draw();
+    assert!(gone.rgba != first.rgba && g.r.kept_still(), "kept as it was");
+    // Now and then it is drawn all the same, and at once for another view.
+    (0..30).for_each(|_| drop(g.draw()));
+    assert!(g.draw().rgba == first.rgba);
+    let c = g.at("C");
+    g.w.set(c, "position", mote_core::glam::Vec3::new(0.0, 1.0, 5.0).into()).unwrap();
+    let above = g.draw();
+    assert!(above.rgba != first.rgba && !g.r.kept_still());
+    // It goes on.
+    g.w.paused = false;
+    g.draw();
+    assert!(!g.r.kept_still());
+}
+
 #[test]
 fn a_crowd_of_models_looks_like_single_ones() {
     let head = "[Node3D] Root\n  [WorldEnvironment] E\n    environment = {\"tonemap\": \"none\"}\n  [DirectionalLight3D] S\n    rotation_degrees = [-40, 20, 0]\n  [Camera3D] C\n    position = [0, 1, 5]\n";
