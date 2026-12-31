@@ -82,7 +82,7 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
 - `close_model` is a finer file with the same bones, drawn for units higher than `close_pixels` (300). It is loaded when
   the first unit is that large, so give it to a body before the camera comes near, not in the same moment.
 - `portrait_model` is one more with the same bones, for faces near the lens: drawn for units higher than `portrait_pixels`
-  (900), at most six in a picture. Its head has morph targets named as in face capture, and the engine moves them: units blink,
+  (900), at most six in a picture. Its head has 27 morph targets (`eyeBlink`, `eyeLookLeft`, `browInnerUp`, `mouthSmileLeft` ...), and the engine moves them: units blink,
   their eyes wander, and `Crowd.Feel` gives them a mood. `"portrait": true` in [KIT.md](KIT.md) makes such a person.
 - Not possible yet: legs that walk under arms that aim.
 

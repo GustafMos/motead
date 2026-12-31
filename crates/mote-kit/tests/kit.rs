@@ -133,7 +133,7 @@ fn a_portrait_fits_the_usual_body() {
     assert_eq!(bones(&usual), bones(&near));
     let face = near["meshes"].as_array().unwrap().iter().find(|m| m["name"] == "head").unwrap();
     let names = face["extras"]["targetNames"].as_array().unwrap();
-    for shape in ["jawOpen", "eyeBlinkLeft", "eyeLookInRight", "mouthSmileLeft", "browInnerUp"] {
+    for shape in ["jawOpen", "eyeBlink", "eyeLookRight", "mouthSmileLeft", "browInnerUp"] {
         assert!(names.iter().any(|n| n == shape), "{shape} is missing");
     }
     let strands = near["nodes"].as_array().unwrap().iter().find(|n| n["name"] == "strands").unwrap();
