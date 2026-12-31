@@ -894,6 +894,9 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         low
     };
     // Where the crown of a balding man is bare: 0..1.
+    // Under a hat the hair is pushed back from the brow: 0..1.
+    let hatted = hat.is_some() && !hood && style != Hair::Rows;
+    let under_hat = move |q: Vec3| if hatted { step_at(-0.20, -0.10, q.z) * step_at(-0.02, 0.06, q.y) * step_at(0.32, 0.25, q.x.abs()) } else { 0.0 };
     let bare_top = move |q: Vec3| if style == Hair::Balding { step_at(-0.05, 0.05, q.y - 0.35 + 0.13 * step_at(-0.3, -0.5, q.z) + 0.09 * (ragged.at(q.x * hs * 1.6 + 9.0, q.z * hs * 1.6 + 9.0) - 0.5)) } else { 0.0 };
     // A hat that is not of cloth: it gets an ordered skin like the hair.
     let mut hat_piece: Option<usize> = None;
@@ -1721,7 +1724,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // Where hair grows, the scalp has its color: the hair itself begins a little further in.
         if has_hair || baby {
             let root = q.y - hair_low(p) + (roots.at(p.x + p.z * 0.6 + 5.0, p.y + 5.0) - 0.5) * if tight_curls { 0.008 } else { 0.028 };
-            let much = if baby { 0.4 * step_at(0.28, 0.42, q.y - 0.3 * (q.z + 0.3).min(0.0)) } else if hood { 0.0 } else { step_at(-0.015, if fresh && !tight_curls { 0.11 } else { 0.045 }, root) * (1.0 - bare_top(q)) * (1.0 - ear) };
+            let much = if baby { 0.4 * step_at(0.28, 0.42, q.y - 0.3 * (q.z + 0.3).min(0.0)) } else if hood { 0.0 } else { step_at(-0.015, if fresh && !tight_curls { 0.11 } else { 0.045 }, root) * (1.0 - bare_top(q)) * (1.0 - ear) * (1.0 - under_hat(q)) };
             c = c.lerp(hair * 0.62, much * 0.94);
         }
         if rot > 0.0 {
@@ -2207,7 +2210,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             }
         }
         // On the shoulders there are only locks.
-        let brow_free = |t: &[u32; 3]| locked && which == 0 && hat_piece.is_some() && !hood && t.iter().all(|&i| { let q = q_of(sheet.p[i as usize]); q.z > -0.14 && q.y > 0.03 && q.x.abs() < 0.28 });
+        let brow_free = |t: &[u32; 3]| locked && which == 0 && hat_piece.is_some() && !hood && t.iter().all(|&i| under_hat(q_of(sheet.p[i as usize])) > 0.95)
+            || fresh && which == 0 && waves && t.iter().all(|&i| { let q = q_of(sheet.p[i as usize]); q.y < -0.28 && q.z > -0.34 });
         for i in tris.iter().filter(|t| !brow_free(t) && !(fresh && which == 1 && t.iter().all(|&i| q_of(sheet.p[i as usize]).y > -0.27)) && !(locked && which == 0 && waves && t.iter().all(|&i| q_of(sheet.p[i as usize]).y < if fresh { -0.46 } else if k.triangles >= 8000 { -0.74 } else { -9.0 }))).flatten().map(|&i| i as usize) {
             let uv = sheet.uv(i);
             let (sunk, tint) = if locked && (style != Hair::Rows || which == 1) {
@@ -2217,6 +2221,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                     + if which == 1 { 0.02 * step_at(-0.30, -0.18, q.y) } else { 0.0 }
                     + if which == 0 && matches!(style, Hair::Side | Hair::Waves | Hair::Long) { 0.008 * bump(q.x, -0.11, 0.07) * step_at(0.28, 0.36, q.y) * step_at(-0.55, -0.45, q.z) } else { 0.0 };
                 let sunk = (if which == 0 { scalp.at(p) } else { face_at.at(p) } - 0.0004 * u).clamp(0.0, most * u);
+                let sunk = if which == 0 { let k = under_hat(q); sunk + ((scalp.at(p) + 0.002 * u).clamp(0.0, 0.05 * u) - sunk) * step_at(0.0, 0.5, k) } else { sunk };
                 (if hidden(p - sheet.n[i] * sunk, 0.0, hat_piece.unwrap_or(usize::MAX)) || which == 0 && q.y < -0.6 { 0.0 } else { sunk }, tint * (0.45 + 0.6 * hair.element_sum() / 3.0).min(0.72))
             } else { (0.0, tint) };
             hv.push(Vertex { p: sheet.p[i] - sheet.n[i] * sunk, n: sheet.n[i], uv: vec2(uv.x * if tight_curls { 1.0 } else { 2.0 }, strip + (1.0 - strip) * if tight_curls { 0.06 + 0.88 * uv.y } else { 0.30 + 0.60 * uv.y }), c: tint });
@@ -2253,7 +2258,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 for i in 0..=steps {
                     let (p, n) = sheet.at(at.x, at.y);
                     let k = i as f32 / steps as f32;
-                    if hat_at(p) < 0.003 * u || hidden(p + n * 0.002 * u, 0.0, hat_piece.unwrap_or(usize::MAX)) { break }
+                    if hat_at(p) < 0.003 * u || !bearded && under_hat(q_of(p)) > 0.1 || hidden(p + n * 0.002 * u, 0.0, hat_piece.unwrap_or(usize::MAX)) { break }
                     if line.last().is_some_and(|l: &(Vec3, Vec3)| l.0.distance(p) > 2.2 * len / steps as f32 || l.1.dot(n) < 0.5) || !bearded && waves && q_of(p).y < hair_end + 0.012 { break }
                     if on_mouth(p) { break }
                     if at_hair(p) > 0.002 * u { over += 1.0; if over > if bearded { 1.0 } else { 1.5 } { break } }
@@ -2322,7 +2327,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 hair: &|p| field.as_ref().map_or(1.0, |f| f(p)),
                 head: &|p| if bearded { face_at.at(p) } else { face_at.at(p).min(s1.at(p)) },
                 // Locks may begin below a hat, where nobody sees it.
-                over: &|p| hat_at(p) < -0.010 * u || !bearded && hat_piece.is_some() && { let q = q_of(p); q.z > -0.14 && q.y > 0.03 && q.x.abs() < 0.28 } || on_lips(p) || hidden(p, 0.0, hat_piece.unwrap_or(usize::MAX)),
+                over: &|p| hat_at(p) < -0.010 * u || !bearded && under_hat(q_of(p)) > 0.5 || on_lips(p) || hidden(p, 0.0, hat_piece.unwrap_or(usize::MAX)),
                 cloth: &|p| pieces.iter().enumerate().filter(|(i, g)| Some(*i) != hat_piece && p.cmpge(g.lo).all() && p.cmple(g.hi).all()).map(|(_, g)| (g.f)(p)).fold(1.0, f32::min),
                 to_head: &q_of, u, part: -0.11, end: if !bearded && waves { hair_end } else { -9.0 },
                 knot: vec3(0.0, 0.08, (skull.z - between.z - long) / hs - 0.10),
