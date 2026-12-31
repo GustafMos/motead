@@ -22,15 +22,15 @@ const SHOWN: [&[(&str, f32)]; MOODS.len()] = [
     // glad
     &[("mouthSmileLeft", 0.50), ("mouthSmileRight", 0.50), ("cheekSquint", 0.45), ("eyeSquint", 0.22), ("mouthUpperUp", 0.12), ("browOuterUpLeft", 0.10), ("browOuterUpRight", 0.10)],
     // sad
-    &[("browInnerUp", 0.80), ("mouthFrown", 0.55), ("mouthShrugLower", 0.30), ("eyeBlink", 0.14), ("eyeLookDown", 0.18)],
+    &[("browInnerUp", 1.10), ("mouthFrown", 0.75), ("mouthShrugLower", 0.30), ("eyeBlink", 0.14), ("eyeLookDown", 0.18)],
     // afraid
     &[("browInnerUp", 0.75), ("browOuterUpLeft", 0.45), ("browOuterUpRight", 0.45), ("eyeWide", 0.80), ("jawOpen", 0.14), ("mouthStretch", 0.55)],
     // angry
-    &[("browDownLeft", 0.90), ("browDownRight", 0.90), ("eyeSquint", 0.30), ("noseSneer", 0.45), ("mouthPress", 0.50), ("mouthFrown", 0.30)],
+    &[("browDownLeft", 1.60), ("browDownRight", 1.60), ("eyeSquint", 0.35), ("noseSneer", 0.60), ("mouthPress", 0.50), ("mouthFrown", 0.30)],
     // disgusted
     &[("noseSneer", 0.80), ("browDownLeft", 0.45), ("browDownRight", 0.55), ("mouthUpperUp", 0.40), ("mouthFrown", 0.40), ("eyeSquint", 0.35), ("cheekSquint", 0.30)],
     // pain
-    &[("browDownLeft", 0.70), ("browDownRight", 0.70), ("browInnerUp", 0.45), ("eyeSquint", 0.60), ("eyeBlink", 0.45), ("cheekSquint", 0.70), ("noseSneer", 0.45), ("mouthStretch", 0.65), ("jawOpen", 0.10), ("mouthUpperUp", 0.35)],
+    &[("browDownLeft", 1.10), ("browDownRight", 1.10), ("browInnerUp", 0.55), ("eyeSquint", 0.60), ("eyeBlink", 0.45), ("cheekSquint", 0.70), ("noseSneer", 0.45), ("mouthStretch", 0.65), ("jawOpen", 0.10), ("mouthUpperUp", 0.35)],
     // surprised
     &[("browInnerUp", 0.70), ("browOuterUpLeft", 0.80), ("browOuterUpRight", 0.80), ("eyeWide", 0.75), ("jawOpen", 0.30), ("mouthFunnel", 0.20)],
     // tired
@@ -38,13 +38,13 @@ const SHOWN: [&[(&str, f32)]; MOODS.len()] = [
     // thinking
     &[("browDownLeft", 0.45), ("browDownRight", 0.20), ("eyeSquint", 0.25), ("mouthPress", 0.40), ("mouthPucker", 0.15), ("eyeLookUp", 0.20), ("eyeLookLeft", 0.35)],
     // shouting
-    &[("jawOpen", 0.75), ("browDownLeft", 0.60), ("browDownRight", 0.60), ("mouthUpperUp", 0.45), ("mouthLowerDown", 0.45), ("noseSneer", 0.55), ("mouthStretch", 0.25)],
+    &[("jawOpen", 0.75), ("browDownLeft", 1.20), ("browDownRight", 1.20), ("mouthUpperUp", 0.45), ("mouthLowerDown", 0.45), ("noseSneer", 0.55), ("mouthStretch", 0.25)],
     // asleep
     &[("eyeBlink", 1.0), ("jawOpen", 0.04), ("eyeLookDown", 0.30)],
     // dead
     &[("eyeBlink", 0.45), ("jawOpen", 0.16), ("eyeLookUp", 0.15)],
     // wild
-    &[("browDownLeft", 0.75), ("browDownRight", 0.60), ("eyeWide", 0.60), ("noseSneer", 0.65), ("mouthUpperUp", 0.50), ("mouthLowerDown", 0.40), ("jawOpen", 0.30)],
+    &[("browDownLeft", 1.40), ("browDownRight", 1.20), ("eyeWide", 0.60), ("noseSneer", 0.65), ("mouthUpperUp", 0.50), ("mouthLowerDown", 0.40), ("jawOpen", 0.30)],
 ];
 
 /// The faces of one picture and what they showed in the last one.
@@ -95,7 +95,7 @@ fn chance(id: i64, what: u64, n: i64) -> f32 {
 
 /// No face moves the same on both sides.
 fn one_sided(id: i64, name: &str) -> f32 {
-    let lean = chance(id, 1, 0) * 0.5 - 0.25;
+    let lean = chance(id, 1, 0) * 0.3 - 0.15;
     if name.ends_with("Left") { 1.0 + lean } else if name.ends_with("Right") { 1.0 - lean } else { 1.0 }
 }
 
@@ -188,7 +188,7 @@ fn lids(all: &mut HashMap<&'static str, f32>, blink: f32) {
     let held = (of(all, "eyeBlink") + 0.35 * of(all, "eyeLookDown")).clamp(0.0, 1.0);
     let shut = held.max(blink);
     all.insert("eyeBlink", shut);
-    all.insert("eyeBlinkHalf", 4.0 * shut * (1.0 - shut));
+    all.insert("eyeBlinkHalf", 2.2 * shut * (1.0 - shut));
     // A wide eye has to close too.
     let open = of(all, "eyeWide") * (1.0 - shut);
     all.insert("eyeWide", open);
@@ -205,7 +205,7 @@ impl Walk<'_> {
         let all = faces.weights(u.0, u.1, time);
         let mut parts = (*parts).clone();
         for (m, mesh) in model.meshes.iter().enumerate() {
-            let weights: Vec<f32> = mesh.shapes.iter().map(|s| all.get(s.as_str()).map_or(0.0, |w| w.clamp(-0.3, 1.2))).collect();
+            let weights: Vec<f32> = mesh.shapes.iter().map(|s| all.get(s.as_str()).map_or(0.0, |w| w.clamp(-0.3, 1.8))).collect();
             if weights.iter().all(|w| *w == 0.0) { continue }
             for (i, p) in parts[m].iter_mut().enumerate() {
                 p.mesh = self.meshes.morphed(&self.sh.gpu, NodeId(u.0 as u64 ^ id.0 << 32), (m, i), &mesh.parts[i].mesh, &weights);
@@ -237,7 +237,7 @@ mod tests {
                 let x = w["eyeLookRight"] - w["eyeLookLeft"];
                 if (x - last).abs() > 0.02 { turns += 1 }
                 last = x;
-                assert!(w.values().all(|w| w.abs() <= 1.0), "{w:?}");
+                assert!(w.values().all(|w| w.abs() <= 1.8), "{w:?}");
                 assert_eq!(dead.weights(id, of("dead"), time), still);
             }
             assert!((15..120).contains(&shut) && open > 1500 && turns > 10, "{shut} {open} {turns}");

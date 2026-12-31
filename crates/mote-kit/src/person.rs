@@ -1732,7 +1732,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             let open = if taper > 0.0 { step_at(-edge, edge, (top - v).min(v - low)) } else { 0.0 };
             if fresh {
                 // Lids are thin: darker and redder towards their edge, with a trace of lashes at the root.
-                let near = step_at(-0.04, 0.12, taper);
+                // Only on the lid itself: a fold of old skin may hang over its corner.
+                let near = step_at(-0.04, 0.12, taper) * step_at(1.20, 1.08, r.length() / eye_r);
                 c = c.lerp(c * vec3(0.86, 0.66, 0.62), near * (bump(v, top + 0.05, 0.10).max(0.8 * bump(v, low - 0.04, 0.07))));
                 c = c.lerp(lin("#2a1b15"), near * 0.75 * step_at(0.07, 0.0, (v - top).abs()) * (1.0 - rot));
                 continue;
@@ -1851,7 +1852,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             for x in 0..side_px {
                 let eyes = (y as f32) < strip * high_px as f32 && (x as f32) < patch * 4.0;
                 relief.push(Vec3::Z);
-                gloss.push(if eyes { if rot > 0.0 { 0.35 } else { 0.07 } } else if (y as f32) < strip * high_px as f32 { if x * 100 < side_px * 94 { 2.0 } else { 0.75 } } else { 0.55 });
+                gloss.push(if eyes { if rot > 0.0 { 0.35 } else { 0.07 } } else if (y as f32) < strip * high_px as f32 { match x * 100 / side_px { 0..92 => 2.0, 92..96 => 1.35, _ => 0.75 } } else if tight_curls { 0.95 } else { 0.55 });
             }
         }
     }
@@ -1897,7 +1898,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let cell = |t: usize| { let (r, c) = (t / 2 / sheet.cols, t / 2 % sheet.cols); let [a, b, c, d] = [sheet.id(c, r), sheet.id(c + 1, r), sheet.id(c + 1, r + 1), sheet.id(c, r + 1)]; if t % 2 == 0 { [a, b, c] } else { [a, c, d] } };
         let net: Vec<[u32; 3]> = (0..sheet.rows * sheet.cols * 2).map(|t| cell(t).map(|i| i as u32)).collect();
         let finder = Finder::new(&sheet.p, &net, 0.012 * u);
-        let place: Vec<Vec2> = head.p.iter().map(|&p| finder.nearest(&sheet.p, &net, p).map_or_else(|| {
+        let place: Vec<Vec2> = head.p.iter().map(|&p| finder.nearest(&sheet.p, &net, p).filter(|f| f.1.iter().all(|s| s.is_finite())).map_or_else(|| {
             let i = (0..(sheet.cols + 1) * (sheet.rows + 1)).min_by(|&a, &b| sheet.p[a].distance_squared(p).total_cmp(&sheet.p[b].distance_squared(p))).unwrap_or(0);
             sheet.uv(i)
         }, |(t, s, _)| { let c = cell(t); (0..3).map(|k| sheet.uv(c[k]) * s[k]).sum() })).collect();
@@ -2064,7 +2065,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let t = t.map(|i| i as usize);
         for i in if fresh { vec![t[0], t[1], t[2], t[0], t[2], t[1]] } else { t.to_vec() } {
             let c = if d.part(3).contains(&i) { lin("#8a3f3a") } else { lin(if rot > 0.0 { "#8f8258" } else { "#d8cfb8" }) } * 0.7;
-            hv.push(Vertex { p: body.p[i], n: body.n[i], uv: vec2(if fresh { 0.90 } else { white.x }, white.y), c: c / weave });
+            hv.push(Vertex { p: body.p[i], n: body.n[i], uv: vec2(if fresh { 0.94 } else { white.x }, white.y), c: c / weave });
             hw.push(bone_of([i as u32; 3], [1.0, 0.0, 0.0]));
             hfrom.push(([i as u32; 3], [1.0, 0.0, 0.0]));
             hon.push(Hold::Body(i as u32));

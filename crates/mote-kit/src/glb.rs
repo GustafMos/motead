@@ -293,11 +293,11 @@ impl Writer {
             if let Some((way, rough)) = &l.skin {
                 let way = p.pixels(way.iter().flat_map(|n| (*n * 0.5 + 0.5).to_array().map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect());
                 m["normalTexture"] = self.image(way);
-                // Above 1: so deep inside that no light of the sky gets there.
+                // Above 1: so deep inside that less light of the sky gets there, at 2 hardly any.
                 // Half the size is enough for how much something shines.
                 let half = |i: usize| { let (x, y) = (i % (p.w / 2) * 2, i / (p.w / 2) * 2); [0, 1, p.w, p.w + 1].map(|d| rough[y * p.w + x + d]) };
                 let small = crate::paint::Painted { w: p.w / 2, h: p.h / 2, color: vec![], height: vec![], rough: vec![], metal: 0.0, alpha: None, per_metre: 1.0, wraps: true };
-                let orm = self.image(small.pixels((0..small.w * small.h).map(half).map(|r| if r.iter().any(|r| *r > 1.0) { 2.0 } else { r.iter().sum::<f32>() / 4.0 }).flat_map(|r| [if r > 1.0 { 20 } else { 255 }, (r.clamp(0.0, 1.0) * 255.0) as u8, 0]).collect()));
+                let orm = self.image(small.pixels((0..small.w * small.h).map(half).map(|r| r.iter().sum::<f32>() / 4.0).flat_map(|r| [(255.0 - 235.0 * (r - 1.0).clamp(0.0, 1.0).sqrt()) as u8, (if r > 1.0 { 0.45 } else { r.max(0.0) } * 255.0) as u8, 0]).collect()));
                 m["occlusionTexture"] = orm.clone();
                 pbr["metallicRoughnessTexture"] = orm;
                 pbr["roughnessFactor"] = json!(1);
