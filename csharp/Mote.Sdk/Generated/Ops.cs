@@ -91,6 +91,8 @@ internal static class ScriptOp
     public const int Set = 8;
     /// <summary>(node) -&gt; value: map of all fields</summary>
     public const int State = 9;
+    /// <summary>(node, field str) -&gt; value: list with the one field of that name in any spelling, or empty</summary>
+    public const int Field = 17;
     /// <summary>(reload u8) -&gt; bytes. With <c>reload</c> 1, fields that still hold their default are left out.</summary>
     public const int Save = 10;
     /// <summary>(reload u8, bytes)</summary>

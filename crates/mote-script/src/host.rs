@@ -300,6 +300,12 @@ impl ScriptHost for CSharpHost {
         v.as_map().cloned().unwrap_or_default()
     }
 
+    fn field(&self, w: &World, node: NodeId, name: &str) -> Option<Value> {
+        let mut m = node.0.to_le_bytes().to_vec();
+        put_str(&mut m, name);
+        self.value(Access::Read(w), op::FIELD, &m).ok()?.as_list().first().cloned()
+    }
+
     fn save(&self, w: &World) -> Vec<u8> {
         match self.send(Access::Read(w), op::SAVE, &[0]) {
             Ok(b) => b,

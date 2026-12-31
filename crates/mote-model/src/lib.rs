@@ -64,10 +64,14 @@ pub struct NamedMesh {
     pub weights: Vec<f32>,
 }
 
+#[derive(Clone)]
 pub struct ModelNode {
     pub name: String,
     pub parent: Option<usize>,
     pub rest: Trs,
+    /// `"spread"` among the extras of an upper arm in the file: by how many radians every move holds that arm further away
+    /// from the body, for people who are wider than those the moves were made for. The model rests like that.
+    pub spread: f32,
     pub mesh: Option<usize>,
     pub skin: Option<usize>,
 }

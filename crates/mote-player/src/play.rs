@@ -321,11 +321,11 @@ impl Play {
         crash::sync(&self.session.game);
         self.show_log();
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
-        let begun = clock();
+        let (tools, begun) = (clock() - ticked, clock());
         let res = if draw { self.draw() } else { Ok(()) };
         #[cfg(all(feature = "window", not(target_arch = "wasm32")))]
         if let Some(g) = &mut self.gauge {
-            g.end(&mut self.session, ticked - start, clock() - begun, draw && !self.covered);
+            g.end(&mut self.session, ticked - start, tools, clock() - begun, draw && !self.covered);
         }
         res
     }

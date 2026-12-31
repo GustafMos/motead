@@ -79,6 +79,8 @@ pub(crate) struct Cost {
     pub picture: f64,
     /// The processor waited for the window.
     pub wait: f64,
+    /// The tools of a test version, such as the recording of a test.
+    pub tools: f64,
 }
 
 /// Sums of many pictures.
@@ -93,7 +95,7 @@ impl Sum {
     fn add(&mut self, c: &Cost, card: Option<CardTime>) {
         self.pictures += 1;
         let s = &mut self.cost;
-        (s.whole, s.game, s.picture, s.wait) = (s.whole + c.whole, s.game + c.game, s.picture + c.picture, s.wait + c.wait);
+        (s.whole, s.game, s.picture, s.wait, s.tools) = (s.whole + c.whole, s.game + c.game, s.picture + c.picture, s.wait + c.wait, s.tools + c.tools);
         c.parts.iter().for_each(|(k, v)| *s.parts.entry(k).or_default() += v);
         if let Some(c) = card {
             let t = self.card.get_or_insert_with(CardTime::default);
@@ -104,7 +106,7 @@ impl Sum {
     fn mean(&self) -> Sum {
         let k = 1.0 / self.pictures.max(1) as f64;
         let c = &self.cost;
-        let cost = Cost { whole: c.whole * k, game: c.game * k, parts: c.parts.iter().map(|(n, v)| (*n, v * k)).collect(), picture: c.picture * k, wait: c.wait * k };
+        let cost = Cost { whole: c.whole * k, game: c.game * k, parts: c.parts.iter().map(|(n, v)| (*n, v * k)).collect(), picture: c.picture * k, wait: c.wait * k, tools: c.tools * k };
         Sum { pictures: self.pictures, cost, card: self.card.map(|c| CardTime { shadows: c.shadows * k, world: c.world * k, effects: c.effects * k, flat: c.flat * k }) }
     }
     /// Who has the most to do, for people.
@@ -117,6 +119,11 @@ impl Sum {
         } else if self.card.is_some_and(|t| t.sum() > c.whole * 0.6) {
             // Then the processor may wait for it at many places, also while it prepares the picture.
             "the graphics card"
+        } else if self.card.is_none() && c.wait > c.whole * 0.5 {
+            // Its clock is not known, but the processor has nothing to do and waits.
+            "the graphics card, as it seems"
+        } else if c.tools > c.whole * 0.5 {
+            "the tools of this test version"
         } else if c.game > c.picture {
             "the processor, with the game"
         } else {
@@ -241,12 +248,12 @@ impl Gauge {
         self.log.picture(&cost);
     }
 
-    /// The picture is done. `game` and `picture`: milliseconds of all ticks, and of drawing with the wait. Without
+    /// The picture is done. `game`, `tools` and `picture`: milliseconds of all ticks, of the tools after them, and of drawing with the wait. Without
     /// `drawn` nobody sees the game, and nothing counts until it is back.
-    pub fn end(&mut self, s: &mut Session, game: f64, picture: f64, drawn: bool) {
+    pub fn end(&mut self, s: &mut Session, game: f64, tools: f64, picture: f64, drawn: bool) {
         let wait = s.renderer.as_ref().map_or(0.0, |r| r.timing().wait);
         let parts = s.game.world.meter.as_mut().map(|m| std::mem::take(&mut m.parts)).unwrap_or_default();
-        self.cost = Cost { whole: 0.0, game, parts, picture: (picture - wait).max(0.0), wait };
+        self.cost = Cost { whole: 0.0, game, parts, picture: (picture - wait).max(0.0), wait, tools };
         self.unseen = !drawn;
         self.watch(&s.game.world);
         if self.t >= self.fresh_at {
@@ -340,6 +347,7 @@ impl Gauge {
             ("Game".into(), with(ms(c.game), list(c.parts.iter().map(|(n, v)| (part_name(n), *v)).collect()))),
             ("Preparing it".into(), ms(c.picture)),
             ("Waiting".into(), ms(c.wait)),
+            ("Test tools".into(), ms(c.tools)),
             ("Graphics card".into(), self.mean.card.map_or("does not tell".into(), |t| with(ms(t.sum()), list(vec![("shadows", t.shadows), ("world", t.world), ("effects", t.effects), ("interface", t.flat)])))),
         ];
         if !self.mean.limit().is_empty() {
@@ -349,7 +357,7 @@ impl Gauge {
         if let Some(r) = &s.renderer {
             let (st, (w, h)) = (r.stats(), r.size());
             let chosen = s.game.world.detail;
-            picture.push(("Picture".to_string(), format!("{} {} (0 finest, 4 fastest)", if chosen.is_some() { "chosen: level" } else { "automatic: level" }, chosen.map_or(self.level, usize::from))));
+            picture.push(("Picture".to_string(), format!("{} {} (0 finest, 4 fastest)", if chosen.is_some() { "chosen: level" } else { "automatic: level" }, self.level)));
             let inner = if st.pixels > 0 { format!(", 3D at {:.0} %, {} samples", (st.pixels as f64 / (w as f64 * h as f64)).sqrt() * 100.0, st.samples) } else { String::new() };
             picture.push(("Size".into(), format!("{w} × {h}{inner}{}", if self.refresh > 0.0 { format!(", screen {:.0} Hz", self.refresh) } else { String::new() })));
             picture.push(("Triangles".into(), format!("{} ({} for shadows), {} calls", many(st.triangles), many(st.shadow_triangles), st.draw_calls)));
@@ -394,7 +402,9 @@ impl Gauge {
         let own = own_text(s).iter().map(|(a, b)| format!("{a}: {b}")).collect::<Vec<_>>().join("; ");
         let stats = s.renderer.as_ref().map(|r| r.stats()).unwrap_or_default();
         log::Facts {
-            level: s.game.world.detail.map_or(self.level, usize::from),
+            level: self.level,
+            pixels: stats.pixels,
+            battery: s.game.world.display.battery,
             automatic: s.game.world.detail.is_none(),
             size: s.renderer.as_ref().map(|r| r.size()).unwrap_or_default(),
             triangles: stats.triangles,

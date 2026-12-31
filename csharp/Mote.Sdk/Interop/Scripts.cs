@@ -149,6 +149,15 @@ internal static class Scripts
     internal static Dictionary<string, Variant> State(ulong id) =>
         Table.Peek(id) is { } n && Find(n.GetType()) is { } i ? ClassHeap.InspectFields(i.AllFields, n, 0) : new();
 
+    /// <summary>One field without reading the others, which can be the whole world of a game.</summary>
+    internal static List<Variant> Field(ulong id, string name)
+    {
+        if (Table.Peek(id) is not { } n || Find(n.GetType()) is not { } i) return [];
+        static string Plain(string s) => s.Replace("_", "").ToLowerInvariant();
+        var f = Array.FindLast(i.AllFields, f => f.Name == name) ?? Array.Find(i.AllFields, f => Plain(f.Name) == Plain(name));
+        return f == null ? [] : [f.Inspect(n, 0)];
+    }
+
     internal static List<Variant> Describe()
     {
         var l = new List<Variant>();

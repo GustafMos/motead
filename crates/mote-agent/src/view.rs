@@ -200,7 +200,7 @@ fn tree(s: &mut Session, a: &Args) -> Result<Reply, String> {
 /// One property or script field with everything known about it.
 fn property(s: &mut Session, id: NodeId, name: &str) -> Result<Reply, String> {
     let w = &s.game.world;
-    let private = || w.host()?.state(w, id).into_iter().find(|f| f.0 == name).map(|f| f.1);
+    let private = || w.host()?.field(w, id, name);
     let v = w.get(id, name).or_else(private).ok_or_else(|| format!("{} has no property or script field `{name}`; `inspect node={}` lists them", show::name(w, id), show::name(w, id)))?;
     let n = w.node(id);
     let mut out = format!("{}.{name} = ", show::name(w, id));

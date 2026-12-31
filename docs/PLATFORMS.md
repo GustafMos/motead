@@ -72,7 +72,11 @@ game goes on where it was, and when ticks take longer than they last it slows do
 behind. F11 and Alt+Enter switch full screen, and so does a game with `Engine.SwitchFullscreen()`; the next
 start remembers it. The class `Display` has the rest of a settings page: `Screens()`, `SetScreen(name)`, `SetFullscreen(on)`,
 `SetVsync(on)` and `SetMaxFps(limit)`, all kept by the player in `window.txt` beside the user data. When the chosen screen
-is unplugged the window opens on another one, and the choice stays. `fullscreen = true` under `[window]` begins with it. A window opens at the design size,
+is unplugged the window opens on another one, and the choice stays. `fullscreen = true` under `[window]` begins with it, and
+`max_fps = 60` with a limit, 0 for none: a fast screen of 120 Hz otherwise makes a computer draw, and heat, twice as much. While a
+laptop runs on its battery there are at most 30 pictures a second and 3D is drawn at least two levels lower, unless the player
+switches that off with `SetBatterySaver(false)`; `OnBattery()` tells. A game that is paused under a menu can call
+`SetStill(true)`: the 3D picture behind is then kept and only the interface drawn, until it goes on or the camera moves. A window opens at the design size,
 enlarged by whole steps for pixel art. Losing the focus releases all keys; a minimised game goes on without drawing.
 
 `title` under `[window]` names a build apart from the others, such as `title = "My Game v2"`: the window, the program's

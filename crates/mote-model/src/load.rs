@@ -192,6 +192,7 @@ fn parse(src: &dyn AssetSource, path: &str, bytes: &[u8], extras: bool) -> Resul
                 name: n.name().map_or_else(|| format!("node{}", n.index()), str::to_string),
                 parent: parents[n.index()],
                 rest: Trs { t: t.into(), r: glam::Quat::from_array(r).normalize(), s: s.into() },
+                spread: n.extras().as_ref().and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok()?["spread"].as_f64()).map_or(0.0, |s| s.clamp(-0.5, 0.5) as f32),
                 mesh: n.mesh().map(|m| m.index()),
                 skin: n.skin().map(|s| s.index()),
             }

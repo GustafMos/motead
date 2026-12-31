@@ -24,6 +24,12 @@ pub struct Display {
     pub vsync: bool,
     /// The most pictures a second, 0 without a limit.
     pub max_fps: u32,
+    /// Draw less while the computer runs on its battery.
+    pub saver: bool,
+    /// It does now. False where nobody can tell.
+    pub battery: bool,
+    /// A page lies over the game, so while it is paused the 3D picture behind may stay as it is. Not kept by the player.
+    pub still: bool,
     /// The game changed something above that the window does not follow yet.
     pub asked: bool,
     /// The game wants to know which screens there are now.
@@ -32,7 +38,7 @@ pub struct Display {
 
 impl Default for Display {
     fn default() -> Self {
-        Display { screens: vec![], screen: String::new(), fullscreen: false, vsync: true, max_fps: 0, asked: false, look: false }
+        Display { screens: vec![], screen: String::new(), fullscreen: false, vsync: true, max_fps: 0, saver: true, battery: false, still: false, asked: false, look: false }
     }
 }
 
@@ -53,8 +59,10 @@ impl Display {
         if !self.vsync {
             out += "vsync=off\n";
         }
-        if self.max_fps > 0 {
-            out += &format!("max_fps={}\n", self.max_fps);
+        // Also 0, because the game may have a limit of its own that somebody took away.
+        out += &format!("max_fps={}\n", self.max_fps);
+        if !self.saver {
+            out += "battery_saver=off\n";
         }
         out
     }
@@ -68,10 +76,25 @@ impl Display {
                 Some(("screen", name)) => self.screen = name.into(),
                 Some(("vsync", v)) => self.vsync = v != "off",
                 Some(("max_fps", n)) => self.max_fps = n.parse().map_or(0, limit),
+                Some(("battery_saver", v)) => self.saver = v != "off",
                 _ => {}
             }
         }
     }
+
+    /// Is less drawn now, because of the battery?
+    pub fn saves(&self) -> bool {
+        self.saver && self.battery
+    }
+    /// The most pictures a second at this moment, 0 without a limit.
+    pub fn most(&self) -> u32 {
+        match (self.saves(), self.max_fps) {
+            (false, n) => n,
+            (true, 0) => Self::SAVED_FPS,
+            (true, n) => n.min(Self::SAVED_FPS),
+        }
+    }
+    const SAVED_FPS: u32 = 30;
 }
 
 /// Below 20 pictures a second nobody could reach the settings again.
@@ -85,7 +108,7 @@ mod tests {
 
     #[test]
     fn what_was_chosen_is_read_again() {
-        let d = Display { screen: r"\\.\DISPLAY2".into(), fullscreen: true, vsync: false, max_fps: 60, ..Default::default() };
+        let d = Display { screen: r"\\.\DISPLAY2".into(), fullscreen: true, vsync: false, max_fps: 60, saver: false, ..Default::default() };
         let mut back = Display::default();
         back.read(&d.write());
         assert_eq!(back, d);
@@ -95,5 +118,21 @@ mod tests {
         assert!(old.fullscreen && old.vsync && old.screen.is_empty());
         old.read("window\nmax_fps=many\n\0\nmax_fps=1");
         assert!(!old.fullscreen && old.max_fps == 20);
+        // Somebody took away the limit that a game has by itself.
+        let mut free = Display { max_fps: 60, ..Default::default() };
+        free.read(&Display::default().write());
+        assert_eq!(free.max_fps, 0);
+    }
+
+    #[test]
+    fn a_battery_gets_fewer_pictures() {
+        let mut d = Display { max_fps: 60, ..Default::default() };
+        assert_eq!((d.saves(), d.most()), (false, 60));
+        d.battery = true;
+        assert_eq!((d.saves(), d.most()), (true, 30));
+        d.max_fps = 0;
+        assert_eq!(d.most(), 30);
+        d.saver = false;
+        assert_eq!((d.saves(), d.most()), (false, 0));
     }
 }

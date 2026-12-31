@@ -82,6 +82,7 @@ public static unsafe class Host
             case ScriptOp.Get: { var id = i.Get<ulong>(); o.Value(Scripts.Get(id, i.GetStr())); break; }
             case ScriptOp.Set: { var id = i.Get<ulong>(); var f = i.GetStr(); Scripts.Set(id, f, i.GetValue()); break; }
             case ScriptOp.State: o.Value(Scripts.State(i.Get<ulong>())); break;
+            case ScriptOp.Field: { var id = i.Get<ulong>(); o.Value(Scripts.Field(id, i.GetStr())); break; }
             case ScriptOp.Save: Saver.Save(o, i.Get<bool>()); break;
             case ScriptOp.Load: LoadState(i, false); break;
             case ScriptOp.LoadShared: LoadState(i, true); break;
