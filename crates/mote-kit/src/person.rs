@@ -663,6 +663,18 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // Also where the shirt swells into the sleeve, it stays clearly below the waistcoat.
         if waistcoat { trunk.max((vest_shape(q) - (vest_loose - 0.008) * u).min(-vest_cut(q))) } else { trunk }
     };
+    let coat = k.coat > 0.0;
+    let thick = if coat { 0.024 } else { 0.019 };
+    // Below the waist it goes round the widest of hips and seat too, or trousers come through at the hem.
+    let jacket_f = move |q: Vec3| {
+        let d = jacket_shape(q) - thick * u;
+        if q.y < waist && q.x.abs() < xh { joined(d, legs_shape(q) - (thick + 0.002) * u, 0.02 * u) } else { d }
+    };
+    // An open front: how far a place lies inside the V that ends at `from`.
+    let open = move |q: Vec3, from: f32, slope: f32| if q.z > neck.z - 0.02 * u { (q.y - from) * slope - q.x.abs() } else { -0.2 };
+    // Where the jacket opens.
+    let from = if k.belt.is_some() { chest.y + 0.06 * u } else if coat { chest.y + 0.0 } else { waist + 0.13 * u };
+    let steep = if coat || k.belt.is_some() { 0.36 } else { 0.27 };
     // A collar: a band round the neck, and over it two leaves that fold down from its upper edge, meet at the throat and
     // run out into points.
     let shirt_collar = move |q: Vec3| {
@@ -675,7 +687,9 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let low = -0.014 * u - 0.040 * u * front * (x / (0.046 * u)).min(1.0) * ((0.078 * u - x) / (0.028 * u)).clamp(0.0, 1.0);
         let gap = if q.z > neck.z { 0.002 * u + (0.012 * u - high).max(0.0) * 0.42 - x } else { -1.0 };
         let leaf = (on - (0.0175 + 0.004 * step_at(0.01 * u, -0.02 * u, high)) * u).max(high - top).max(low - high).max(gap);
-        band.min(leaf).max((q - nape - up_neck * high).length() - (0.080 + 0.030 * front) * u)
+        let collar = band.min(leaf).max((q - nape - up_neck * high).length() - (0.080 + 0.030 * front) * u);
+        // Beside the opening of a jacket it stays under it.
+        if has_jacket { collar.max((jacket_f(q) + 0.004 * u).min(-open(q, from, steep))) } else { collar }
     };
     let around_neck = (nape - vec3(0.17, 0.12, 0.15) * u, nape + vec3(0.17, 0.10, 0.17) * u);
     let shirt_piece = pieces.len();
@@ -694,13 +708,11 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             let on_knot = bump(q.y, knot, 0.015 * u);
             let wide = 0.0125 * u + 0.014 * u * ((knot - q.y) / (knot - low)).clamp(0.0, 1.0) + 0.006 * u * on_knot;
             let on = vest_shape(q).min(s1.at(q));
-            (on - (0.0130 + 0.009 * on_knot) * u).max(q.x.abs() - wide).max(q.y - knot - 0.020 * u).max(low - q.y).max(neck.z - q.z)
+            (on - (if k.triangles < 4000 { 0.021 } else { 0.0145 } + 0.009 * on_knot) * u).max(q.x.abs() - wide).max(q.y - knot - 0.020 * u).max(low - q.y).max(neck.z - q.z)
         };
         bands.push(pieces.len());
         pieces.push(Piece { f: Box::new(f), lo: vec3(-0.05 * u, low - 0.02 * u, neck.z - 0.02 * u), hi: vec3(0.05 * u, nape.y + 0.02 * u, thi.z), step: step * 0.5, color: c, paint: plain(), hang: Hang::Skin(6) });
     }
-    // An open front: how far a place lies inside the V that ends at `from`.
-    let open = move |q: Vec3, from: f32, slope: f32| if q.z > neck.z - 0.02 * u { (q.y - from) * slope - q.x.abs() } else { -0.2 };
     let mut vest_piece = usize::MAX;
     if let Some(c) = &k.vest {
         vest_piece = pieces.len();
@@ -712,17 +724,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             hang: Hang::Skin(6),
         });
     }
-    let coat = k.coat > 0.0;
-    let thick = if coat { 0.024 } else { 0.019 };
-    // Below the waist it goes round the widest of hips and seat too, or trousers come through at the hem.
-    let jacket_f = move |q: Vec3| {
-        let d = jacket_shape(q) - thick * u;
-        if q.y < waist && q.x.abs() < xh { joined(d, legs_shape(q) - (thick + 0.002) * u, 0.02 * u) } else { d }
-    };
     if has_jacket {
         let low = if coat { hips.y + 0.02 * u } else { hips.y - 0.07 * u };
-        let from = if k.belt.is_some() { chest.y + 0.06 * u } else if coat { chest.y + 0.0 } else { waist + 0.13 * u };
-        let slope = if coat || k.belt.is_some() { 0.36 } else { 0.27 };
         let hem = hips.y + (knee - hips.y) * k.coat;
         let drape = coat.then(|| std::rc::Rc::new(Drape::new(&move |q| jacket_f(q).max(q.x.abs() - xh), waist + 0.02 * u, hem.max(0.03 * u), hips.z, far, 0.10)));
         let s = seed as f32 * 1.7;
@@ -730,7 +733,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let (belted, vested) = (k.belt.is_some(), k.vest.is_some());
         let under = under.clone();
         let f = move |q: Vec3| {
-            let out = open(q, from, slope);
+            let out = open(q, from, steep);
             // Lapels lie along the opening, a collar round the neck.
             let lapel = if q.z > neck.z - 0.03 * u && q.y > from - 0.01 * u { 0.0100 * step_at(-0.066 * u, -0.056 * u, out - 0.018 * u * step_at(chest.y - 0.02 * u, chest.y + 0.08 * u, q.y)) * step_at(nape.y + 0.02 * u, nape.y - 0.05 * u, q.y) } else { 0.0 };
             let sl = sleeve(q, 1.9);
@@ -750,7 +753,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             f: Box::new(move |q| {
                 let high = (q - nape).dot(up_neck);
                 let lean = 0.012 * step_at(0.025 * u, -0.03 * u, high);
-                (jacket_f(q) - (0.007 + lean) * u).max(high - 0.020 * u).max(-0.07 * u - high).max((q - nape - up_neck * high).length() - 0.102 * u).max(open(q, from, slope) + 0.004 * u).max(nape.y - 0.075 * u - q.y).max(q.x.abs() - 0.12 * u)
+                (jacket_f(q) - (0.007 + lean) * u).max(high - 0.020 * u).max(-0.07 * u - high).max((q - nape - up_neck * high).length() - 0.102 * u).max(open(q, from, steep) + 0.004 * u).max(nape.y - 0.075 * u - q.y).max(q.x.abs() - 0.12 * u)
             }),
             lo: around_neck.0, hi: around_neck.1, step: step * if k.triangles >= 10000 { 0.45 } else { 0.6 }, color: jacket * 0.92, paint: plain(), hang: Hang::Skin(6),
         });
@@ -2133,7 +2136,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             // A shirt ends right under a waistcoat and inside a sleeve: a bent back or arm would push it through.
             // Of a waistcoat below a jacket one only sees what the open front shows.
             || g == vest_piece && has_jacket && [-0.02, 0.02].iter().all(|x| below(along_cloth(p, *x, 0.0, g), 0.003 * u, g, &bands))
-            || g == shirt_piece && if has_jacket { p.x.abs() > edge } else { k.vest.is_some() && p.y < chest.y } && [(-0.03, 0.0), (0.0, 0.0), (0.03, 0.0), (0.0, if has_jacket { 0.0 } else { 0.05 })].iter().all(|&(x, y)| below(along_cloth(p, x, y, g), 0.003 * u, g, &bands))).collect();
+            || g == shirt_piece && (has_jacket || k.vest.is_some() && p.y < chest.y) && [(-0.03, 0.0), (0.0, 0.0), (0.03, 0.0), (0.0, if has_jacket { 0.0 } else { 0.05 })].iter().all(|&(x, y)| below(along_cloth(p, x, y, g), 0.003 * u, g, &bands))).collect();
         for (i, &p) in points.iter().enumerate() {
             let n = normals[i];
             let mut c = piece.color * (piece.paint)(p) * (0.94 + 0.12 * fine.at(p.x + p.z + 7.0, p.y + 7.0));
