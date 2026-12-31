@@ -115,6 +115,8 @@ fn hands_stay_closed_around_what_they_hold() {
     cast.close(4, &mut walks);
     assert!(between(&walks).abs_diff_eq(held, 1e-4) && m(&walks, upper) == m(&open, upper));
     assert!(!between(&open).abs_diff_eq(held, 1e-3));
+    cast.hold(&json(r#"{"ArmR": {"move": "wave", "look": 4, "look_mask": 12}}"#));
+    assert_eq!([1, 4, 5, 8, 12].map(|look| cast.holds(look) != 0), [false, true, true, false, false], "with a mask the bits are one number");
 }
 
 /// Of walk, trot and run the one shows whose own speed is nearest.
