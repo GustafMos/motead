@@ -796,6 +796,13 @@ fn a_crowd_of_models_looks_like_single_ones() {
     crowd.w.set(robots, "close_pixels", 1.into()).unwrap();
     assert!(crowd.draw().rgba == b.rgba);
     assert!(crowd.problems().is_empty());
+    // And the one for a face near the lens, also for one that has no shapes to move.
+    crowd.w.set(robots, "portrait_model", "robot.glb".into()).unwrap();
+    crowd.w.set(robots, "portrait_pixels", 1.into()).unwrap();
+    crowd.w.call_global("crowd.feel", &[ids[0].clone(), "glad".into()]).unwrap();
+    assert!(crowd.draw().rgba == b.rgba);
+    assert!(crowd.problems().is_empty());
+    crowd.w.set(robots, "portrait_model", "".into()).unwrap();
     // A file that is not there is told, and the usual model stays.
     crowd.w.set(robots, "close_model", "other.glb".into()).unwrap();
     crowd.draw();

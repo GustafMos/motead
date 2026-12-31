@@ -32,8 +32,18 @@ pub struct SkinVertex {
 /// Offsets added to the vertices by one morph target at weight 1.
 #[derive(Clone, Debug, Default)]
 pub struct Morph {
+    /// The vertices it moves; `positions` and `normals` are theirs, in the same order.
+    pub points: Vec<u32>,
     pub positions: Vec<Vec3>,
     pub normals: Vec<Vec3>,
+}
+
+impl Morph {
+    /// From offsets of all vertices, most of which stay where they are.
+    pub fn new(positions: &[Vec3], normals: &[Vec3]) -> Morph {
+        let points: Vec<u32> = (0..positions.len()).filter(|&i| positions[i] != Vec3::ZERO || normals[i] != Vec3::ZERO).map(|i| i as u32).collect();
+        Morph { positions: points.iter().map(|&i| positions[i as usize]).collect(), normals: points.iter().map(|&i| normals[i as usize]).collect(), points }
+    }
 }
 
 #[derive(Clone, Debug, Default)]

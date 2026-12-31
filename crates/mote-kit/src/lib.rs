@@ -15,6 +15,7 @@ mod near;
 mod net;
 mod paint;
 mod person;
+mod portrait;
 mod roof;
 mod rubble;
 mod simplify;

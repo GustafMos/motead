@@ -394,6 +394,16 @@ fn who_stands_with_room_keeps_off_walls_and_each_other() {
 }
 
 #[test]
+fn a_mood_has_to_be_known() {
+    let mut w = world();
+    let id = call(&mut w, "add", &[v(1.5, 1.5)]);
+    call(&mut w, "feel", &[id.clone(), "glad".into(), 0.5.into()]);
+    call(&mut w, "feel", &[id.clone(), "calm".into()]);
+    let e = w.call_global("crowd.feel", &[id, "gald".into()]).unwrap_err();
+    assert!(e.to_string().contains("afraid"), "the error names the moods: {e}");
+}
+
+#[test]
 fn hands_and_eyes_are_kept_until_they_let_go() {
     use mote_core::draw::{TouchOn, Watch};
     let mut w = world();

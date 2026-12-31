@@ -100,6 +100,9 @@ pub struct Agents {
     /// again as long as it holds.
     #[serde(skip)]
     pub room: BTreeMap<Id, f32>,
+    /// What faces show, see `crowd.feel`. Not saved either.
+    #[serde(skip)]
+    pub feelings: BTreeMap<Id, mote_core::draw::Feeling>,
     /// By unit and hand, 0 the left one. Saved apart like the flights.
     #[serde(skip)]
     pub touches: BTreeMap<(Id, u8), Touch>,
@@ -190,6 +193,7 @@ impl Agents {
         }
         self.slots[slot(id)] = None;
         self.room.remove(&id);
+        self.feelings.remove(&id);
         self.watches.retain(|k, t| *k != id && *t != mote_core::draw::Watch::Unit(id));
         self.touches.retain(|k, t| k.0 != id && !matches!(&t.on, On::Unit(o, _) if *o == id));
         self.free.push(slot(id) as u32);

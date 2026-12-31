@@ -472,7 +472,7 @@ impl View {
         }
         self.choose(land, felled, part, detail, eye);
         let on_isle = |k: Key| { let m = DVec2::new(k.1 as f64 + 0.5, k.2 as f64 + 0.5) * k.0 as f64; land.relief.isles.iter().any(|i| i.touches(m, m)) as u8 as f32 };
-        let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, on_isle(k), 0.0], id: 0, look: 0, pose_age: f32::INFINITY }, solid: None, era: 0 };
+        let made = |mesh: &Arc<Mesh>, k: Key| Made { mesh: mesh.clone(), at: Placed { position: Vec3::new((k.1 * k.0) as f32, 0.0, (k.2 * k.0) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [k.0 as f32 / CELLS as f32, 0.0, on_isle(k), 0.0], id: 0, look: 0, pose_age: f32::INFINITY, feeling: Default::default() }, solid: None, era: 0 };
         let close = |k: &Key, t: &Tile| k.0 <= MODELED && t.away(*k, eye) < MODELS * wide;
         if part == "near_houses" {
             let Some(models) = &self.models else { return };
@@ -485,7 +485,7 @@ impl View {
                     }
                     let (color, tone) = walls(&land.recipe.houses[h.kind], &mut looks(h));
                     let color = (mote_core::value::parse_color(color).unwrap_or(Vec4::ONE) * tone.sqrt()).with_w(1.0);
-                    let at = Placed { position: Vec3::new(h.at.x as f32, h.y, h.at.y as f32), yaw: h.quarter as f32 * std::f32::consts::FRAC_PI_2, scale: 1.0, color, custom: [self.worn.get(&i).map_or(0.0, |w| *w as f32 / 255.0), 0.0, 0.0, 0.0], id: i as i64, look: 0, pose_age: f32::INFINITY };
+                    let at = Placed { position: Vec3::new(h.at.x as f32, h.y, h.at.y as f32), yaw: h.quarter as f32 * std::f32::consts::FRAC_PI_2, scale: 1.0, color, custom: [self.worn.get(&i).map_or(0.0, |w| *w as f32 / 255.0), 0.0, 0.0, 0.0], id: i as i64, look: 0, pose_age: f32::INFINITY, feeling: Default::default() };
                     let r = &land.recipe.houses[h.kind];
                     // The whole house at once, with the first of its meshes.
                     let mut solid = r.solid.map(|high| [Vec3::new(-r.width / 2.0, 0.0, -r.depth / 2.0), Vec3::new(r.width / 2.0, high, r.depth / 2.0)]);
@@ -588,7 +588,7 @@ impl View {
                 self.turf.insert(k, turf(land, corner, TURF as f64, &self.mown).done());
             }
             let Some(mesh) = &self.turf[&k] else { continue };
-            let at = Placed { position: Vec3::new((k.0 * TURF) as f32, 0.0, (k.1 * TURF) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [0.0, TURF_REACH, 0.0, 0.0], id: 0, look: 0, pose_age: f32::INFINITY };
+            let at = Placed { position: Vec3::new((k.0 * TURF) as f32, 0.0, (k.1 * TURF) as f32), yaw: 0.0, scale: 1.0, color: Vec4::ONE, custom: [0.0, TURF_REACH, 0.0, 0.0], id: 0, look: 0, pose_age: f32::INFINITY, feeling: Default::default() };
             out.push(Made { mesh: mesh.clone(), at, solid: None, era: 0 });
         }
     }
@@ -2628,7 +2628,7 @@ fn woods(land: &Land, felled: &BTreeSet<i64>, mown: &[crate::draw::Mown], k: Key
                 kind.height * smoothstep(2.0, 6.0, near) * (0.24 + (t.id * 31 % 101) as f32 / 101.0 * 0.2)
             } else { 0.0 };
             let tone = 0.85 + (t.id * 7919 % 97) as f32 / 97.0 * 0.15;
-            (t.kind * SHAPES + (t.id % SHAPES as i64) as usize, Placed { position: Vec3::new(t.at.x as f32, t.y, t.at.y as f32), yaw: t.turn.to_radians(), scale: t.size, color: Vec4::new(tone, 1.0, tone * 0.95, 1.0), custom: [0.0, bare, 0.0, (t.id % 1000) as f32 / 1000.0], id: 0, look: 0, pose_age: f32::INFINITY })
+            (t.kind * SHAPES + (t.id % SHAPES as i64) as usize, Placed { position: Vec3::new(t.at.x as f32, t.y, t.at.y as f32), yaw: t.turn.to_radians(), scale: t.size, color: Vec4::new(tone, 1.0, tone * 0.95, 1.0), custom: [0.0, bare, 0.0, (t.id % 1000) as f32 / 1000.0], id: 0, look: 0, pose_age: f32::INFINITY, feeling: Default::default() })
         }).collect();
         let mut b = Build::default();
         let s = land.surface(corner - 2.0, k.0 as f64 / 32.0, 35, For::Sight);

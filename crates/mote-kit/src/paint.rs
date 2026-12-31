@@ -69,6 +69,8 @@ impl Painted {
         let m = (self.metal * 255.0) as u8;
         self.jpg(self.rough.iter().flat_map(|r| [255, (r.clamp(0.0, 1.0) * 255.0) as u8, m]).collect(), 85)
     }
+    /// A picture of this size with three bytes for every pixel.
+    pub fn pixels(&self, px: Vec<u8>) -> (Vec<u8>, &'static str) { self.jpg(px, 90) }
     fn jpg(&self, px: Vec<u8>, quality: u8) -> (Vec<u8>, &'static str) {
         let mut out = vec![];
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).write_image(&px, self.w as u32, self.h as u32, image::ExtendedColorType::Rgb8).expect("sizes fit");
