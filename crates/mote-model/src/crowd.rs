@@ -299,6 +299,11 @@ impl Cast {
         self.grips.iter().enumerate().filter(|(_, g)| g.holds(look)).fold(0, |all, (i, _)| all | 1 << (i % 64))
     }
 
+    /// Whether the hand with this joint is closed around something, for a unit with this look.
+    pub fn is_closed(&self, look: i64, joint: usize) -> bool {
+        self.grips.iter().any(|g| g.hand == joint * 3 && g.holds(look))
+    }
+
     /// Closes the hands of a unit with this look.
     pub fn close(&self, look: i64, joints: &mut [[f32; 4]]) {
         for g in self.grips.iter().filter(|g| g.holds(look)) {

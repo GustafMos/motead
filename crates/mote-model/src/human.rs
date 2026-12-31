@@ -536,6 +536,11 @@ impl Human {
         Some(want)
     }
 
+    /// From a way in the T-pose to the same one on a bone that stands as `now`.
+    pub(crate) fn from_tee(&self, bone: usize, now: &Mat4, way: Vec3) -> Vec3 {
+        rotation(now) * (self.tee[bone].conjugate() * way)
+    }
+
     /// Model node of a bone by Godot's name.
     pub fn bone(&self, name: &str) -> Option<usize> {
         BONES.iter().position(|b| *b == name).and_then(|b| self.bones[b])

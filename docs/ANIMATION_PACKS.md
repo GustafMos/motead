@@ -61,8 +61,8 @@ body.SpeedScale = Velocity.Length() / (float)walk["speed"];
 ## Limits
 
 - Only the body moves: no faces, and no weapons or props that the pack animates.
-- Hands do not reach for the same point on a body of other proportions, and a big head can be in the
-  way of a sword. There is no inverse kinematics.
+- Hands of a move do not reach for the same point on a body of other proportions, and a big head can be in the
+  way of a sword. People of a crowd can be told what their hands lie on (`HANDS.md`).
 - Feet can slide or sink a little when the legs differ much from those of the pack.
 - `MultiMeshInstance3D` draws no moves.
 - glTF files with `EXT_meshopt_compression` cannot be read.

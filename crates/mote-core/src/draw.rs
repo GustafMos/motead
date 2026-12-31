@@ -254,6 +254,51 @@ pub struct Feeling {
     pub talks: bool,
 }
 
+/// The hands of people, by the names of their bones.
+pub const HANDS: [&str; 2] = ["LeftHand", "RightHand"];
+/// Places on a body that a hand can be laid on; those with `true` are there twice, as `LeftWaist` and `RightWaist`.
+pub const BODY_PLACES: &[(&str, bool)] = &[
+    ("Waist", true), ("Hip", true), ("Ribs", true), ("Shoulder", true), ("ShoulderBlade", true), ("UpperArm", true), ("Forearm", true), ("Thigh", true), ("Knee", true), ("Cheek", true),
+    ("Forehead", false), ("Nape", false), ("Chest", false), ("Belly", false), ("Back", false), ("LowerBack", false),
+];
+
+/// Whether there is such a place, or what there is instead.
+pub fn body_place(name: &str) -> Result<(), String> {
+    let plain = name.strip_prefix("Left").or(name.strip_prefix("Right"));
+    if BODY_PLACES.iter().any(|(p, two)| if *two { plain == Some(p) } else { name == *p }) {
+        return Ok(());
+    }
+    let all: Vec<String> = BODY_PLACES.iter().map(|(p, two)| if *two { format!("Left{p}, Right{p}") } else { p.to_string() }).collect();
+    Err(format!("a body has no place `{name}`; there are {}", all.join(", ")))
+}
+
+/// A unit that lays a hand on something. Only the picture shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Touch {
+    pub unit: i64,
+    /// Which of [`HANDS`].
+    pub hand: u8,
+    pub on: TouchOn,
+    /// Where the fingers point: in the world for a point, and as seen from the one who is touched for a unit, x to the left, y
+    /// up, z ahead. Zero leaves it to the arm.
+    pub fingers: glam::Vec3,
+}
+
+/// Whom or what a unit looks at with neck and head. Only the picture shows it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Watch {
+    Unit(i64),
+    Point(glam::Vec3),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TouchOn {
+    /// A place on the body of another one, see [`BODY_PLACES`].
+    Unit(i64, Arc<str>),
+    /// A point of the world, and the way out of the surface there.
+    Point(glam::Vec3, glam::Vec3),
+}
+
 /// Whether a `CrowdInstance3D` with this `look` and `look_mask` draws a unit with the look `unit`.
 pub fn shares_look(unit: i64, look: i64, mask: i64) -> bool {
     if mask == 0 { unit & look != 0 } else { unit & mask == look & mask }

@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use crate::field::Fields;
 use crate::grid::{breakable, on_level, passes, way, Cell, Grid};
-use mote_core::glam::{DVec2, Vec2, Vec4};
+use mote_core::glam::{DVec2, Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
 /// Slot and generation in one number, so a dead unit's id is never taken for a new one.
@@ -103,6 +103,29 @@ pub struct Agents {
     /// What faces show, see `crowd.feel`. Not saved either.
     #[serde(skip)]
     pub feelings: BTreeMap<Id, mote_core::draw::Feeling>,
+    /// By unit and hand, 0 the left one. Saved apart like the flights.
+    #[serde(skip)]
+    pub touches: BTreeMap<(Id, u8), Touch>,
+    /// Whom or what units look at. Not saved: a game says it again as it goes on.
+    #[serde(skip)]
+    pub watches: BTreeMap<Id, mote_core::draw::Watch>,
+    /// Who looks somewhere in this tick while they walk, see `crowd.face`. The step empties it.
+    #[serde(skip)]
+    pub faces: BTreeMap<Id, Vec2>,
+}
+
+/// What a hand of a unit lies on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Touch {
+    pub on: On,
+    pub fingers: Vec3,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum On {
+    Unit(Id, String),
+    /// A point of the world now and a tick ago, and the way out of the surface.
+    Point { at: Vec3, before: Vec3, out: Vec3 },
 }
 
 /// Ids fit into 31 bits, because scripts hold them as `int`.
@@ -171,6 +194,8 @@ impl Agents {
         self.slots[slot(id)] = None;
         self.room.remove(&id);
         self.feelings.remove(&id);
+        self.watches.retain(|k, t| *k != id && *t != mote_core::draw::Watch::Unit(id));
+        self.touches.retain(|k, t| k.0 != id && !matches!(&t.on, On::Unit(o, _) if *o == id));
         self.free.push(slot(id) as u32);
         true
     }
@@ -307,6 +332,11 @@ fn fly(agents: &mut Agents, grid: &Grid, dt: f32) {
 pub fn tick(agents: &mut Agents, grid: &Grid, fields: &mut Fields, near: &mut Hash, dt: f32) {
     agents.tick += 1;
     let now = agents.tick;
+    for t in agents.touches.values_mut() {
+        if let On::Point { at, before, .. } = &mut t.on {
+            *before = *at;
+        }
+    }
     fly(agents, grid, dt);
 
     // Orders into a wanted velocity.
@@ -479,9 +509,10 @@ pub fn tick(agents: &mut Agents, grid: &Grid, fields: &mut Fields, near: &mut Ha
             a.height = h;
         }
         if wants[s] != Vec2::ZERO {
-            turn(a, if a.velocity.length_squared() > 0.04 { a.velocity } else { wants[s] }, dt);
+            turn(a, if let Some(to) = agents.faces.get(&a.id) { *to } else if a.velocity.length_squared() > 0.04 { a.velocity } else { wants[s] }, dt);
         }
     }
+    agents.faces.clear();
 }
 
 /// Turn towards a direction. Yaw 0 looks along -z, as nodes do.

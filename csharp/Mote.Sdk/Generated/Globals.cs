@@ -69,8 +69,8 @@ public static partial class Crowd
     public static int Count(int teams = -1) { using var c = new Call("crowd.count"u8, 1); c.Add(teams); return c.Int(); }
     /// <summary>Length of the walk between two points, or -1 when there is no way.</summary>
     public static float Distance(Vector3 from, Vector3 to, bool breaks = false) { using var c = new Call("crowd.distance"u8, 3); c.Add(from); c.Add(to); c.Add(breaks); return c.Float(); }
-    /// <summary>Turn a standing unit towards a point, by the usual turning speed. Call it each tick.</summary>
-    public static void Face(int id, Vector3 point) { using var c = new Call("crowd.face"u8, 2); c.Add(id); c.Add(point); c.Run(); }
+    /// <summary>Turn a standing unit towards a point, by the usual turning speed. Call it each tick. With <c>walking</c> it goes on looking there while it walks elsewhere, backwards for example.</summary>
+    public static void Face(int id, Vector3 point, bool walking = false) { using var c = new Call("crowd.face"u8, 3); c.Add(id); c.Add(point); c.Add(walking); c.Run(); }
     /// <summary>What a face shows to a camera close by, see <c>portrait_model</c> of <c>CrowdInstance3D</c>: <c>calm</c>, <c>glad</c>, <c>sad</c>, <c>afraid</c>, <c>angry</c>, <c>disgusted</c>, <c>pain</c>, <c>surprised</c>, <c>tired</c>, <c>thinking</c>, <c>shouting</c>, <c>asleep</c>, <c>dead</c> or <c>wild</c>. It stays until something else is said and comes on softly. <c>talks</c> moves the mouth as in speech. Blinking and glances come by themselves. Not part of saved games, so say it again after a load.</summary>
     public static void Feel(int id, string mood, double strength = 1, bool talks = false) { using var c = new Call("crowd.feel"u8, 4); c.Add(id); c.Add(mood); c.Add(strength); c.Add(talks); c.Run(); }
     /// <summary>Ground at a point; empty where none is loaded.</summary>
@@ -79,6 +79,8 @@ public static partial class Crowd
     public static float Height(Vector3 point) { using var c = new Call("crowd.height"u8, 1); c.Add(point); return c.Float(); }
     /// <summary>Floor above the ground, in rows as for <c>set_cells</c>; a space is a hole. <c>corner.y</c> is the height of the ground that the house stands on, <c>rise</c> how far this floor is above it. Stairs are a level of their own between two storeys: <c>rise</c> is then that of the first cell, and <c>slope</c> the metres gained with each metre along x and z. <c>link</c> joins levels. <c>level</c> 1..40, the higher one above.</summary>
     public static void LayFloor(Vector3 corner, List<string> rows, int level, double rise, Vector3? slope = null) { using var c = new Call("crowd.lay_floor"u8, 5); c.Add(corner); c.Add(Variant.FromList(rows)); c.Add(level); c.Add(rise); c.Add(slope ?? new Vector3(0f, 0f, 0f)); c.Run(); }
+    /// <summary>Take one hand off again, or both.</summary>
+    public static void LetGo(int id, string hand = "") { using var c = new Call("crowd.let_go"u8, 2); c.Add(id); c.Add(hand); c.Run(); }
     /// <summary>The level each unit is on: 0 the ground, others as laid with <c>lay_floor</c>.</summary>
     public static List<Variant> Levels(List<int> ids) { using var c = new Call("crowd.levels"u8, 1); c.Add(Variant.FromList(ids)); return c.Run().ToList<Variant>(); }
     /// <summary>Units may step between two cells side by side on two levels, both ways: from the floor onto stairs. One link for each cell.</summary>
@@ -97,6 +99,8 @@ public static partial class Crowd
     public static Vector3 Position(int id) { using var c = new Call("crowd.position"u8, 1); c.Add(id); return c.Vec3(); }
     /// <summary>Where many units are, in the same order. Much faster than asking for each.</summary>
     public static List<Vector3> Positions(List<int> ids) { using var c = new Call("crowd.positions"u8, 1); c.Add(Variant.FromList(ids)); return c.Run().ToList<Vector3>(); }
+    /// <summary>Lay a hand on a point of the world, until <c>let_go</c>; <c>out</c> is the way out of the surface there. For what moves call it each tick. <c>fingers</c> is the way they point; without it they go on from the arm.</summary>
+    public static void Reach(int id, string hand, Vector3 point, Vector3 @out, Vector3? fingers = null) { using var c = new Call("crowd.reach"u8, 5); c.Add(id); c.Add(hand); c.Add(point); c.Add(@out); c.Add(fingers ?? new Vector3(0f, 0f, 0f)); c.Run(); }
     /// <summary>Remove a unit; false when it is gone already.</summary>
     public static bool Remove(int id) { using var c = new Call("crowd.remove"u8, 1); c.Add(id); return c.Bool(); }
     /// <summary>Change the ground of one square metre.</summary>
@@ -129,12 +133,20 @@ public static partial class Crowd
     public static void Stop(int id) { using var c = new Call("crowd.stop"u8, 1); c.Add(id); c.Run(); }
     /// <summary>Throw a unit, also a ghost, through the air, by a blast for example, or let it fall from <c>up</c> metres above where it is. Walls stop it. Until it lies still it follows no orders and <c>states</c> has bit 16.</summary>
     public static void Throw(int id, Vector3 velocity, double up = 0) { using var c = new Call("crowd.throw"u8, 3); c.Add(id); c.Add(velocity); c.Add(up); c.Run(); }
+    /// <summary>Lay a hand on another person, until <c>let_go</c>: <c>Crowd.Touch(him, "RightHand", her, "LeftWaist")</c>. The hand lies on the clothes whatever the sizes of both, the fingers close until they touch, and elbows keep out of bodies, over any move. Places: LeftWaist, LeftHip, LeftRibs, LeftShoulder, LeftShoulderBlade, LeftUpperArm, LeftForearm, LeftThigh, LeftKnee, LeftCheek, the same with Right, and Forehead, Nape, Chest, Belly, Back, LowerBack. <c>Left</c> is that of the other one. Only the picture changes. <c>mote do hands</c> measures it. See HANDS.md.</summary>
+    public static void Touch(int id, string hand, int other, string place, Vector3? fingers = null) { using var c = new Call("crowd.touch"u8, 5); c.Add(id); c.Add(hand); c.Add(other); c.Add(place); c.Add(fingers ?? new Vector3(0f, 0f, 0f)); c.Run(); }
     /// <summary>Forget the ground of an area, in blocks of 32 m. Units there stay where they are.</summary>
     public static void UnloadCells(Vector3 corner, Vector3 size) { using var c = new Call("crowd.unload_cells"u8, 2); c.Add(corner); c.Add(size); c.Run(); }
     /// <summary>Metres a unit has walked by itself; starts again after 4096. Its legs go by it: with <c>together</c> in a move of <c>CrowdInstance3D</c>, that move is <c>walked / (metres of a round * scale of the unit)</c> rounds on. For what moves in step with a unit, such as the horse under a rider; ask in <c>_Process</c>, when units have made their step.</summary>
     public static float Walked(int id) { using var c = new Call("crowd.walked"u8, 1); c.Add(id); return c.Float(); }
     /// <summary>Middle of the wall cell that stops the unit.</summary>
     public static Vector3 WallOf(int id) { using var c = new Call("crowd.wall_of"u8, 1); c.Add(id); return c.Vec3(); }
+    /// <summary>Neck and head turn after another unit, as far as a neck goes and on top of any move, until <c>watch_nothing</c>. What is behind them they leave alone. Only the picture changes, so it may be called from what runs on one computer only, and it is not saved. See HANDS.md.</summary>
+    public static void Watch(int id, int other) { using var c = new Call("crowd.watch"u8, 2); c.Add(id); c.Add(other); c.Run(); }
+    /// <summary>The head goes back to what the move does with it.</summary>
+    public static void WatchNothing(int id) { using var c = new Call("crowd.watch_nothing"u8, 1); c.Add(id); c.Run(); }
+    /// <summary>As <c>watch</c>, for a point of the world.</summary>
+    public static void WatchPoint(int id, Vector3 point) { using var c = new Call("crowd.watch_point"u8, 2); c.Add(id); c.Add(point); c.Run(); }
     /// <summary>Which way a unit looks, in radians, as in <c>carry</c>.</summary>
     public static float Yaw(int id) { using var c = new Call("crowd.yaw"u8, 1); c.Add(id); return c.Float(); }
 }

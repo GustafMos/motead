@@ -53,10 +53,13 @@ pub struct Faces {
     now: HashMap<i64, (Vec<(&'static str, f32)>, f64)>,
     /// Who has one in this picture.
     who: Vec<i64>,
+    /// Whose heads follow somebody, see `crowd.watch`. Their eyes stay there as well, but for small glances.
+    watch: std::collections::HashSet<i64>,
 }
 
 impl Faces {
-    pub fn begin(&mut self) {
+    pub fn begin(&mut self, w: &mote_core::World) {
+        self.watch = w.watches().into_iter().map(|w| w.0).collect();
         let who = std::mem::take(&mut self.who);
         self.now.retain(|id, _| who.contains(id));
     }
@@ -80,7 +83,7 @@ impl Faces {
         }
         held.retain(|h| h.1.abs() > 0.002 || wants(h.0) != 0.0);
         let mut all: HashMap<&str, f32> = held.iter().copied().collect();
-        by_itself(&mut all, id, feeling, time);
+        by_itself(&mut all, id, feeling, time, if self.watch.contains(&id) { 0.3 } else { 1.0 });
         all
     }
 }
@@ -137,7 +140,7 @@ fn blink(id: i64, time: f64, every: f64) -> f32 {
 }
 
 /// What a face does whatever it feels.
-fn by_itself(all: &mut HashMap<&'static str, f32>, id: i64, f: Feeling, time: f64) {
+fn by_itself(all: &mut HashMap<&'static str, f32>, id: i64, f: Feeling, time: f64, roams: f32) {
     let mood = MOODS.get(f.mood as usize).copied().unwrap_or("calm");
     if mood == "dead" {
         return lids(all, 0.0);
@@ -149,7 +152,7 @@ fn by_itself(all: &mut HashMap<&'static str, f32>, id: i64, f: Feeling, time: f6
     let mut add = |name: &'static str, w: f32| *all.entry(name).or_default() += w;
     let (x, y) = glance(id, time);
     // Who is afraid looks about more, who thinks stays with one thing.
-    let lively = match mood { "afraid" => 1.8, "wild" => 0.5, "thinking" => 0.4, _ => 1.0 };
+    let lively = match mood { "afraid" => 1.8, "wild" => 0.5, "thinking" => 0.4, _ => 1.0 } * roams;
     let (x, y) = (x * lively, y * lively);
     add("eyeLookRight", x.max(0.0));
     add("eyeLookLeft", (-x).max(0.0));

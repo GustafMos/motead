@@ -8,7 +8,7 @@ namespace Mote.Interop;
 internal static class Abi
 {
     public const uint Version = 2;
-    public const ulong RegistryHash = 0x7d62f920ac1859ba;
+    public const ulong RegistryHash = 0xad2d5a43d2868696;
 }
 
 internal static class EngineOp

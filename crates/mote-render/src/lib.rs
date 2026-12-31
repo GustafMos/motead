@@ -13,6 +13,7 @@ mod background;
 mod debug;
 mod faces;
 mod gpu;
+mod hands;
 mod interp;
 mod kept;
 mod lens;
@@ -32,6 +33,7 @@ mod timing;
 #[cfg(not(target_arch = "wasm32"))]
 pub use compare::Compared;
 pub use debug::Debug;
+pub use hands::Contact;
 pub use mote_model::Image;
 pub use pass3d::{Recipe, Ways};
 pub use scene2d::Viewport;
@@ -385,6 +387,13 @@ impl Renderer {
         self.viewport
     }
     /// Problems found while drawing, each once. Log them with `World::error`.
+    /// The hands that lay on something in the last picture; measured from the first call on, so call it before and after one.
+    pub fn hands(&mut self) -> Vec<Contact> {
+        let h = &mut self.e.sh.crowds.hands;
+        h.measures = true;
+        h.contacts.clone()
+    }
+
     pub fn take_problems(&mut self) -> Vec<(NodeId, String)> {
         std::mem::take(&mut self.e.sh.problems.new)
     }

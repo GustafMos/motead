@@ -56,6 +56,8 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
   walked, so feet do not slide. A single move, as for pose 2, plays whatever the feet do. It starts when the
   pose is set and stays at its end if it does not loop. `SetPose(id, pose, again: true)` starts it anew.
 - A unit that gets its pose in the tick it is added has always had it: the dead lie there and do not fall.
+- **Hands and heads**: `Touch` lays a hand on another person, `Reach` on a point, `hands` of a held thing on that thing, and
+  `Watch` turns the head after somebody. See `HANDS.md`.
 - **Speed that fits the feet** is found out for people and for animals whose feet touch the ground. If it is
   not, there is an error that says so; give `{"move": "Trot", "speed": 2.5}`.
 - **Slow motion**: legs follow the metres, so a run that was recorded at 5.6 m/s plays at half its speed for people who go
@@ -98,7 +100,7 @@ Crowd.Feel(id, "glad", 0.4, talks: true);
 
 Moods: `calm`, `glad`, `sad`, `afraid`, `angry`, `disgusted`, `pain`, `surprised`, `tired`, `thinking`, `shouting`, `asleep`,
 `dead`, `wild`. A face goes over into a new one in a third of a second. Who blinks when and looks where depends on the unit and the
-time alone, so it needs no saving and is the same on every computer. Moods are not saved: say them again after a load, or
+time alone, so it needs no saving and is the same on every computer. Eyes stay with whom the head follows (`Crowd.Watch`, see [HANDS.md](HANDS.md)). Moods are not saved: say them again after a load, or
 work them out from the state of the game some times a second, which costs nothing for those who are far away.
 
 - A portrait takes about 37 MB on the graphics card. Keep about a dozen and give the oldest back: take it off the node, then `Models.Forget(path)`.
