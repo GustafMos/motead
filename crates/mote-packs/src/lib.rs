@@ -376,7 +376,7 @@ fn fbx(file: &str, data: &[u8]) -> Result<Vec<Clip>, String> {
         let v = |v: ufbx::Vec3| mote_core::glam::Vec3::new(v.x as f32, v.y as f32, v.z as f32);
         Trs { t: v(t.translation), r: r.normalize(), s: v(t.scale) }
     };
-    let nodes: Vec<ModelNode> = s.nodes.iter().map(|n| ModelNode { name: n.element.name.to_string(), parent: n.parent.as_ref().map(|p| p.element.typed_id as usize), rest: trs(resting(n)), mesh: None, skin: None }).collect();
+    let nodes: Vec<ModelNode> = s.nodes.iter().map(|n| ModelNode { name: n.element.name.to_string(), parent: n.parent.as_ref().map(|p| p.element.typed_id as usize), rest: trs(resting(n)), spread: 0.0, mesh: None, skin: None }).collect();
     // Parents come first in ufbx.
     let order: Vec<usize> = (0..nodes.len()).collect();
     let mut rest = vec![mote_core::glam::Mat4::IDENTITY; nodes.len()];

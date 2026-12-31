@@ -336,8 +336,11 @@ impl Human {
         let mut fix = vec![Quat::IDENTITY; BONES.len()];
         for (s, x) in [(0, Vec3::X), (1, Vec3::NEG_X)] {
             let (arm, leg, palm) = (7 + s * ARMS, LEG + s * LEGS, FINGERS + s * HANDS);
-            fix[arm] = dir(arm, arm + 1).map_or(Quat::IDENTITY, |d| arc(d, x));
-            fix[arm + 1] = dir(arm + 1, arm + 2).map_or(fix[arm], |d| arc(d, x));
+            // Straight out, or a little higher for who holds the arms away from a wide body.
+            let away = bones[arm].map_or(0.0, |i| nodes[i].spread);
+            let out = Vec3::new(x.x * away.cos(), away.sin(), 0.0);
+            fix[arm] = dir(arm, arm + 1).map_or(Quat::IDENTITY, |d| arc(d, out));
+            fix[arm + 1] = dir(arm + 1, arm + 2).map_or(fix[arm], |d| arc(d, out));
             // What sits on the arm comes along, and is then straightened.
             let along = |from: Quat, a: usize, b: usize| dir(a, b).map_or(from, |d| arc(from * d, x) * from);
             fix[arm + 2] = along(fix[arm + 1], arm + 2, palm + 6);
@@ -601,5 +604,24 @@ mod tests {
         ] {
             assert_eq!(part(name), want, "{name}");
         }
+    }
+
+    #[test]
+    fn arms_that_rest_away_from_a_wide_body_stay_away() {
+        let none: std::rc::Rc<dyn mote_core::AssetSource> = std::rc::Rc::new(mote_core::MemoryAssets::new(&[]));
+        let path = crate::made::make(r#"{"kind": "person", "figure": 0.5, "weight": 0.7, "hips": 1, "outfit": "nurse", "triangles": 1000}"#);
+        let model = crate::load(&none, &path).expect("made");
+        let rest = model.globals(&model.rest_pose());
+        let mut nodes = model.nodes.clone();
+        let arm = nodes.iter().position(|n| n.name == "LeftUpperArm").unwrap();
+        let spread = nodes[arm].spread;
+        assert!(spread > 0.1, "{spread}");
+        let with = Human::find(&nodes, &model.order, &rest).unwrap();
+        nodes[arm].spread = 0.0;
+        let without = Human::find(&nodes, &model.order, &rest).unwrap();
+        // Every move is told from the T-pose: a T-pose that lies higher takes the arm out by as much.
+        assert!((with.tee[7].angle_between(without.tee[7]) - spread).abs() < 0.01);
+        assert!(with.tee[7].angle_between(rotation(&rest[arm])) < 0.01, "the model rests as the file says");
+        assert!(with.tee[9].angle_between(without.tee[9]) < 0.01, "hands turn as before");
     }
 }

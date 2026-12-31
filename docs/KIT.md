@@ -117,6 +117,8 @@ Hands, and arms that no sleeve covers, are made of rings round their bones and n
 sides from 1,500 triangles up, nine sides from 10,000 up, and below that a thumb and the four fingers in one.
 
 Looks along +z. Bones have the names of Godot and rest in a T-pose, so every [animation pack](ANIMATION_PACKS.md) fits.
+A body that is wide, or wears wide clothes, rests with its arms a little higher and says so in the file (`spread` among the
+extras of the upper arms): every move then holds the arms that much further away, and hands do not sink into hips and skirts.
 Tried with walking, running, sitting, kneeling, crawling, aiming and the zombie moves of two packs.
 
 To change a person during the game, for example after losing an arm, build both and exchange the model.

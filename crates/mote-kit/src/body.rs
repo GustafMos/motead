@@ -206,6 +206,18 @@ impl Build {
         let (head, tail) = (p[solid..solid + count].to_vec(), p[solid + count..solid + 2 * count].to_vec());
         p.truncate(solid);
         n.truncate(solid);
+        let mut body = Body { p, n, head, tail, rest: vec![], turn: vec![] };
+        body.stand(0.0);
+        body
+    }
+}
+
+impl Body {
+    /// Sets the skeleton's T-pose. `spread`: by how many radians the arms are held away from the body in every move, for
+    /// bodies that are wider than the moves were made for. Hands turn as without it, so what they hold lies as it did.
+    pub fn stand(&mut self, spread: f32) {
+        let (d, head, tail) = (data(), &self.head, &self.tail);
+        let count = head.len();
         let (mut rest, mut turn) = (vec![Vec3::ZERO; count], vec![Quat::IDENTITY; count]);
         for (i, (name, parent)) in d.bones().enumerate() {
             let side = head[i].x.signum();
@@ -214,7 +226,7 @@ impl Build {
             let to = |way: Vec3| Quat::from_rotation_arc((up * (tail[i] - head[i])).normalize_or(way), way) * up;
             let bone = name.trim_start_matches("Left").trim_start_matches("Right");
             turn[i] = match bone {
-                "UpperArm" | "LowerArm" => to(Vec3::X * side),
+                "UpperArm" | "LowerArm" => to(vec3(side * cos(spread), sin(spread), 0.0)),
                 // Flat, with the palm down.
                 "Hand" => {
                     let side_word = &name[..name.len() - 4];
@@ -234,7 +246,7 @@ impl Build {
         // Straight legs reach a little further down.
         let drop = head[d.bone("LeftFoot")].y - rest[d.bone("LeftFoot")].y;
         rest.iter_mut().for_each(|r| r.y += drop);
-        Body { p, n, head, tail, rest, turn }
+        (self.rest, self.turn) = (rest, turn);
     }
 }
 
