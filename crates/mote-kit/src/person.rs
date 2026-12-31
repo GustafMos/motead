@@ -2188,7 +2188,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             }
         }
         // On the shoulders there are only locks.
-        let brow_free = |t: &[u32; 3]| locked && which == 0 && hat_piece.is_some() && soft_hair && !hood && t.iter().all(|&i| { let q = q_of(sheet.p[i as usize]); q.z > -0.14 && q.y > 0.03 && q.x.abs() < 0.28 });
+        let brow_free = |t: &[u32; 3]| locked && which == 0 && hat_piece.is_some() && !hood && t.iter().all(|&i| { let q = q_of(sheet.p[i as usize]); q.z > -0.14 && q.y > 0.03 && q.x.abs() < 0.28 });
         for i in tris.iter().filter(|t| !brow_free(t) && !(fresh && which == 1 && t.iter().all(|&i| q_of(sheet.p[i as usize]).y > -0.27)) && !(locked && which == 0 && waves && t.iter().all(|&i| q_of(sheet.p[i as usize]).y < if fresh { -0.46 } else if k.triangles >= 8000 { -0.74 } else { -9.0 }))).flatten().map(|&i| i as usize) {
             let uv = sheet.uv(i);
             let (sunk, tint) = if locked && (style != Hair::Rows || which == 1) {
@@ -2303,7 +2303,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 hair: &|p| field.as_ref().map_or(1.0, |f| f(p)),
                 head: &|p| if bearded { face_at.at(p) } else { face_at.at(p).min(s1.at(p)) },
                 // Locks may begin below a hat, where nobody sees it.
-                over: &|p| hat_at(p) < -0.010 * u || !bearded && hat_piece.is_some() && soft_hair && { let q = q_of(p); q.z > -0.14 && q.y > 0.03 && q.x.abs() < 0.28 } || on_lips(p) || hidden(p, 0.0, hat_piece.unwrap_or(usize::MAX)),
+                over: &|p| hat_at(p) < -0.010 * u || !bearded && hat_piece.is_some() && { let q = q_of(p); q.z > -0.14 && q.y > 0.03 && q.x.abs() < 0.28 } || on_lips(p) || hidden(p, 0.0, hat_piece.unwrap_or(usize::MAX)),
                 cloth: &|p| pieces.iter().enumerate().filter(|(i, g)| Some(*i) != hat_piece && p.cmpge(g.lo).all() && p.cmple(g.hi).all()).map(|(_, g)| (g.f)(p)).fold(1.0, f32::min),
                 to_head: &q_of, u, part: -0.11, end: if !bearded && waves { hair_end } else { -9.0 },
                 knot: vec3(0.0, 0.08, (skull.z - between.z - long) / hs - 0.10),
