@@ -10,7 +10,7 @@ use mote_core::{registry, Hint, NodeType};
 macro_rules! docs {
     ($($name:literal),*) => { &[$(($name, include_str!(concat!("../../../docs/", $name, ".md")))),*] };
 }
-const DOCS: &[(&str, &str)] = docs!["SCRIPTING", "UI_CSS", "RENDERING", "AUDIO", "ENGINE", "OTHER_PROGRAMS", "LOOT"];
+const DOCS: &[(&str, &str)] = docs!["SCRIPTING", "UI_CSS", "RENDERING", "AUDIO", "ENGINE", "OTHER_PROGRAMS", "LOOT", "HANDS"];
 
 macro_rules! sdk {
     ($($name:literal),*) => { &[$(($name, include_str!(concat!("../../../csharp/Mote.Sdk/", $name)))),*] };

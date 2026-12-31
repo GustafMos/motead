@@ -2,9 +2,10 @@
 //! height is that of the ground where it has one, and otherwise only carried along for drawing. In a house with storeys
 //! it says which floor is meant.
 
-use crate::agents::{state, Agent, Flight, Goal, Id, MAX_RADIUS};
+use crate::agents::{state, Agent, Flight, Goal, Id, On, Touch, MAX_RADIUS};
 use crate::grid::{breakable, level, on_level, walkable, way, Cell, Floor, LEVELS, SOLID, WATER};
 use crate::Crowd;
+use mote_core::draw::{body_place, Watch, HANDS};
 use mote_core::glam::{DVec2, Vec2, Vec3, Vec3Swizzles};
 use mote_core::sig::bind;
 use mote_core::world::{Args, CallResult, GlobalDef};
@@ -17,7 +18,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "crowd.move_to", sig: "(id: Int, target: Vec3, anchor: Vec3 = [0, 0, 0], shared: Bool = false, breaks: Bool = false, near: Float = 0.25)", doc: "Walk to a place. Units that go to places close together should get the same `anchor` with `shared`, so they use one path. `breaks` plans through walls and fences; the unit then stops at them, see `states`." },
     GlobalDef { name: "crowd.chase", sig: "(id: Int, target: Int, reach: Float = 0.5, breaks: Bool = false)", doc: "Follow another unit until the gap between both is `reach`, and stay with it." },
     GlobalDef { name: "crowd.stop", sig: "(id: Int)", doc: "Drop the order and stand still." },
-    GlobalDef { name: "crowd.face", sig: "(id: Int, point: Vec3)", doc: "Turn a standing unit towards a point, by the usual turning speed. Call it each tick." },
+    GlobalDef { name: "crowd.face", sig: "(id: Int, point: Vec3, walking: Bool = false)", doc: "Turn a standing unit towards a point, by the usual turning speed. Call it each tick. With `walking` it goes on looking there while it walks elsewhere, backwards for example." },
     GlobalDef { name: "crowd.place", sig: "(id: Int, position: Vec3)", doc: "Put a unit somewhere at once." },
     GlobalDef { name: "crowd.carry", sig: "(id: Int, position: Vec3, yaw: Float)", doc: "Take a unit along in a boat or on a cart: at that height instead of on the ground, turned that way, and drawn smoothly between ticks. Make it a ghost first and call this each tick; `place` puts it back on the ground." },
     GlobalDef { name: "crowd.throw", sig: "(id: Int, velocity: Vec3, up: Float = 0)", doc: "Throw a unit, also a ghost, through the air, by a blast for example, or let it fall from `up` metres above where it is. Walls stop it. Until it lies still it follows no orders and `states` has bit 16." },
@@ -29,6 +30,12 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "crowd.set_look", sig: "(id: Int, look: Int, color: Color, pose: Float = 0)", doc: "Change how a unit is drawn. `look` 0 hides it. `pose` chooses the move of a `CrowdInstance3D` with a model, and reaches the shader. A pose set in the tick when the unit was added counts as old: who is added lying does not fall first." },
     GlobalDef { name: "crowd.set_pose", sig: "(id: Int, pose: Float, again: Bool = false)", doc: "Change only the pose. `again` starts its move anew when the unit already has it." },
     GlobalDef { name: "crowd.set_scale", sig: "(id: Int, scale: Float)", doc: "Size a unit is drawn in, 1 as made. The room it takes on the ground stays." },
+    GlobalDef { name: "crowd.touch", sig: "(id: Int, hand: Str, other: Int, place: Str, fingers: Vec3 = [0, 0, 0])", doc: "Lay a hand on another person, until `let_go`: `Crowd.Touch(him, \"RightHand\", her, \"LeftWaist\")`. The hand lies on the clothes whatever the sizes of both, the fingers close until they touch, and elbows keep out of bodies, over any move. Places: LeftWaist, LeftHip, LeftRibs, LeftShoulder, LeftShoulderBlade, LeftUpperArm, LeftForearm, LeftThigh, LeftKnee, LeftCheek, the same with Right, and Forehead, Nape, Chest, Belly, Back, LowerBack. `Left` is that of the other one. Only the picture changes. `mote do hands` measures it. See HANDS.md." },
+    GlobalDef { name: "crowd.reach", sig: "(id: Int, hand: Str, point: Vec3, out: Vec3, fingers: Vec3 = [0, 0, 0])", doc: "Lay a hand on a point of the world, until `let_go`; `out` is the way out of the surface there. For what moves call it each tick. `fingers` is the way they point; without it they go on from the arm." },
+    GlobalDef { name: "crowd.watch", sig: "(id: Int, other: Int)", doc: "Neck and head turn after another unit, as far as a neck goes and on top of any move, until `watch_nothing`. What is behind them they leave alone. Only the picture changes, so it may be called from what runs on one computer only, and it is not saved. See HANDS.md." },
+    GlobalDef { name: "crowd.watch_point", sig: "(id: Int, point: Vec3)", doc: "As `watch`, for a point of the world." },
+    GlobalDef { name: "crowd.watch_nothing", sig: "(id: Int)", doc: "The head goes back to what the move does with it." },
+    GlobalDef { name: "crowd.let_go", sig: "(id: Int, hand: Str = \"\")", doc: "Take one hand off again, or both." },
     GlobalDef { name: "crowd.position", sig: "(id: Int) -> Vec3", doc: "Where a unit is." },
     GlobalDef { name: "crowd.yaw", sig: "(id: Int) -> Float", doc: "Which way a unit looks, in radians, as in `carry`." },
     GlobalDef { name: "crowd.walked", sig: "(id: Int) -> Float", doc: "Metres a unit has walked by itself; starts again after 4096. Its legs go by it: with `together` in a move of `CrowdInstance3D`, that move is `walked / (metres of a round * scale of the unit)` rounds on. For what moves in step with a unit, such as the horse under a rider; ask in `_Process`, when units have made their step." },
@@ -61,6 +68,10 @@ fn kind(c: &str) -> Result<u8, String> {
         [k] if walkable(*k) || breakable(*k) || [SOLID, WATER].contains(k) => Ok(*k),
         _ => Err(format!("{c:?} is no kind of ground; use a digit, #, ~, w, g or f")),
     }
+}
+
+fn hand(func: &str, name: &str) -> Result<u8, String> {
+    HANDS.iter().position(|h| *h == name).map(|h| h as u8).ok_or_else(|| format!("{func}: `hand` is LeftHand or RightHand, got `{name}`"))
 }
 
 impl Crowd {
@@ -143,6 +154,10 @@ impl Crowd {
                 let u = self.agent(func, &a[0])?;
                 let d = (to - u.spot()).as_vec2();
                 crate::agents::turn(u, d, 1.0 / 60.0);
+                if a[2].as_bool() {
+                    let id = u.id;
+                    self.agents.faces.insert(id, d);
+                }
             }
             "crowd.place" => {
                 let p = finite(1)?;
@@ -210,6 +225,48 @@ impl Crowd {
             "crowd.set_pose" => {
                 let tick = self.agents.tick;
                 self.agent(func, &a[0])?.set_pose(a[1].as_f32(), a[2].as_bool(), tick);
+            }
+            "crowd.touch" => {
+                let (id, hand) = (self.agent(func, &a[0])?.id, hand(func, a[1].as_str())?);
+                let (other, place) = (self.agent(func, &a[2])?.id, a[3].as_str());
+                if other == id {
+                    return Err(format!("{func}: a unit cannot touch itself this way"));
+                }
+                body_place(place).map_err(|e| format!("{func}: {e}"))?;
+                self.agents.touches.insert((id, hand), Touch { on: On::Unit(other, place.into()), fingers: finite(4)? });
+            }
+            "crowd.reach" => {
+                let (id, hand, at, out) = (self.agent(func, &a[0])?.id, hand(func, a[1].as_str())?, finite(2)?, finite(3)?);
+                if out.length_squared() < 1e-9 {
+                    return Err(format!("{func}: `out` is the way out of the surface and cannot be zero"));
+                }
+                let before = match self.agents.touches.get(&(id, hand)) {
+                    Some(Touch { on: On::Point { before, .. }, .. }) => *before,
+                    _ => at,
+                };
+                self.agents.touches.insert((id, hand), Touch { on: On::Point { at, before, out }, fingers: finite(4)? });
+            }
+            "crowd.watch" => {
+                let (id, other) = (self.agent(func, &a[0])?.id, self.agent(func, &a[1])?.id);
+                if other == id {
+                    return Err(format!("{func}: a unit cannot watch itself"));
+                }
+                self.agents.watches.insert(id, Watch::Unit(other));
+            }
+            "crowd.watch_point" => {
+                let (id, at) = (self.agent(func, &a[0])?.id, finite(1)?);
+                self.agents.watches.insert(id, Watch::Point(at));
+            }
+            "crowd.watch_nothing" => {
+                // Also for one that is gone by now.
+                self.agents.watches.remove(&a[0].as_i64());
+            }
+            "crowd.let_go" => {
+                let id = self.agent(func, &a[0])?.id;
+                match a[1].as_str() {
+                    "" => self.agents.touches.retain(|k, _| k.0 != id),
+                    name => _ = self.agents.touches.remove(&(id, hand(func, name)?)),
+                }
             }
             "crowd.position" => {
                 let id = self.agent(func, &a[0])?.id;

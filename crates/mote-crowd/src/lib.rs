@@ -19,7 +19,7 @@ mod grid;
 pub use agents::{state, Agent, Agents, Goal, Id};
 pub use grid::{blocks_sight, Cell, Floor, Given, Grid, Kind, HEIGHTS, SOLID, STEP, TILE, WATER};
 
-use mote_core::draw::Placed;
+use mote_core::draw::{Placed, Touch, TouchOn};
 use mote_core::glam::Vec3;
 use mote_core::world::{Args, CallResult, GlobalDef, Phase};
 use mote_core::{Module, World};
@@ -76,6 +76,22 @@ impl Module for Crowd {
             }
         }));
     }
+    fn watches(&self, out: &mut Vec<(i64, mote_core::draw::Watch)>) {
+        out.extend(self.agents.watches.iter().map(|(k, v)| (*k, *v)));
+    }
+    fn touches(&self, w: &World, alpha: f32, out: &mut Vec<Touch>) {
+        let alpha = if w.paused { 1.0 } else { alpha };
+        out.extend(self.agents.touches.iter().map(|((unit, hand), t)| Touch {
+            unit: *unit,
+            hand: *hand,
+            on: match &t.on {
+                agents::On::Unit(other, place) => TouchOn::Unit(*other, place.as_str().into()),
+                // A longer way than a hand makes in a tick is another place.
+                agents::On::Point { at, before, out } => TouchOn::Point(if at.distance_squared(*before) < 0.25 { before.lerp(*at, alpha) } else { *at }, *out),
+            },
+            fingers: t.fingers,
+        }));
+    }
     fn globals(&self) -> &'static [GlobalDef] {
         globals::GLOBALS
     }
@@ -88,8 +104,12 @@ impl Module for Crowd {
     fn save(&self) -> Vec<u8> {
         let mut data = bincode::serialize(&(&self.agents, self.grid.save(), &self.agents.flights)).expect("plain data");
         // Older engines do not know this and read only what is before it.
-        if self.grid.flat || self.grid.has_floors() {
+        let touches = &self.agents.touches;
+        if self.grid.flat || self.grid.has_floors() || !touches.is_empty() {
             data.extend(bincode::serialize(&self.grid.save_floors()).expect("plain data"));
+        }
+        if !touches.is_empty() {
+            data.extend(bincode::serialize(touches).expect("plain data"));
         }
         data
     }
@@ -103,6 +123,7 @@ impl Module for Crowd {
         self.far_fresh = false;
         self.grid.load(grid).ok_or_else(bad)?;
         self.grid.load_floors(if data.is_empty() { Default::default() } else { bincode::deserialize_from(&mut data).map_err(|_| bad())? });
+        self.agents.touches = if data.is_empty() { Default::default() } else { bincode::deserialize_from(&mut data).map_err(|_| bad())? };
         Ok(())
     }
     fn format(&self) -> u32 {

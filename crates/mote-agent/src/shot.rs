@@ -586,6 +586,45 @@ fn look(s: &mut Session, a: &Args) -> Result<Reply, String> {
     Ok(out.into())
 }
 
+/// The hands that lie on somebody or something, measured on the skin as it is drawn.
+fn hands(s: &mut Session, a: &Args) -> Result<Reply, String> {
+    let v = View { hide_ui: true, ..view(s, a)? };
+    let width = (s.game.world.screen_size().x.round() as u32).min(1280);
+    s.with_shots(|r| Ok(r.hands()))?;
+    s.picture(width, &v)?;
+    let mut found = s.with_shots(|r| Ok(r.hands()))?;
+    if let Some(u) = a.num("unit") {
+        found.retain(|c| c.unit == u as i64);
+    }
+    if found.is_empty() {
+        let n = s.game.world.touches(1.0).len();
+        return Err(format!("no hand lies on anything in this picture. {n} wait for it by crowd.touch or crowd.reach: they are out of the picture, less than 60 pixels high or too far from their place. `eye` and `target` look at them from close by. A held thing needs `hands`, see docs/HANDS.md"));
+    }
+    let mm = |m: f32| format!("{:.0}", m * 1000.0);
+    // The hand is where its nearest part is; what went in too deep comes first.
+    let gap = |c: &mote_render::Contact| c.parts.iter().map(|p| p.1).fold(f32::MAX, f32::min);
+    let depth = |c: &mote_render::Contact| c.parts.iter().map(|p| p.2).fold(0.0, f32::max);
+    let fault = |c: &mote_render::Contact| depth(c).max(gap(c)).max(c.short).max(c.arm_inside);
+    found.sort_by(|a, b| fault(b).total_cmp(&fault(a)));
+    let lines = found.iter().map(|c| {
+        let mut t = format!("unit {} {} on {}: ", c.unit, c.hand, c.on);
+        t += &if gap(c) > 0.004 { format!("{} mm off", mm(gap(c))) } else { "touches".into() };
+        t += &format!(", deepest {} mm", mm(depth(c)));
+        if c.weight < 0.99 {
+            t += &format!(", {} % of the way", (c.weight * 100.0).round());
+        }
+        if c.short > 0.005 {
+            t += &format!(", arm {} mm too short", mm(c.short));
+        }
+        if c.arm_inside > 0.04 {
+            t += &format!(", arm up to {} mm inside a body, roughly", mm(c.arm_inside));
+        }
+        let parts: Vec<String> = c.parts.iter().map(|(n, g, d)| format!("{n} {}", if *d > 0.001 { format!("-{}", mm(*d)) } else { mm(*g) })).collect();
+        t + "\n    mm from the surface: " + &parts.join(", ")
+    });
+    Ok(show::lines(lines.collect(), a.count("max", 20), "`unit` picks one").into())
+}
+
 fn pick(s: &mut Session, a: &Args) -> Result<Reply, String> {
     let (x, y) = (a.num("x").unwrap() as f32, a.num("y").unwrap() as f32);
     s.picture(s.game.world.screen_size().x.round() as u32, &View { hide_ui: true, ..View::default() })?;
@@ -643,6 +682,20 @@ pub static COMMANDS: &[Command] = &[
         doc: "What is on the screen, with position, size and share of the picture; what is hidden and by what; what is just outside; the texts of the UI.",
         example: "{}",
         run: look,
+    },
+    Command {
+        name: "hands",
+        tool: "look",
+        params: &[
+            p("unit", "int", "Only this unit."),
+            p("eye", "json", "Free 3D camera, as for `screenshot`: hands of those who are small in the picture are not laid anywhere."),
+            p("target", "json", "What the free 3D camera looks at."),
+            p("fov", "number", "Field of view of the free camera in degrees."),
+            p("max", "int", "Most hands to list; default 20."),
+        ],
+        doc: "Every hand that lies on somebody or something (`crowd.touch`, `crowd.reach`, `hands` of a held thing), the worst first: how far palm and fingers are from the surface and how deep they went in, in millimetres. Tells what a picture hides.",
+        example: "{}",
+        run: hands,
     },
     Command {
         name: "pick",

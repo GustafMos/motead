@@ -16,6 +16,7 @@ mod module;
 pub mod moves;
 mod pose;
 pub mod save;
+pub mod touch;
 
 pub use bytemuck;
 pub use extra::{Chunk, Extra, Level};

@@ -56,6 +56,8 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
   walked, so feet do not slide. A single move, as for pose 2, plays whatever the feet do. It starts when the
   pose is set and stays at its end if it does not loop. `SetPose(id, pose, again: true)` starts it anew.
 - A unit that gets its pose in the tick it is added has always had it: the dead lie there and do not fall.
+- **Hands and heads**: `Touch` lays a hand on another person, `Reach` on a point, `hands` of a held thing on that thing, and
+  `Watch` turns the head after somebody. See `HANDS.md`.
 - **Speed that fits the feet** is found out for people and for animals whose feet touch the ground. If it is
   not, there is an error that says so; give `{"move": "Trot", "speed": 2.5}`.
 - **Slow motion**: legs follow the metres, so a run that was recorded at 5.6 m/s plays at half its speed for people who go

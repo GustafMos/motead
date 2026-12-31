@@ -392,3 +392,49 @@ fn who_stands_with_room_keeps_off_walls_and_each_other() {
     assert_eq!(at(&mut w, &without).z, 1.3);
     assert!(at(&mut w, &other).x - at(&mut w, &one).x > 0.85);
 }
+
+#[test]
+fn hands_and_eyes_are_kept_until_they_let_go() {
+    use mote_core::draw::{TouchOn, Watch};
+    let mut w = world();
+    ground(&mut w, &["0000", "0000"]);
+    let ids: Vec<Value> = (0..3).map(|i| call(&mut w, "add", &[v(i as f32 + 0.5, 0.5)])).collect();
+    let place = |s: &str| Value::from(s);
+    call(&mut w, "touch", &[ids[0].clone(), place("LeftHand"), ids[1].clone(), place("RightWaist")]);
+    call(&mut w, "reach", &[ids[2].clone(), place("RightHand"), Vec3::new(1.0, 1.0, 1.0).into(), Vec3::Y.into()]);
+    call(&mut w, "watch", &[ids[2].clone(), ids[1].clone()]);
+    for (args, says) in [([place("LeftFoot"), ids[1].clone(), place("Chest")], "LeftHand"), ([place("LeftHand"), ids[1].clone(), place("Waist")], "LeftWaist"), ([place("LeftHand"), ids[0].clone(), place("Chest")], "itself")] {
+        let e = w.call_global("crowd.touch", &[&[ids[0].clone()][..], &args[..]].concat()).unwrap_err();
+        assert!(e.contains(says), "{e}");
+    }
+    let saved = w.save_snapshot();
+    let t = w.touches(1.0);
+    assert_eq!((t.len(), &t[0].on), (2, &TouchOn::Unit(ids[1].as_i64(), "RightWaist".into())));
+    assert_eq!(w.watches(), [(ids[2].as_i64(), Watch::Unit(ids[1].as_i64()))]);
+    // Between two ticks a hand is between its places.
+    call(&mut w, "reach", &[ids[2].clone(), place("RightHand"), Vec3::new(1.2, 1.0, 1.0).into(), Vec3::Y.into()]);
+    assert!(matches!(w.touches(0.5)[1].on, TouchOn::Point(p, _) if (p.x - 1.1).abs() < 1e-5));
+    // With the other one goes what lay on them.
+    call(&mut w, "remove", &[ids[1].clone()]);
+    assert_eq!((w.touches(1.0).len(), w.watches().len()), (1, 0));
+    call(&mut w, "let_go", &[ids[2].clone()]);
+    assert!(w.touches(1.0).is_empty());
+    w.load_snapshot(&saved).unwrap();
+    assert_eq!(w.touches(1.0).len(), 2);
+}
+
+#[test]
+fn who_walks_can_look_elsewhere() {
+    let mut w = world();
+    ground(&mut w, &["0".repeat(20).as_str()]);
+    let id = call(&mut w, "add", &[v(2.0, 0.5)]);
+    call(&mut w, "move_to", &[id.clone(), v(18.0, 0.5)]);
+    for _ in 0..90 {
+        call(&mut w, "face", &[id.clone(), v(-100.0, 0.5), true.into()]);
+        w.step(vec![]);
+    }
+    assert!(at(&mut w, &id).x > 3.0);
+    let yaw = call(&mut w, "yaw", &[id.clone()]).as_f32();
+    // Ahead is -z, so this looks along -x.
+    assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 0.05, "{yaw}");
+}

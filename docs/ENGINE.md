@@ -28,7 +28,7 @@ Read this first. It explains how the engine is put together and which file to op
 | `mote-collapse` | Wave function collapse: fills cells with tiles whose sides fit, tells what fits in one. See `COLLAPSE.md`. |
 | `mote-text` | Fonts, shaping, wrapping, glyph atlas. |
 | `mote-ui` | HTML and CSS game UI: parsing, cascade, layout, transitions, focus, input, draw list. |
-| `mote-model` | glTF loading, primitive meshes, skeletal animation, moves for every human skeleton. |
+| `mote-model` | glTF loading, primitive meshes, skeletal animation, moves for every human skeleton, hands that touch and heads that look (`HANDS.md`). |
 | `mote-packs` | Turns bought animation packs (zip, glTF, FBX) into moves. Tools only, not in releases. |
 | `mote-import` | Works out simpler versions and soft shade of models, in the background. Tools only; the results go into releases. |
 | `mote-link` | Works with RSMPS, Blender, Aseprite and others: their files, their MCP tools, films. Tools only, not in releases. |

@@ -448,6 +448,22 @@ What is on the screen, with position, size and share of the picture; what is hid
 {}
 ```
 
+### hands
+
+`op`: `hands`. Every hand that lies on somebody or something (`crowd.touch`, `crowd.reach`, `hands` of a held thing), the worst first: how far palm and fingers are from the surface and how deep they went in, in millimetres. Tells what a picture hides.
+
+| parameter | type | |
+|---|---|---|
+| `unit` | int | Only this unit. |
+| `eye` | json | Free 3D camera, as for `screenshot`: hands of those who are small in the picture are not laid anywhere. |
+| `target` | json | What the free 3D camera looks at. |
+| `fov` | number | Field of view of the free camera in degrees. |
+| `max` | int | Most hands to list; default 20. |
+
+```json
+{}
+```
+
 ### pick
 
 `op`: `pick`. What is at a point of the screen: UI element, node, world position.
