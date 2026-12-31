@@ -1316,14 +1316,33 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         // A finger that goes along with its neighbour lies as if it had the same turns from the start.
         let (mut at, mut n) = (p, v.n);
         if !v.root && matches!(fingers, Fingers::Some(Few::Few)) {
+            // Its joints are not beside those of its neighbour, and it can only bend where those are: by how far out a
+            // place is, not by which bone of its own it had. Else the end of the little finger folds over.
+            let (mut much, mut lies, mut looks) = (0.0f32, Vec3::ZERO, Vec3::ZERO);
+            let mut first = None;
             for (i, s) in v.on.0.into_iter().zip(v.on.1) {
                 for j in 0..4 {
                     let (own, to) = (d.joints[i as usize][j] as usize, to_bone[d.joints[i as usize][j] as usize]);
                     if own == to { continue }
-                    let much = s * d.weights[i as usize][j];
-                    let back = body.turn[to].inverse();
-                    at += (body.head[to] + back * (body.turn[own] * (p - body.head[own]) + body.rest[own] - body.rest[to]) - p) * much;
-                    n += (back * (body.turn[own] * v.n) - v.n) * much;
+                    let k = s * d.weights[i as usize][j];
+                    (much, w[to]) = (much + k, w[to] - k);
+                    lies += (body.turn[own] * (p - body.head[own]) + body.rest[own]) * k;
+                    looks += body.turn[own] * v.n * k;
+                    let name = d.bones().nth(to).expect("bone").0;
+                    first = Some(d.bone(&name.replace("Intermediate", "Proximal").replace("Distal", "Proximal")));
+                }
+            }
+            if let Some(a) = first.filter(|_| much > 1e-4) {
+                let name = d.bones().nth(a).expect("bone").0;
+                let line = [a, d.bone(&name.replace("Proximal", "Intermediate")), d.bone(&name.replace("Proximal", "Distal"))];
+                let (lies, looks) = (lies / much, looks / much);
+                let past = |j: usize| step_at(-0.005 * u, 0.005 * u, (lies - body.rest[line[j]]).dot((body.rest[line[j]] - body.rest[line[j - 1]]).normalize_or_zero()));
+                let (one, two) = (past(1), past(2).min(past(1)));
+                for (to, k) in line.into_iter().zip([1.0 - one, one - two, two]) {
+                    let (back, k) = (body.turn[to].inverse(), k * much);
+                    w[to] += k;
+                    at += (body.head[to] + back * (lies - body.rest[to]) - p) * k;
+                    n += (back * looks - v.n) * k;
                 }
             }
         }
