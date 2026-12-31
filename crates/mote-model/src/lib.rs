@@ -32,7 +32,7 @@ use serde_json::json;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Decoded picture: sRGB, straight alpha, rows from the top.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +47,42 @@ impl Image {
     pub fn decode(bytes: &[u8]) -> Result<Image, String> {
         let i = image::load_from_memory(bytes).map_err(|e| e.to_string())?.into_rgba8();
         Ok(Image { width: i.width(), height: i.height(), rgba: i.into_raw() })
+    }
+    /// Half the size, averaged in linear light and weighted by alpha.
+    pub fn half(&self) -> Image {
+        let (w, h, px) = (&self.width, &self.height, &self.rgba);
+        static TO_LINEAR: OnceLock<Vec<f32>> = OnceLock::new();
+        static TO_SRGB: OnceLock<Vec<u8>> = OnceLock::new();
+        let lin = TO_LINEAR.get_or_init(|| (0..256).map(|i| { let x = i as f32 / 255.0; if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) } }).collect());
+        let srgb = TO_SRGB.get_or_init(|| (0..=4095).map(|i| { let x = i as f32 / 4095.0; ((if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 }) * 255.0).round() as u8 }).collect());
+        let (w, h) = (*w as usize, *h as usize);
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let mut out = Vec::with_capacity(nw * nh * 4);
+        for y in 0..nh {
+            for x in 0..nw {
+                let (mut c, mut plain, mut a) = ([0.0f32; 3], [0.0f32; 3], 0u32);
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let i = ((y * 2 + dy).min(h - 1) * w + (x * 2 + dx).min(w - 1)) * 4;
+                    let alpha = px[i + 3] as u32;
+                    a += alpha;
+                    for k in 0..3 {
+                        let l = lin[px[i + k] as usize];
+                        c[k] += l * alpha as f32;
+                        plain[k] += l;
+                    }
+                }
+                for k in 0..3 {
+                    let l = if a > 0 { c[k] / a as f32 } else { plain[k] / 4.0 };
+                    out.push(srgb[(l * 4095.0 + 0.5) as usize]);
+                }
+                out.push(((a + 2) / 4) as u8);
+            }
+        }
+        Image { width: nw as u32, height: nh as u32, rgba: out }
+    }
+    /// Down to a single pixel.
+    pub fn smaller(&self) -> Vec<Image> {
+        std::iter::successors((self.width.max(self.height) > 1).then(|| self.half()), |i| (i.width.max(i.height) > 1).then(|| i.half())).collect()
     }
 }
 
@@ -74,6 +110,8 @@ pub struct ModelNode {
     /// `"spread"` among the extras of an upper arm in the file: by how many radians every move holds that arm further away
     /// from the body, for people who are wider than those the moves were made for. The model rests like that.
     pub spread: f32,
+    /// `"casts": false` among the extras: this node throws no shadow in a crowd.
+    pub casts: bool,
     pub mesh: Option<usize>,
     pub skin: Option<usize>,
 }
@@ -98,6 +136,8 @@ pub struct Model {
     baked: Mutex<HashMap<String, Arc<Animation>>>,
     pub materials: Vec<Arc<Material>>,
     pub images: Vec<Arc<Image>>,
+    /// Each of them in half the size, a quarter and so on, where that was worked out beforehand.
+    pub smaller: Vec<Vec<Image>>,
     /// Bounds in the rest pose.
     pub min: Vec3,
     pub max: Vec3,
@@ -110,6 +150,8 @@ type Custom = (Weak<dyn AssetSource>, Result<Arc<Mesh>, String>);
 
 thread_local! {
     static MODELS: RefCell<HashMap<String, Loaded>> = Default::default();
+    /// Models that were given back, until the renderer knows.
+    static FORGOTTEN: RefCell<Vec<String>> = Default::default();
     static CUSTOM: RefCell<HashMap<String, Custom>> = Default::default();
     static LIBRARY: RefCell<Option<(Weak<dyn AssetSource>, Arc<moves::Library>)>> = Default::default();
     static PRIMITIVES: RefCell<HashMap<(String, [u32; 3], u32), Arc<Mesh>>> = Default::default();
@@ -145,7 +187,7 @@ pub fn load(assets: &Rc<dyn AssetSource>, path: &str) -> Result<Arc<Model>, Stri
                 return m.clone();
             }
         }
-        let m = if path.starts_with("made/") { made::read(path).and_then(|bytes| load::load(&One(path, bytes), path, true)) } else { load::load(&**assets, path, true) }.map(|m| Arc::new(Model { library: library(assets), ..m }));
+        let m = if path.starts_with("made/") { made::read(path).and_then(|bytes| made::take(path).map_or_else(|| load::load(&One(path, bytes), path, true), Ok)) } else { load::load(&**assets, path, true) }.map(|m| Arc::new(Model { library: library(assets), ..m }));
         // A made model that was asked for too early may well be there the next time.
         if m.is_ok() || !path.starts_with("made/") {
             c.insert(path.into(), (Rc::downgrade(assets), m.clone()));
@@ -262,6 +304,17 @@ pub fn ahead(w: &World, needs: &[Need]) {
 /// A model without the cache and without what was worked out for it before, for tools.
 pub fn parse(assets: &dyn AssetSource, path: &str) -> Result<Model, String> {
     load::load(assets, path, false)
+}
+
+/// Give a made model back. Everything about it is freed, here and on the graphics card.
+pub fn forget(path: &str) {
+    made::forget(path);
+    MODELS.with_borrow_mut(|c| c.remove(path));
+    FORGOTTEN.with_borrow_mut(|f| f.push(path.into()));
+}
+/// The paths given back since the last question.
+pub fn forgotten() -> Vec<String> {
+    FORGOTTEN.take()
 }
 
 /// The moves of all packs of a game.

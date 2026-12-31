@@ -11,6 +11,7 @@ mod covers;
 mod crowd3d;
 mod background;
 mod debug;
+mod faces;
 mod gpu;
 mod interp;
 mod kept;
@@ -578,6 +579,10 @@ impl Renderer {
         self.design.clone_from(&w.settings.window);
         let area = vp.area(size.0, size.1);
         let time = sh.interp.time(w);
+        for path in mote_model::forgotten() {
+            meshes.forget(&path);
+            sh.textures.forget(&path);
+        }
         meshes.begin(w);
         meshes.set_wire(view.debug.wireframe);
         let r = &w.settings.render;

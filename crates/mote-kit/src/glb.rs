@@ -74,6 +74,7 @@ struct Node {
     mesh: Option<MeshId>,
     /// How far every move holds this arm away from the body, in radians.
     spread: f32,
+    casts: bool,
 }
 
 #[derive(Default)]
@@ -107,12 +108,15 @@ impl Scene {
     pub fn node(&mut self, name: &str, parent: Option<usize>, at: Mat4, mesh: Option<MeshId>) -> usize {
         // glTF allows no mesh without triangles.
         let mesh = mesh.filter(|m| !self.meshes[m.0].1.is_empty());
-        self.nodes.push(Node { name: name.into(), parent, at, mesh, spread: 0.0 });
+        self.nodes.push(Node { name: name.into(), parent, at, mesh, spread: 0.0, casts: true });
         self.nodes.len() - 1
     }
 
     /// Moves of the engine hold the arm that begins with this node further away from the body.
     pub fn spread(&mut self, node: usize, radians: f32) { self.nodes[node].spread = radians; }
+
+    /// This node throws no shadow in the engine.
+    pub fn casts_none(&mut self, node: usize) { self.nodes[node].casts = false; }
 
     pub fn finish(self) -> Vec<u8> {
         let mut w = Writer::default();
@@ -165,6 +169,7 @@ impl Scene {
                 o["children"] = json!(kids);
             }
             if n.spread != 0.0 { o["extras"] = json!({ "spread": (n.spread as f64 * 1000.0).round() / 1000.0 }); }
+            if !n.casts { o["extras"] = json!({ "casts": false }); }
             nodes.push(o);
         }
         let roots: Vec<usize> = (0..self.nodes.len()).filter(|&i| self.nodes[i].parent.is_none()).collect();
@@ -286,9 +291,13 @@ impl Writer {
         if let Some(p) = &l.paint {
             pbr["baseColorTexture"] = self.image(p.color_file());
             if let Some((way, rough)) = &l.skin {
-                m["normalTexture"] = self.image(p.pixels(way.iter().flat_map(|n| (*n * 0.5 + 0.5).to_array().map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect()));
+                let way = p.pixels(way.iter().flat_map(|n| (*n * 0.5 + 0.5).to_array().map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect());
+                m["normalTexture"] = self.image(way);
                 // Above 1: so deep inside that no light of the sky gets there.
-                let orm = self.image(p.pixels(rough.iter().flat_map(|r| [if *r > 1.0 { 20 } else { 255 }, (r.clamp(0.0, 1.0) * 255.0) as u8, 0]).collect()));
+                // Half the size is enough for how much something shines.
+                let half = |i: usize| { let (x, y) = (i % (p.w / 2) * 2, i / (p.w / 2) * 2); [0, 1, p.w, p.w + 1].map(|d| rough[y * p.w + x + d]) };
+                let small = crate::paint::Painted { w: p.w / 2, h: p.h / 2, color: vec![], height: vec![], rough: vec![], metal: 0.0, alpha: None, per_metre: 1.0, wraps: true };
+                let orm = self.image(small.pixels((0..small.w * small.h).map(half).map(|r| if r.iter().any(|r| *r > 1.0) { 2.0 } else { r.iter().sum::<f32>() / 4.0 }).flat_map(|r| [if r > 1.0 { 20 } else { 255 }, (r.clamp(0.0, 1.0) * 255.0) as u8, 0]).collect()));
                 m["occlusionTexture"] = orm.clone();
                 pbr["metallicRoughnessTexture"] = orm;
                 pbr["roughnessFactor"] = json!(1);

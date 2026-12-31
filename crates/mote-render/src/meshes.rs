@@ -178,6 +178,17 @@ impl Meshes {
         }
     }
 
+    /// Let go of a model that was given back, and only of that.
+    pub fn forget(&mut self, model: &str) {
+        self.models.retain(|_, c| c.value.as_ref().is_none_or(|(m, _)| m.path != model));
+        let path = format!("{model}#image:");
+        let gone: Vec<usize> = self.by_key.extract_if(|key, _| key.contains(&path)).map(|(_, id)| id as usize).collect();
+        // Their places stay, because others are counted from them, but the pictures are free.
+        if let Some(bind) = (0..self.materials.len()).find(|i| !gone.contains(i)).map(|i| self.materials[i].bind.clone()) {
+            gone.iter().for_each(|i| self.materials[*i].bind = bind.clone());
+        }
+    }
+
     pub fn invalidate(&mut self) {
         self.materials.clear();
         self.by_key.clear();

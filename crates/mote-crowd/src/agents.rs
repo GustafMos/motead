@@ -100,6 +100,9 @@ pub struct Agents {
     /// again as long as it holds.
     #[serde(skip)]
     pub room: BTreeMap<Id, f32>,
+    /// What faces show, see `crowd.feel`. Not saved either.
+    #[serde(skip)]
+    pub feelings: BTreeMap<Id, mote_core::draw::Feeling>,
 }
 
 /// Ids fit into 31 bits, because scripts hold them as `int`.
@@ -167,6 +170,7 @@ impl Agents {
         }
         self.slots[slot(id)] = None;
         self.room.remove(&id);
+        self.feelings.remove(&id);
         self.free.push(slot(id) as u32);
         true
     }

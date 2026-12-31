@@ -1766,7 +1766,6 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let to_file = |c: Vec3| Vec3::from_array((c * 1.0).to_array().map(|v| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * powf(v, 1.0 / 2.4) - 0.055 }));
     let s_px = side_px as f32;
     let head_rows = (band * high_px as f32) as usize;
-    let mut picture: Vec<Vec3> = Vec::with_capacity(side_px * high_px);
     // Every place of the picture lies where its triangle shows it, so that what is painted sits right on few triangles too.
     let mut shown: Vec<Option<(Vec3, Vec3)>> = vec![None; side_px * head_rows];
     for t in &head_tris {
@@ -1784,12 +1783,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             }
         }
     }
-    for y in 0..head_rows {
-        for x in 0..side_px {
-            let uv = vec2((x as f32 + 0.5) / s_px, (y as f32 + 0.5) / head_rows as f32);
-            picture.push(skin_at(uv, shown[y * side_px + x].unwrap_or_else(|| sheet.at(uv.x, uv.y))));
-        }
-    }
+    let mut picture: Vec<Vec3> = by_rows(side_px, head_rows, |x, y| {
+        let uv = vec2((x as f32 + 0.5) / s_px, (y as f32 + 0.5) / head_rows as f32);
+        skin_at(uv, shown[y * side_px + x].unwrap_or_else(|| sheet.at(uv.x, uv.y)))
+    });
     let (coarse, thin) = (Noise { cell: vec2(1.0 / 9.0, 0.9), seed: seed + 18, octaves: 3, wrap: 9 }, Noise { cell: vec2(1.0 / 37.0, 0.6), seed: seed + 19, octaves: 2, wrap: 37 });
     // Curls and strands as fine as the picture can show them.
     let sharp = side_px >= 512;
@@ -1825,20 +1822,19 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             let bag = bump(y, -0.058 - 0.25 * (x - ex) * (x - ex) * 4.0 + 0.012, 0.0055) * step_at(0.095, 0.05, (x - ex).abs());
             0.55 * forehead + 0.8 * frown + 0.9 * nose + 0.5 * feet + 0.55 * bag
         };
-        let place: Vec<Vec3> = (0..side_px * head_rows).map(|i| sheet.at(((i % side_px) as f32 + 0.5) / s_px, ((i / side_px) as f32 + 0.5) / head_rows as f32).0).collect();
-        let mut on_lips = vec![0.0f32; place.len()];
-        let height: Vec<f32> = place.iter().enumerate().map(|(i, &p)| {
+        let place: Vec<Vec3> = by_rows(side_px, head_rows, |x, y| sheet.at((x as f32 + 0.5) / s_px, (y as f32 + 0.5) / head_rows as f32).0);
+        let (height, on_lips): (Vec<f32>, Vec<f32>) = by_rows(side_px, head_rows, |x, y| {
+            let p = place[y * side_px + x];
             let q = q_of(p);
             let (a, b) = (round_it(p), p.y);
             let front = step_at(-0.25, 0.0, q.z);
             let lip = if rims[0].len() > 3 && q.z > 0.0 && q.x > lip_ends.0 && q.x < lip_ends.1 && (q.y - ly.y).abs() < 0.12 { step_at(-0.006, 0.010, (rim_at(0, q.x) - q.y).min(q.y - rim_at(1, q.x))) } else { 0.0 };
-            on_lips[i] = lip;
             let large = 0.6 + 0.8 * bump(q.x.abs(), 0.05, 0.12) * bump(q.y, -0.18, 0.12);
             let skin = -0.000030 * large * (step_at(0.62, 0.90, turned(&pore, a, b, 0.5)) + step_at(0.62, 0.90, turned(&pore, a, b, 1.35))) + 0.00016 * (lump(a, b) - 0.5) * (0.5 + worn);
             let old = -0.00075 * worn * fold(q.x.abs(), q.y) * front;
             let mouth = -0.00016 * crease.at(a + 4.0, b + 4.0);
-            (skin * if young { 0.4 } else { 1.0 } * (1.0 - lip) + old + mouth * lip) * mm
-        }).collect();
+            ((skin * if young { 0.4 } else { 1.0 } * (1.0 - lip) + old + mouth * lip) * mm, lip)
+        }).into_iter().unzip();
         for y in 0..head_rows {
             for x in 0..side_px {
                 let at = |x: usize, y: usize| y * side_px + x;
@@ -1859,18 +1855,17 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             }
         }
     }
-    for y in head_rows..high_px {
-        for x in 0..side_px {
+    picture.extend(by_rows(side_px, high_px - head_rows, |x, y| {
+            let y = y + head_rows;
             if fresh && (y as f32) < strip * high_px as f32 {
                 let at = vec2(x as f32 + 0.5, y as f32 + 0.5);
-                let n = if at.x < patch * 2.0 { 0 } else if at.x < patch * 4.0 { 1 } else { picture.push(Vec3::ONE); continue };
+                let n = if at.x < patch * 2.0 { 0 } else if at.x < patch * 4.0 { 1 } else { return Vec3::ONE };
                 let r = (at - patch_at(n)) / patch * ROUND[n];
                 let white = eye_white * 1.05;
-                picture.push(if n == 0 { portrait::iris(r, eye_color, white, seed).0 } else { portrait::iris(r.normalize_or(Vec2::X) * r.length().max(1.2), eye_color, white, seed).0 });
-                continue;
+                return if n == 0 { portrait::iris(r, eye_color, white, seed).0 } else { portrait::iris(r.normalize_or(Vec2::X) * r.length().max(1.2), eye_color, white, seed).0 };
             }
             let (a, v) = ((x as f32 + 0.5) / s_px, (y as f32 + 0.5) / high_px as f32);
-            picture.push(if v < strip { Vec3::ONE } else {
+            if v < strip { Vec3::ONE } else {
                 let w = (v - strip) / (1.0 - strip);
                 hair * if tight_curls {
                     // Coils: bright specks with dark between them. Plaited rows have a dark parting and a bend every few millimetres.
@@ -1880,9 +1875,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 } else {
                     1.0 + calm * ((0.80 + 0.24 * coarse.at(a, w) + 0.16 * thin.at(a, w * 1.7 + 3.0)) * if sharp { 0.84 + 0.16 * strand.at(a + 0.004 * sin(w * 5.0), w * 0.8) + 0.16 * single.at(a + 0.002 * sin(w * 9.0), w * 0.6) } else { 1.0 } - 1.0)
                 }
-            });
-        }
-    }
+            }
+    }));
     let picture: Vec<Vec3> = picture.into_iter().map(|c| to_file(c * weave)).collect();
 
     // The points of the head, each with its place in the picture.
@@ -2070,7 +2064,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let t = t.map(|i| i as usize);
         for i in if fresh { vec![t[0], t[1], t[2], t[0], t[2], t[1]] } else { t.to_vec() } {
             let c = if d.part(3).contains(&i) { lin("#8a3f3a") } else { lin(if rot > 0.0 { "#8f8258" } else { "#d8cfb8" }) } * 0.7;
-            hv.push(Vertex { p: body.p[i], n: body.n[i], uv: white, c: c / weave });
+            hv.push(Vertex { p: body.p[i], n: body.n[i], uv: vec2(if fresh { 0.90 } else { white.x }, white.y), c: c / weave });
             hw.push(bone_of([i as u32; 3], [1.0, 0.0, 0.0]));
             hfrom.push(([i as u32; 3], [1.0, 0.0, 0.0]));
             hon.push(Hold::Body(i as u32));
@@ -2156,6 +2150,8 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         (skin_of(f, &bare, &|_| 1.0, usize::MAX, keys, if k.triangles >= 18000 { (176, 112) } else { (96, 64) }, (all * 0.06) as usize, 0.035, 1), Hang::Bone(hb), Vec3::splat(0.9))
     });
     let mut strands = Rng::new(seed, 56);
+    // Single hairs of the head: a mesh of their own, because no face moves them and their shadows are not worth it.
+    let mut loose: (Vec<Vertex>, Vec<([u8; 4], [f32; 4])>) = Default::default();
     let mut which = if hair_skin.is_some() { 0 } else { 1 };
     let ride = live.as_ref().map(|h| h.finder(0.02 * u));
     let mut head_used = if fresh { 0 } else { hv.len() / 3 } + hat_skin.as_ref().map_or(0, |h| h.1.len()) + brim.len();
@@ -2251,9 +2247,15 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                     for t in [[a, b, c], [a, c, d]] {
                         let flip = (t[1].0 - t[0].0).cross(t[2].0 - t[0].0).dot(line[i].1) < 0.0;
                         for (p, n, uv) in if flip { [t[0], t[2], t[1]] } else { t } {
-                            hv.push(Vertex { p, n, uv, c: shadey });
-                            hw.push(w);
-                            hon.push(on);
+                            let v = Vertex { p, n, uv, c: shadey };
+                            if bearded {
+                                hv.push(v);
+                                hw.push(w);
+                                hon.push(on);
+                            } else {
+                                loose.0.push(v);
+                                loose.1.push(w);
+                            }
                         }
                     }
                 }
@@ -2619,9 +2621,32 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
     let head_look = s.look(Look { name: "head", paint: Some(painted), plain: true, light: k.light, skin: (!relief.is_empty()).then_some((relief, gloss)), ..Look::default() });
     let head_mesh = s.mesh("head", vec![(Mesh { v: hv }, head_look)]);
     s.node("head", Some(root), Mat4::IDENTITY, Some(head_mesh));
-    let also = vec![Hung { mesh: head_mesh, bones: hw.iter().map(|w| w.0.map(short)).collect(), weights: hw.iter().map(|w| w.1).collect(), faces, bends }];
+    let mut also = vec![Hung { mesh: head_mesh, bones: hw.iter().map(|w| w.0.map(short)).collect(), weights: hw.iter().map(|w| w.1).collect(), faces, bends }];
+    if !loose.0.is_empty() {
+        let mesh = s.mesh("strands", vec![(Mesh { v: loose.0 }, head_look)]);
+        let node = s.node("strands", Some(root), Mat4::IDENTITY, Some(mesh));
+        s.casts_none(node);
+        also.push(Hung { mesh, bones: loose.1.iter().map(|w| w.0.map(short)).collect(), weights: loose.1.iter().map(|w| w.1).collect(), faces: vec![], bends: vec![] });
+    }
     s.skin = Some(Skin { joints: (0..binds.len()).map(|i| first + i).collect(), bones: joints, weights, binds, faces: vec![], also });
     Ok(s)
+}
+
+/// A picture worked out on several cores, but not on all: a game may be running beside it.
+fn by_rows<T: Send>(wide: usize, high: usize, at: impl Fn(usize, usize) -> T + Sync) -> Vec<T> {
+    let row = |y: usize| (0..wide).map(|x| at(x, y)).collect::<Vec<T>>();
+    let hands = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)).min(6);
+    if hands < 2 || wide * high < 100_000 { return (0..high).flat_map(row).collect(); }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut rows: Vec<(usize, Vec<T>)> = std::thread::scope(|s| {
+        let work = || std::iter::from_fn(|| Some(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)).filter(|y| *y < high).map(|y| (y, row(y)))).collect::<Vec<_>>();
+        let others: Vec<_> = (1..hands).map(|_| s.spawn(work)).collect();
+        let mut all = work();
+        for o in others { all.extend(o.join().expect("painting does not fail")); }
+        all
+    });
+    rows.sort_unstable_by_key(|r| r.0);
+    rows.into_iter().flat_map(|r| r.1).collect()
 }
 
 /// 0 at `a`, 1 at `b`, whichever is larger.

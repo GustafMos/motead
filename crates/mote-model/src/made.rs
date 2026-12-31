@@ -11,6 +11,8 @@ enum State {
 }
 
 static MADE: Mutex<Option<HashMap<String, State>>> = Mutex::new(None);
+/// Those that were built are read beside the game too: a head for close up has tens of thousands of points and large pictures.
+static READ: Mutex<Option<HashMap<String, crate::Model>>> = Mutex::new(None);
 static DONE: Condvar = Condvar::new();
 
 /// The path under which the model of this description is, or will be in a moment. It is built beside the
@@ -27,7 +29,14 @@ pub fn make(text: &str) -> String {
     if new {
         let (text, path) = (text.to_string(), path.clone());
         let build = move || {
-            let result = std::panic::catch_unwind(|| mote_kit::build(&text).map(Arc::from).map_err(|e| e.to_string())).unwrap_or_else(|_| Err("mote-kit failed on this description".into()));
+            let result = std::panic::catch_unwind(|| {
+                let bytes: Arc<[u8]> = mote_kit::build(&text).map(Arc::from).map_err(|e| e.to_string())?;
+                if let Ok(mut m) = crate::load::load(&crate::One(&path, bytes.clone()), &path, true) {
+                    m.smaller = m.images.iter().map(|i| i.smaller()).collect();
+                    READ.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(path.clone(), m);
+                }
+                Ok(bytes)
+            }).unwrap_or_else(|_| Err("mote-kit failed on this description".into()));
             MADE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(path, State::Done(result));
             DONE.notify_all();
         };
@@ -43,6 +52,19 @@ pub fn make(text: &str) -> String {
 /// Whether the model at this path can be shown without waiting for it.
 pub fn ready(path: &str) -> bool {
     !matches!(MADE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(path)), Some(State::Pending))
+}
+
+/// Free the bytes of a model. One that is still being built stays.
+pub(crate) fn forget(path: &str) {
+    take(path);
+    if let Some(m) = MADE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        m.retain(|p, s| p != path || matches!(s, State::Pending));
+    }
+}
+
+/// The model itself, once; whoever asks later gets the bytes.
+pub(crate) fn take(path: &str) -> Option<crate::Model> {
+    READ.lock().unwrap_or_else(|e| e.into_inner()).as_mut()?.remove(path)
 }
 
 /// The bytes of a made model, waiting for them if they are still being built.

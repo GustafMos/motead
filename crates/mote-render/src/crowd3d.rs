@@ -1,6 +1,7 @@
 //! Units of the crowd. Rigged ones need no more from the graphics card than a single character:
 //! their joints are worked out here, and units that show the same picture of a move share them.
 
+use crate::faces::Faces;
 use crate::meshes::{ModelParts, NodePart};
 use crate::scene3d::{rows, Draw, Frustum, MeshInst, Walk};
 use mote_core::draw::{shares_look, Placed};
@@ -20,6 +21,12 @@ pub struct Crowds {
     /// Where each unit in view has a bone, by the attachment.
     held: HashMap<NodeId, HashMap<i64, Mat4>>,
     units: Rc<Units>,
+    faces: Faces,
+}
+
+/// The names of the bones, by skin.
+pub fn bones(m: &Model) -> Vec<Vec<&str>> {
+    m.skins.iter().map(|s| s.joints.iter().map(|j| m.nodes[*j].name.as_str()).collect()).collect()
 }
 
 /// Everyone in this picture, by look: many share one, and a node only asks who has a certain look.
@@ -80,6 +87,7 @@ impl Crowds {
     /// Before a picture. A game may dress its people in thousands of nodes, so nothing here is done for each of them.
     pub(crate) fn begin(&mut self, w: &World, alpha: f32) {
         self.units = Rc::new(Units::new(if w.of_type(CrowdInstance3D::ID).is_empty() { vec![] } else { w.units(alpha) }));
+        self.faces.begin();
         self.troupes.retain(|n, _| w.alive(*n));
         // Only what is in view now is held.
         self.held.retain(|n, at| {
@@ -149,7 +157,9 @@ impl Walk<'_> {
         let far_pixels = n.f32(CrowdInstance3D::far_pixels);
         // Loaded only once somebody is that large.
         let close_pixels = if n.str(CrowdInstance3D::close_model).is_empty() { f32::MAX } else { n.f32(CrowdInstance3D::close_pixels) };
+        let view = Frustum::new(self.s.cam.view_proj);
         let mut fine: Option<Option<ModelParts>> = None;
+        let portrait_pixels = if n.str(CrowdInstance3D::portrait_model).is_empty() { f32::MAX } else { n.f32(CrowdInstance3D::portrait_pixels) };
         let (moves, grips, shape) = (n.v(CrowdInstance3D::moves), n.v(CrowdInstance3D::grips), [n.f32(CrowdInstance3D::model_turn), n.f32(CrowdInstance3D::model_scale)]);
         let same = crowds.troupes.get(&id).is_some_and(|t| Arc::ptr_eq(&t.cast.model, &model) && t.shape == shape && same_map(&t.moves, moves) && same_map(&t.grips, grips));
         if !same {
@@ -215,6 +225,18 @@ impl Walk<'_> {
                 crowds.held.entry(*c).or_default().insert(u.id, in_metres(m * baked.nodes[*i] * *on, u.scale));
             }
             let color = to_linear(u.color);
+            if pixels > portrait_pixels && view.sees(middle, radius * u.scale) && crowds.faces.takes(u.id) {
+                if let Some((head, parts)) = self.face(&mut crowds.faces, id, (u.id, u.feeling), &model, time) {
+                    for node in head.order.iter().map(|i| &head.nodes[*i]) {
+                        let (Some(mesh), Some(s)) = (node.mesh, node.skin) else { continue };
+                        for (p, part) in parts[mesh].iter().zip(&head.meshes[mesh].parts) {
+                            let tint = if takes(&part.material.name) { color } else { Vec4::ONE };
+                            self.part(p, u, m, tint, &Style { casts: style.casts && node.casts, ..*style }, Some((first + t.cast.skins[s] * 3, middle, radius * u.scale)));
+                        }
+                    }
+                    continue;
+                }
+            }
             let parts = if pixels > close_pixels {
                 fine.get_or_insert_with(|| self.version(id, &model, CrowdInstance3D::close_model)).as_ref()
             } else {
@@ -237,7 +259,6 @@ impl Walk<'_> {
     /// The parts of the version for far away or close by. It is moved by the joints of the full one, so it has to be built alike.
     fn version(&mut self, id: NodeId, full: &Model, which: usize) -> Option<ModelParts> {
         let (far, parts) = self.meshes.of_model(self.w, self.sh, id, which)?;
-        let bones = |m: &Model| m.skins.iter().map(|s| s.joints.iter().map(|j| m.nodes[*j].name.clone()).collect::<Vec<_>>()).collect::<Vec<_>>();
         let shapes = |m: &Model| m.meshes.iter().map(|m| m.parts.len()).collect::<Vec<_>>();
         if bones(&far) == bones(full) && shapes(&far) == shapes(full) {
             return Some(parts);
