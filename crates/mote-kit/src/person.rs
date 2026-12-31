@@ -1212,7 +1212,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 let mut c = skin * (0.93 + 0.14 * fine.at(p.x + p.z + 7.0, p.y + 7.0));
                 let mut mind = 1.0;
                 if i >= part.end {
-                    c = if d.part(3).contains(&i) { lin("#8a3f3a") } else { lin(if rot > 0.0 { "#8f8258" } else { "#d8cfb8" }) } * if fresh { 0.45 } else { 0.7 };
+                    c = if d.part(3).contains(&i) { lin("#8a3f3a") } else { lin(if rot > 0.0 { "#8f8258" } else { "#d8cfb8" }) } * if k.portrait { 0.45 } else { 0.7 };
                 } else {
                     let on_face = p.y > chin - 0.02 * hs && q.z > -0.35;
                     if on_face {
