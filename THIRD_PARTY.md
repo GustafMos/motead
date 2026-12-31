@@ -13,6 +13,8 @@
 
 Both were taken as collected in [Anny](https://pypi.org/project/anny/) 0.6.2 by Naver, whose program is not used here.
 The curve for bright light in `crates/mote-render/src/shaders/post.wgsl` is Krzysztof Narkowicz's fit of ACES.
+The film stocks of `Camera3D.lens`, their curve, the halation and the bend of the glass (`crates/mote-render/src/lens.rs` and
+`shaders/lens.wgsl`) follow [RSMPS](https://github.com/GustafMos/rsmps), MIT, Copyright (c) 2026 RSMPS contributors.
 Pictures, models and sound of the games and tests are made by programs in this repository.
 
 ## Optional, not in this repository

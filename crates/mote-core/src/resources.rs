@@ -22,6 +22,9 @@ pub struct ResourceDef {
     pub example: &'static str,
 }
 
+/// Names of `film` in a `lens`.
+pub const FILMS: [&str; 14] = ["portrait", "vivid", "gold", "green", "tungsten", "daylight", "slide_vivid", "slide", "bleach", "expired", "mono", "mono_fine", "mono_hard", "mono_red"];
+
 macro_rules! fields {
     ($($doc:literal $n:ident : $t:ident = $d:literal;)*) => { &[$(FieldDef { name: stringify!($n), ty: Ty::$t, default: $d, doc: $doc }),*] };
 }
@@ -163,6 +166,32 @@ pub static RESOURCES: &[ResourceDef] = &[
         },
         items: None,
         example: r##"{"sky_top": "#1b2a4a", "fog_enabled": true, "bloom_intensity": 0.3}"##,
+    },
+    ResourceDef {
+        name: "lens",
+        doc: "What a real camera does to the picture: glass and film. An empty map is a perfect eye and costs nothing. See docs/RENDERING.md.",
+        fields: fields! {
+            "How far the lens is closed: 1.4 leaves only a thin layer sharp, 16 nearly everything. 0 is sharp everywhere." f_stop: Float = "0";
+            "Metres from the camera to what is sharp." focus: Float = "10";
+            "Height of the picture on the film in millimetres. With the camera's `fov` it gives the focal length, `film_height / 2 / tan(fov / 2)`, and a larger film blurs more: 24 is 35 mm film, 56 a roll film, 7.5 cine film of 16 mm." film_height: Float = "24";
+            "Width by height of the picture on the film: the middle of the window has it, and around it is black. 0 fills the window." aspect: Float = "0";
+            "Straight blades of the opening, which lights out of focus show; below 3 it is round." blades: Int = "0";
+            "Anamorphic glass: lights out of focus are this many times higher than wide." squeeze: Float = "1";
+            "Stops brighter, or darker below 0." exposure: Float = "0";
+            "Bends straight lines, -1..1: above 0 outwards as wide lenses do, below 0 inwards." bend: Float = "0";
+            "Red and blue edges towards the corners, 1 as of old glass." fringes: Float = "0";
+            "Blur of the whole picture in percent of its width." softness: Float = "0";
+            "Darker corners, 0..1." corners: Float = "0";
+            "Glow around lights that comes back from the back of the film: 0.3 on film of the present, 1 on old film without a backing." halation: Float = "0";
+            "Its size in percent of the width: 0.6 on 35 mm film, 1.2 on 16 mm." halation_size: Float = "0.6";
+            "Its color." halation_color: Color = "[1, 0.22, 0.04, 1]";
+            "How colors and contrast come out; empty is no film. portrait, vivid, gold, green, tungsten, daylight, slide_vivid, slide, bleach, expired, or black and white: mono, mono_fine, mono_hard, mono_red (through a red filter)." film: Str = "\"\"";
+            "Mixes the film with the picture without it, 0..1." film_strength: Float = "1";
+            "Grain of the film, 0..1.5." grain: Float = "0";
+            "Size of a grain in percent of the width: 0.1 on 35 mm film, 0.25 on 16 mm." grain_size: Float = "0.11";
+        },
+        items: None,
+        example: r##"{"f_stop": 2.8, "focus": 6, "film": "mono", "grain": 0.2}"##,
     },
     ResourceDef {
         name: "synth",

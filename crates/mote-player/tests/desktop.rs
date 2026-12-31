@@ -36,7 +36,11 @@ impl Desk {
         BufReader::new(x.stdout.take().unwrap()).read_line(&mut line).unwrap();
         let (screen, display) = (Stop(x), format!(":{}", line.trim()));
         let log = std::fs::File::create(root.join("../player.log")).unwrap();
-        let player = Command::new(env!("CARGO_BIN_EXE_mote-game")).arg(&root).env("DISPLAY", &display).env_remove("WAYLAND_DISPLAY").stdout(Stdio::null()).stderr(log).spawn().unwrap();
+        // Pictures that are taken stay beside the game.
+        let config = root.join("../config");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(config.join("user-dirs.dirs"), format!("XDG_PICTURES_DIR=\"{}\"\n", root.join("../pictures").display())).unwrap();
+        let player = Command::new(env!("CARGO_BIN_EXE_mote-game")).arg(&root).env("DISPLAY", &display).env("XDG_CONFIG_HOME", &config).env_remove("WAYLAND_DISPLAY").stdout(Stdio::null()).stderr(log).spawn().unwrap();
         let mut player = Stop(player);
         let start = Instant::now();
         let client = loop {
@@ -222,4 +226,28 @@ fn a_settings_page_finds_the_screens() {
     assert!(ask(&mut d, "display.get_max_fps", json!([])).contains("20"), "no fewer, or nobody finds the way back");
     assert!(ask(&mut d, "display.get_screen", json!([])).contains("elsewhere"));
     assert!(d.player.0.try_wait().unwrap().is_none());
+}
+
+#[test]
+fn a_player_keeps_a_picture() {
+    let Some(mut d) = Desk::open(game("roll", "desk5/roll")) else { return };
+    d.call("global", json!({"func": "display.take_picture", "args": [1.5, 900]}));
+    let start = Instant::now();
+    let said = loop {
+        let v = d.call("global", json!({"func": "display.pictures_taken", "args": []})).to_string();
+        if v.contains(".png") {
+            break v;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "no picture: {v}");
+        d.wait(50);
+    };
+    let folder = std::fs::read_dir(d.root.join("../pictures")).unwrap().next().unwrap().unwrap().path();
+    let files: Vec<_> = std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()).collect();
+    assert_eq!(files.len(), 1, "{said}");
+    let i = image::open(&files[0]).unwrap().into_rgb8();
+    assert_eq!(i.dimensions(), (1350, 900));
+    assert!(i.pixels().any(|p| p != i.get_pixel(0, 0)), "an empty picture");
+    // The window goes on in its own size.
+    assert!(d.player.0.try_wait().unwrap().is_none());
+    d.pixel(10, 10);
 }
