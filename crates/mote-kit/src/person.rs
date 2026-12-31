@@ -2209,9 +2209,10 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 for i in 0..sheet.p.len() { let l = sheet.like(i); if l != i { for k in 0..count { hung[i * count + k] = hung[l * count + k]; } } }
             }
         }
+        let cap_from = hv.len();
         // On the shoulders there are only locks.
         let brow_free = |t: &[u32; 3]| locked && which == 0 && hat_piece.is_some() && !hood && t.iter().all(|&i| under_hat(q_of(sheet.p[i as usize])) > 0.95)
-            || fresh && which == 0 && waves && t.iter().all(|&i| { let q = q_of(sheet.p[i as usize]); q.y < -0.28 && q.z > -0.34 });
+            || fresh && which == 0 && waves && t.iter().all(|&i| { let q = q_of(sheet.p[i as usize]); q.y < -0.40 && q.z > -0.34 });
         for i in tris.iter().filter(|t| !brow_free(t) && !(fresh && which == 1 && t.iter().all(|&i| q_of(sheet.p[i as usize]).y > -0.27)) && !(locked && which == 0 && waves && t.iter().all(|&i| q_of(sheet.p[i as usize]).y < if fresh { -0.46 } else if k.triangles >= 8000 { -0.74 } else { -9.0 }))).flatten().map(|&i| i as usize) {
             let uv = sheet.uv(i);
             let (sunk, tint) = if locked && (style != Hair::Rows || which == 1) {
@@ -2228,6 +2229,12 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             hw.push(four(&hung[i * count..(i + 1) * count]));
             // A beard goes along with the chin.
             hon.push(if which == 1 { live.as_ref().zip(ride.as_ref()).and_then(|(h, f)| f.nearest(&h.p, &h.tris, sheet.p[i]).map(|(t, s, _)| Hold::Skin(h.tris[t], s, 0.0))).unwrap_or(Hold::Still) } else { Hold::Still });
+        }
+        // Between long hair and neck one looks at its inside.
+        if fresh && which == 0 && waves {
+            for t in (cap_from..hv.len()).step_by(3).filter(|t| (0..3).any(|k| q_of(hv[t + k].p).y < 0.05)).collect::<Vec<_>>() {
+                for i in [t, t + 2, t + 1] { let v = hv[i]; hv.push(Vertex { c: v.c * 0.7, ..v }); hw.push(hw[i]); hon.push(hon[i]); }
+            }
         }
         if fresh {
             // Single strands over the smooth shape, which run on beyond its edge, so that hair ends in hairs.
@@ -2366,7 +2373,9 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                 if !fresh { head_used += lock.tris.len(); }
                 let on = if bearded { live.as_ref().zip(ride.as_ref()).and_then(|(h, f)| f.nearest(&h.p, &h.tris, lock.tris[0][0].p).map(|(t, s, _)| Hold::Skin(h.tris[t], s, 0.0))).unwrap_or(Hold::Still) } else { Hold::Still };
                 let mut last = 0;
-                for c in lock.tris.into_iter().flatten() {
+                for mut c in lock.tris.into_iter().flatten() {
+                    // Close below a hat it is darker.
+                    if fresh && hatted && !bearded { c.shade *= 0.5 + 0.5 * step_at(-0.004 * u, 0.034 * u, hat_at(c.p)); }
                     if matches!(hang, Hang::Skin(_)) {
                         let at = cell(c.p);
                         last = (0..27).filter_map(|i| there.get(&[at[0] + i % 3 - 1, at[1] + i / 3 % 3 - 1, at[2] + i / 9 - 1])).flatten().copied().min_by(|&a, &b| sheet.p[a].distance_squared(c.p).total_cmp(&sheet.p[b].distance_squared(c.p))).unwrap_or(last);
