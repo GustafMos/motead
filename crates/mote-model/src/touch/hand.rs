@@ -49,6 +49,10 @@ impl Grasp {
     /// Between two, for fingers that point between the ways these were made for.
     pub fn mix(&self, b: &Grasp, k: f32) -> Grasp {
         let bends = self.bends.iter().zip(&b.bends).map(|(a, b)| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k)).collect();
+        // Closed in two different ways, half of each would go through the thing.
+        if self.bends.iter().zip(&b.bends).any(|(a, b)| (0..4).any(|i| (a[i] - b[i]).abs() > 0.25)) {
+            return if k < 0.5 { self.clone() } else { b.clone() };
+        }
         Grasp { tilt: self.tilt.slerp(b.tilt, k), lift: self.lift + (b.lift - self.lift) * k, ahead: self.ahead, aside: self.aside, bends }
     }
 }
@@ -155,6 +159,8 @@ impl Hand {
             patch = self.seen(near, turn(along) * tilt, size);
         }
         let lift = self.under(&patch, palm).map(|g| g.y).reduce(f32::max).unwrap_or(0.0).clamp(-0.02, 0.04);
+        // A handle lies on the roots of the fingers, which stand out from the palm: only so there is room to close around it.
+        let lift = if round { lift + 0.01 } else { lift };
         // From here on in the frame of the hand.
         let down = palm - Vec3::Y * lift;
         let bends = self.fingers.iter().map(|f| {
@@ -333,8 +339,8 @@ impl Finger {
                 let gap = (near.iter().map(|t| super::spot::nearest(p, t).distance_squared(p)).fold(f32::MAX, f32::min).sqrt() - r) * 100.0;
                 if gap < 0.0 { 12.0 * gap * gap } else { 0.4 * gap.min(3.0) }
             }).sum();
-            // The last two joints of a finger bend together.
-            on + 1.5 * (b[2] - 0.6 * b[1]).powi(2) + if self.thumb { 0.2 * b[3] * b[3] } else { 0.0 }
+            // The last two joints of a finger bend together. Of two ways to lie on it, the one that goes further round holds.
+            on + 1.5 * (b[2] - 0.6 * b[1]).powi(2) + if self.thumb { 0.2 * b[3] * b[3] } else { -0.8 * (b[0] + b[1] + b[2]) }
         };
         let mut best = (f32::MAX, first);
         for start in [first, [0.3, 0.9, 0.6, first[3]], [0.8, 1.2, 0.7, first[3]]] {
