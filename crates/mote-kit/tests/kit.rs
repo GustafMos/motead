@@ -306,3 +306,31 @@ fn held(model: &mote_model::Model, bone: u32) -> usize {
         s.joints[most] as u32 == bone
     }).count()
 }
+
+/// An arm that is held out does not pull waistcoat or jacket along: they hung like a tent from the elbow, and the shirt came through.
+#[test]
+fn a_raised_arm_leaves_the_cloth_at_the_side() {
+    use mote_core::glam::{Quat, Vec3};
+    for outfit in ["farmer", "town", "partisan"] {
+        for triangles in [2500, 12000] {
+            let files = mote_core::MemoryAssets::default();
+            files.0.borrow_mut().insert("a.glb".into(), build(&format!(r#"{{"kind": "person", "outfit": "{outfit}", "age": "adult", "seed": 5, "triangles": {triangles}}}"#)).unwrap().into());
+            let model = mote_model::parse(&files, "a.glb").unwrap();
+            let node = |n: &str| model.nodes.iter().position(|x| x.name == n).unwrap();
+            let rest = model.rest_pose();
+            let shoulder = model.globals(&rest)[node("LeftUpperArm")].w_axis.truncate();
+            let mut pose = rest.clone();
+            pose.locals[node("LeftUpperArm")].r = Quat::from_rotation_arc(Vec3::X, Vec3::Z);
+            let part = &model.meshes.iter().find(|m| m.name == "body").unwrap().parts[0].mesh;
+            let at = |pose: &mote_model::Pose| {
+                let j = model.joint_matrices(0, &model.globals(pose));
+                part.vertices.iter().zip(&part.skin).map(|(v, s)| (0..4).map(|i| j[s.joints[i] as usize].transform_point3(v.position.into()) * s.weights[i]).sum::<Vec3>()).collect::<Vec<_>>()
+            };
+            // Off the arm, and a hand's breadth and more below the armpit.
+            let (before, after) = (at(&rest), at(&pose));
+            let side = |p: &Vec3| p.x > 0.0 && p.x < shoulder.x && p.y < shoulder.y - 0.16 && p.y > shoulder.y - 0.35;
+            let most = before.iter().zip(&after).filter(|(p, _)| side(p)).map(|(p, q)| p.distance(*q)).fold(0.0f32, f32::max);
+            assert!(most < 0.02, "{outfit} with {triangles} triangles: the cloth at the side moves by {:.0} mm", most * 1000.0);
+        }
+    }
+}

@@ -84,6 +84,8 @@ struct Laid {
     how: Value,
     /// How far before the middle of the palm the place is, in metres of the thing.
     ahead: f32,
+    /// Where thumb and forefinger press on something that is held between them, in the frame of the spot.
+    pinch: Option<[Vec3; 2]>,
     /// The place that is within reach.
     place: String,
     /// The bodies between which this was worked out.
@@ -208,6 +210,9 @@ struct Other {
 impl Laid {
     /// The grasp for fingers that point `along` in the frame of the spot.
     fn grasp(&mut self, hand: &Hand, along: Vec3) -> Grasp {
+        if let Some(ends) = self.pinch {
+            return self.grasps.entry(0).or_insert_with(|| hand.pinch(&self.patch, ends, self.size)).clone();
+        }
         let at = along.z.atan2(along.x) / std::f32::consts::TAU * WAYS;
         let (a, k) = (at.floor(), at - at.floor());
         let mut one = |i: f32| {
@@ -424,6 +429,7 @@ impl Walk<'_> {
                 }
             }
             crowds.hands.laid += !keep as u32;
+            let mut pinch = None;
             let laid = if keep {
                 state.as_mut().map(|s| std::mem::replace(&mut s.laid, Laid::none()))
             } else {
@@ -448,13 +454,20 @@ impl Walk<'_> {
                         let h = t.hand(side);
                         mote_model::node_parts(self.w, t.node).and_then(|parts| {
                             let meshes: Vec<&mote_model::Mesh> = parts.iter().map(|p| &*p.mesh).collect();
+                            let size = own.map_or(1.0, |m| m.x_axis.truncate().length());
+                            let of = |k: &str| vec(h.and_then(|h| h.get(k)));
+                            if h.is_some_and(|h| h.contains_key("pinch")) {
+                                let (spot, patch, ends) = Spot::pinched(&meshes, of("at"), of("pinch"), of("from"), fingers).ok_or_else(|| format!("hands: {} has nothing of the mesh between thumb and forefinger. `at` is a point inside of the thing, in the metres of the mesh, and `pinch` the way from the thumb to the forefinger", HANDS[side]))?;
+                                pinch = Some(ends);
+                                return Ok((patch, spot, String::new(), size));
+                            }
                             let from = match h.and_then(|h| h.get("around")) {
                                 // From any side, `Stick` turns it.
                                 a @ Some(_) => vec(a).try_normalize().unwrap_or(Vec3::Y).any_orthonormal_vector(),
-                                None => vec(h.and_then(|h| h.get("from"))),
+                                None => of("from"),
                             };
                             let (spot, patch) = Spot::on_mesh(&meshes, vec(h.and_then(|h| h.get("at"))), from).ok_or_else(|| format!("hands: {} meets nothing of the mesh when it comes from {from} to `at`. Both are in the metres of the mesh, and `from` is the side it comes from", HANDS[side]))?;
-                            Ok((patch, spot, String::new(), own.map_or(1.0, |m| m.x_axis.truncate().length())))
+                            Ok((patch, spot, String::new(), size))
                         })
                     }
                     _ => {
@@ -463,7 +476,7 @@ impl Walk<'_> {
                     }
                 };
                 match made {
-                    Ok((patch, spot, place, size)) => Some(Laid { on: on.clone(), thing: thing.map(|t| t.node), how: thing.map_or(Value::Nil, |t| t.hands.clone()), ahead: thing.and_then(|t| t.hand(side)?.get("ahead")).map_or(0.0, Value::as_f32), place, models, fingers, spot, patch, size, held: None, grasps: HashMap::new() }),
+                    Ok((patch, spot, place, size)) => Some(Laid { on: on.clone(), thing: thing.map(|t| t.node), how: thing.map_or(Value::Nil, |t| t.hands.clone()), ahead: thing.and_then(|t| t.hand(side)?.get("ahead")).map_or(0.0, Value::as_f32), pinch, place, models, fingers, spot, patch, size, held: None, grasps: HashMap::new() }),
                     Err(e) => {
                         self.sh.error(thing.map_or(id, |t| t.node), e);
                         None
@@ -479,7 +492,7 @@ impl Walk<'_> {
                 (_, _, Some(m)) => match (round, vec(thing.and_then(|t| t.hand(side)).and_then(|h| h.get("at")))) {
                     (Some(axis), at) => {
                         let slide = thing.and_then(|t| t.hand(side)).and_then(|h| h.get("slide")).map_or((0.0, 0.0), |s| (s.as_list().first().map_or(0.0, Value::as_f32), s.as_list().get(1).map_or(0.0, Value::as_f32)));
-                        let stick = Stick { spot: m * laid.spot.frame, at: m.transform_point3(at), axis: m.transform_vector3(axis.normalize()), slide };
+                        let stick = Stick { spot: m * laid.spot.frame, at: m.transform_point3(at), axis: m.transform_vector3(axis.normalize()), slide, from: thing.and_then(|t| t.hand(side)?.get("side")).and_then(|f| vec(Some(f)).reject_from(m.transform_vector3(axis)).try_normalize()) };
                         let best = stick.best(arm.hand_now(&folk.body, hand, rows), laid.held, |wrist| arm.beyond(&folk.body, rows, Mat4::from_translation(wrist)), folk.body.metre);
                         let held = laid.held.map_or(best, |h| h.toward(&best, dt));
                         laid.held = Some(held);
@@ -490,7 +503,7 @@ impl Walk<'_> {
                 (TouchOn::Point(at, out), ..) => (back * world * Spot::flat(*at, *out).0.frame, back.transform_vector3(fingers)),
                 _ => continue,
             };
-            let along = arm.along(&folk.body, rows, now, (wish.length_squared() > 1e-8).then_some(wish));
+            let along = if laid.pinch.is_some() { Vec3::X } else { arm.along(&folk.body, rows, now, (wish.length_squared() > 1e-8).then_some(wish)) };
             let grasp = laid.grasp(hand, along);
             let to = hand.at(now, along, &grasp, 1.0);
 
@@ -563,6 +576,8 @@ struct Stick {
     /// As long as a metre of the thing.
     axis: Vec3,
     slide: (f32, f32),
+    /// The side of it from which the hand comes, if that is not left to the move, in the space of the one who holds it.
+    from: Option<Vec3>,
 }
 
 /// How a hand is on a handle: where along it, how far around it, and to which side the fingers go.
@@ -601,7 +616,7 @@ impl Stick {
                     let back = spot.y_axis.truncate().normalize_or(Vec3::Y);
                     let wrist = spot.w_axis.truncate() + (back * 0.02 - fingers * 0.07) * metre;
                     // A wrist that is turned by a quarter is as bad as a hand 12 cm from where it was.
-                    let bent = 2.0 - back.dot(has.y_axis.truncate().normalize_or(Vec3::Y)) - fingers.dot(has.x_axis.truncate().normalize_or(Vec3::X));
+                    let bent = self.from.map_or(0.0, |f| 6.0 * (1.0 - back.dot(f))) + 2.0 - back.dot(has.y_axis.truncate().normalize_or(Vec3::Y)) - fingers.dot(has.x_axis.truncate().normalize_or(Vec3::X));
                     let cost = 6.0 * short(wrist) + 0.3 * wrist.distance(has.w_axis.truncate()) + 0.06 * metre * bent;
                     if cost < best.0 {
                         best = (cost, h);
@@ -616,6 +631,6 @@ impl Stick {
 impl Laid {
     fn none() -> Laid {
         let (spot, patch) = Spot::flat(Vec3::ZERO, Vec3::Y);
-        Laid { on: TouchOn::Point(Vec3::ZERO, Vec3::Y), thing: None, how: Value::Nil, ahead: 0.0, place: String::new(), models: [0; 2], fingers: Vec3::ZERO, spot, patch, size: 1.0, held: None, grasps: HashMap::new() }
+        Laid { on: TouchOn::Point(Vec3::ZERO, Vec3::Y), thing: None, how: Value::Nil, ahead: 0.0, pinch: None, place: String::new(), models: [0; 2], fingers: Vec3::ZERO, spot, patch, size: 1.0, held: None, grasps: HashMap::new() }
     }
 }

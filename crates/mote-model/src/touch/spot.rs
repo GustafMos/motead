@@ -110,6 +110,22 @@ impl Spot {
         Some((spot, patch))
     }
 
+    /// Something thin that is held at `at` between thumb and forefinger, whose way from one to the other is `through`: the frame
+    /// of a hand that points along `fingers` with its back to `back`, and where the two touch.
+    pub fn pinched(meshes: &[&Mesh], at: Vec3, through: Vec3, back: Vec3, fingers: Vec3) -> Option<(Spot, Patch, [Vec3; 2])> {
+        let through = through.try_normalize()?;
+        let (under, _) = Spot::on_mesh(meshes, at, -through)?;
+        let (over, _) = Spot::on_mesh(meshes, at, through)?;
+        let x = fingers.try_normalize().unwrap_or(through);
+        let y = back.reject_from_normalized(x).try_normalize().unwrap_or_else(|| x.any_orthonormal_vector());
+        let frame = Mat4::from_cols(x.extend(0.0), y.extend(0.0), x.cross(y).extend(0.0), at.extend(1.0));
+        let to = frame.inverse();
+        let ends = [under, over].map(|s| to.transform_point3(s.frame.w_axis.truncate()));
+        let corner = |m: &Mesh, i: u32| Vec3::from(m.vertices[i as usize].position);
+        let all = meshes.iter().flat_map(|m| m.indices.chunks_exact(3).map(move |t| [corner(m, t[0]), corner(m, t[1]), corner(m, t[2])]));
+        Some((Spot { frame, moved: vec![] }, Patch::new(all, frame, 1.0), ends))
+    }
+
     /// A flat place of the world.
     pub fn flat(at: Vec3, out: Vec3) -> (Spot, Patch) {
         let n = out.normalize_or(Vec3::Y);
