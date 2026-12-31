@@ -179,6 +179,8 @@ impl Patch {
             }
             best = best.min(d);
         }
-        if side < -0.35 { -best } else { best }
+        // What is inside has a surface above it. Beside a hem that stands off, its edge alone may look like the inside.
+        let covered = || self.0.iter().any(|t| meets(p, Vec3::Y, t).is_some_and(|k| k > 0.0));
+        if side < -0.35 && covered() { -best } else { best }
     }
 }
