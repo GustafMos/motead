@@ -691,6 +691,7 @@ Model3D: GeometryInstance3D {
         "Speed factor." speed_scale: Float = 1.0;
         "Repeat the animation." looping: Bool = true;
         "Seconds of cross-fade between animations." blend_time: Float = 0.2, Range(0.0, 10.0);
+        "How far the morph targets of the file are moved, by name, on top of what the animation does: `{\"jawOpen\": 0.4}`." face: Map = map();
         "Position in the animation." animation_time: Float = 0.0, State;
         "Animation being faded out." previous_animation: Str = "", State;
         "Its position." previous_time: Float = 0.0, State;

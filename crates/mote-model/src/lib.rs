@@ -62,6 +62,8 @@ pub struct NamedMesh {
     pub parts: Vec<Part>,
     /// Morph weights at rest.
     pub weights: Vec<f32>,
+    /// Names of the morph targets, where the file has them.
+    pub shapes: Vec<String>,
 }
 
 #[derive(Clone)]

@@ -151,7 +151,7 @@ fn parse(src: &dyn AssetSource, path: &str, bytes: &[u8], extras: bool) -> Resul
                 .read_morph_targets()
                 .map(|(p, nrm, _)| {
                     let v3 = |i: Option<Vec<Vec3>>| i.filter(|v| v.len() == n).unwrap_or_else(|| vec![Vec3::ZERO; n]);
-                    Morph { positions: v3(p.map(|i| i.map(Vec3::from).collect())), normals: v3(nrm.map(|i| i.map(Vec3::from).collect())) }
+                    Morph::new(&v3(p.map(|i| i.map(Vec3::from).collect())), &v3(nrm.map(|i| i.map(Vec3::from).collect())))
                 })
                 .collect();
             if normals.is_none() {
@@ -175,7 +175,8 @@ fn parse(src: &dyn AssetSource, path: &str, bytes: &[u8], extras: bool) -> Resul
             });
             parts.push(Part { mesh, material });
         }
-        meshes.push(NamedMesh { name, parts, weights: m.weights().map(<[f32]>::to_vec).unwrap_or_default() });
+        let shapes = m.extras().as_ref().and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok()?["targetNames"].as_array().map(|a| a.iter().map(|n| n.as_str().unwrap_or_default().to_string()).collect())).unwrap_or_default();
+        meshes.push(NamedMesh { name, parts, weights: m.weights().map(<[f32]>::to_vec).unwrap_or_default(), shapes });
     }
 
     let mut parents = vec![None; doc.nodes().len()];

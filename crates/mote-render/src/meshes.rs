@@ -366,9 +366,10 @@ impl Meshes {
         let id = 1 << 63 | node.0.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 1 ^ ((part.0 as u64) << 8 | part.1 as u64);
         let mut v = mesh.vertices.clone();
         for (m, w) in mesh.morphs.iter().zip(weights).filter(|(_, w)| **w != 0.0) {
-            for (i, x) in v.iter_mut().enumerate() {
-                x.position = (Vec3::from(x.position) + m.positions[i] * *w).into();
-                x.normal = (Vec3::from(x.normal) + m.normals[i] * *w).into();
+            for ((i, p), n) in m.points.iter().zip(&m.positions).zip(&m.normals) {
+                let x = &mut v[*i as usize];
+                x.position = (Vec3::from(x.position) + *p * *w).into();
+                x.normal = (Vec3::from(x.normal) + *n * *w).into();
             }
         }
         match self.gpu.get_mut(&id) {

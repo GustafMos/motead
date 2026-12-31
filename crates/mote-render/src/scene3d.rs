@@ -846,6 +846,8 @@ impl Walk<'_> {
         let state = AnimState { time: aux.x, previous_time: aux.y, blend: aux.z, ..mote_model::anim_state(self.w, id) };
         let pose = model.pose(&state);
         let globals = model.globals(&pose);
+        let none = Default::default();
+        let face = if let Value::Map(m) = n.v(Model3D::face) { &**m } else { &none };
         for c in n.children.iter().filter(|c| self.w.node(**c).is(BoneAttachment3D::ID)) {
             if let Ok((bone, on)) = mote_model::bone_of(self.w, &model, *c) {
                 self.bones.insert(*c, x * globals[bone] * on);
@@ -863,7 +865,11 @@ impl Walk<'_> {
                 first
             });
             let mut set = parts[mesh].to_vec();
-            let weights = &pose.weights[*node];
+            let mut weights = pose.weights[*node].clone();
+            for (i, name) in model.meshes[mesh].shapes.iter().enumerate().filter(|_| !face.is_empty()) {
+                if let (Some(w), Some(v)) = (weights.get_mut(i), face.get(name.as_str())) { *w += v.as_f64() as f32; }
+            }
+            let weights = &weights;
             if weights.iter().any(|w| *w != 0.0) {
                 for (i, p) in set.iter_mut().enumerate() {
                     p.mesh = self.meshes.morphed(&self.sh.gpu, id, (*node, i), &model.meshes[mesh].parts[i].mesh, weights);
