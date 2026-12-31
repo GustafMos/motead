@@ -175,9 +175,13 @@ impl Hand {
         let mut bends: Vec<[f32; 4]> = self.fingers.iter().enumerate().map(|(i, f)| if f.thumb { [0.1, 0.2, 0.15, 0.6] } else { let k = (i as f32 - 2.0).max(0.0) * 0.08; [1.15 + k, 1.4 + k, 0.75, 0.0] }).collect();
         let (Some(t), Some(i)) = (part(true), part(false)) else { return self.lay(near, Vec3::X, size, 0.0) };
         // For thumb and forefinger how far each joint goes, and where it is at ease.
-        const LEAST: [[f32; 4]; 2] = [[-0.5, -0.1, -0.1, 0.0], [0.1, 0.25, 0.1, -0.2]];
-        let easy: [[f32; 4]; 2] = if flat { [[0.1, 0.15, 0.1, 0.5], [0.45, 0.35, 0.2, 0.0]] } else { [[0.15, 0.3, 0.3, 0.7], [0.75, 1.0, 0.55, 0.0]] };
-        const MOST: [[f32; 4]; 2] = [[0.7, 0.8, 0.9, 1.4], [1.35, 1.6, 0.9, 0.2]];
+        const LEAST: [[f32; 4]; 2] = [[-0.5, -0.1, -0.1, 0.0], [0.1, 0.25, 0.1, -0.35]];
+        // Fingers that are closed go beside each other as the middle one does.
+        let way = |f: &Finger| f.joints.get(1).map_or(0.0, |j| { let d = j.1 - f.joints[0].1; d.z.atan2(d.x) });
+        let middle_way = self.fingers.iter().filter(|f| !f.thumb).nth(1).map_or(0.0, way);
+        let closed = |f: &Finger| (way(f) - middle_way).clamp(-0.35, 0.35) * f.joints[0].1.z.signum();
+        let easy: [[f32; 4]; 2] = if flat { [[0.1, 0.15, 0.1, 0.5], [0.6, 0.55, 0.3, closed(&self.fingers[i])]] } else { [[0.15, 0.3, 0.3, 0.7], [0.75, 1.0, 0.55, 0.0]] };
+        const MOST: [[f32; 4]; 2] = [[0.7, 0.8, 0.9, 1.4], [1.35, 1.6, 0.9, 0.35]];
         let both = [t, i];
         let tip = |f: usize| self.fingers[f].balls.last().copied();
         let (Some(a), Some(b)) = (tip(t), tip(i)) else { return self.lay(near, Vec3::X, size, 0.0) };
@@ -266,7 +270,7 @@ impl Hand {
             // Closed beside the forefinger, a little further round the thing.
             for k in (0..self.fingers.len()).filter(|k| !both.contains(k)) {
                 let more = (k - i.min(k)) as f32 * 0.12;
-                bends[k] = [bends[i][0] + more, bends[i][1] + more, bends[i][2] + more, bends[i][3]];
+                bends[k] = [bends[i][0] + more, bends[i][1] + more, bends[i][2] + more, closed(&self.fingers[k])];
             }
         }
         // The spot itself is not the middle of the thing.

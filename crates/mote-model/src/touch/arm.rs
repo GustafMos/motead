@@ -1,6 +1,7 @@
 //! Shoulder, elbow and wrist that bring a hand to its place, with the elbow kept out of bodies.
 
 use super::body::{bone, Body};
+use super::joints::{Joints, Posed};
 use super::{matrix, put, Grasp, Hand, Rows, HANDS};
 use crate::human::BONES;
 use glam::{Mat3, Mat4, Quat, Vec3};
@@ -9,10 +10,10 @@ use mote_core::glam;
 /// What stays the same about an arm.
 pub struct Arm {
     shoulder: Option<usize>,
-    upper: usize,
-    lower: usize,
-    hand: usize,
-    side: usize,
+    pub(super) upper: usize,
+    pub(super) lower: usize,
+    pub(super) hand: usize,
+    pub(super) side: usize,
 }
 
 /// A trunk that arms keep out of, in some pose.
@@ -44,6 +45,8 @@ pub struct Bent {
     pub swivel: f32,
     /// How deep the arm is in a trunk at the worst place, in metres.
     pub inside: f32,
+    /// How hard it is for the arm: near 0 at ease, more than 1 with a joint beyond its end or a part of it in a body.
+    pub strain: f32,
     /// Bones and how they were moved, in the space of the model.
     pub moved: Vec<(u8, Mat4)>,
 }
@@ -104,6 +107,42 @@ impl Arm {
         let of = |b: usize| body.bone(rows, b).map_or(Vec3::ZERO, at);
         let (u, e, w) = (of(self.upper), of(self.lower), of(self.hand));
         (u.distance(at(hand)) - u.distance(e) - e.distance(w)).max(0.0)
+    }
+
+    /// How hard it would be for this arm to have its hand there: near 0 at ease, more than 1 where a joint would go beyond its end.
+    pub fn strain(&self, body: &Body, rows: &Rows, hand: Mat4) -> f32 {
+        let of = |b: usize| body.bone(rows, b).map_or(Vec3::ZERO, at);
+        let (u, e, w, goal) = (of(self.upper), of(self.lower), of(self.hand), at(hand));
+        let (a, b) = (u.distance(e).max(1e-6), e.distance(w).max(1e-6));
+        let way = (goal - u).normalize_or(Vec3::NEG_Y);
+        let d = u.distance(goal).clamp((a - b).abs() * 1.05 + 1e-4, (a + b) * STRETCH);
+        let along = (a * a - b * b + d * d) / (2.0 * d);
+        let off = (a * a - along * along).max(0.0).sqrt();
+        let (wrist, chest) = (u + way * d, self.chest(body, rows));
+        // Down and a little out, where elbows are.
+        let pole = (chest[0] * 0.3 - chest[1]).reject_from_normalized(way).try_normalize().unwrap_or_else(|| way.any_orthonormal_vector());
+        let (fingers, back) = (turned(hand) * Vec3::X, turned(hand) * Vec3::Y);
+        (-3..=3).map(|i| {
+            let s = i as f32 * 0.4;
+            let e = u + way * along + Quat::from_axis_angle(way, s) * pole * off;
+            let (upper, lower) = ((e - u).normalize_or(way), (wrist - e).normalize_or(way));
+            Joints::of(&Posed { upper, lower, bends: upper.cross(lower), fingers, back, chest }, self.side).strain() + 0.12 * s * s
+        }).fold(f32::MAX, f32::min)
+    }
+
+    /// How far the fingers turn on the surface of a spot so that the wrist can follow, at most `most` radians to a side. `to` is where the hand
+    /// would be otherwise. Turn `along` by it around y.
+    pub fn eases(&self, body: &Body, hand: &Hand, rows: &Rows, spot: Mat4, to: Mat4, most: f32, around_: &[Around]) -> f32 {
+        let normal = spot.y_axis.truncate().normalize_or(Vec3::Y);
+        let cost = |a: f32| {
+            let aim = Aim { at: around(at(spot), Quat::from_axis_angle(normal, a), at(spot)) * to, grasp: None, weight: 1.0, last: None, leans: true };
+            self.solve(body, hand, &mut rows.to_vec(), &aim, around_).strain + 0.6 * a * a
+        };
+        if cost(0.0) < 0.5 {
+            return 0.0;
+        }
+        let n = (most / 0.15).round() as i32;
+        (-n..=n).map(|i| (i as f32 * 0.15, cost(i as f32 * 0.15))).min_by(|a, b| a.1.total_cmp(&b.1)).map_or(0.0, |b| b.0)
     }
 
     /// Where the fingers point when nobody says it: on from the arm, and up where the arm comes straight at the surface. In
@@ -176,24 +215,27 @@ impl Arm {
         let along = (a * a - b * b + d * d) / (2.0 * d);
         let off = (a * a - along * along).max(0.0).sqrt();
         let elbow = |s: f32| u + way * along + Quat::from_axis_angle(way, s) * pole * off;
-        let fingers = turn * Vec3::X;
+        let (fingers, back) = (turn * Vec3::X, turn * Vec3::Y);
+        let chest = self.chest(body, rows);
         let m = body.metre;
+        // Sleeves give way a little, joints do not.
         let deep = |s: f32| {
             let e = elbow(s);
             let samples = [(u, e, 0.6, 0.042), (u, e, 0.85, 0.040), (e, wrist, 0.0, 0.040), (e, wrist, 0.3, 0.037), (e, wrist, 0.6, 0.03), (e, wrist, 0.88, 0.022)];
-            samples.iter().map(|(p, q, k, r)| around_.iter().map(|x| x.body.depth(&x.unposed, p.lerp(*q, *k), r * m)).fold(0.0, f32::max)).fold((0.0f32, 0.0f32), |(sum, most), x| (sum + x, most.max(x)))
+            samples.iter().map(|(p, q, k, r)| around_.iter().map(|x| x.body.depth(&x.unposed, p.lerp(*q, *k), r * m)).fold(0.0, f32::max)).fold((0.0f32, 0.0f32), |(sum, most), x| (sum + (x - 0.012 * m).max(0.0), most.max(x)))
         };
         let cost = |s: f32| {
             let e = elbow(s);
-            let bend = (wrist - e).angle_between(fingers);
+            let joints = Joints::of(&Posed { upper: (e - u).normalize_or(way), lower: (wrist - e).normalize_or(way), bends: bends(u, e, wrist) + follow * hinge * 0.02, fingers, back, chest }, self.side);
             let high = ((e.y - u.y) / a).max(0.0);
-            0.25 * s * s + 60.0 * deep(s).0 / m + 5.0 * (bend - 0.9).max(0.0).powi(2) + 0.8 * high
+            0.12 * s * s + 60.0 * deep(s).0 / m + joints.strain() + 0.8 * high
         };
         const MOST: f32 = 1.9;
         const N: i32 = 9;
         let step = MOST / N as f32;
         let costs: Vec<f32> = (-N..=N).map(|i| cost(i as f32 * step)).collect();
         let best = (0..costs.len()).min_by(|a, b| costs[*a].total_cmp(&costs[*b])).expect("not empty");
+        out.strain = costs[best];
         let mut s = (best as i32 - N) as f32 * step;
         if best > 0 && best + 1 < costs.len() {
             // Between the steps, so that it does not jump from one to the next.
@@ -210,13 +252,19 @@ impl Arm {
         let e2 = elbow(s);
         let new = bends(u, e2, wrist);
         let new = if new.length_squared() > 1e-10 { new } else { follow * old };
-        let turn_of = |from: Vec3, to: Vec3| Quat::from_mat3(&(axes(to, new) * axes(from, old).transpose())).normalize();
-        let du = around(u, turn_of(e - u, e2 - u), u) * leant;
-        let bend = turn_of(w - e, wrist - e2);
-        // Half of what the hand turns around the arm the forearm takes, as its two bones do.
+        // The upper arm turns until its elbow hinges the way the arm is bent now, whatever the move did.
         let axis = (wrist - e2).normalize_or(way);
-        let rolls = twist(turn * (bend * turned(leant) * r0).conjugate(), axis);
-        let bend = Quat::from_axis_angle(axis, rolls * 0.5) * bend;
+        let turn_of = |from: Vec3, was: Vec3, to: Vec3| Quat::from_mat3(&(axes(to, new) * axes(from, was).transpose())).normalize();
+        let ease = |a: Quat, b: Quat| a.slerp(if a.dot(b) < 0.0 { -b } else { b }, aim.weight);
+        let du = around(u, ease(turn_of(e - u, old, e2 - u), turn_of(e - u, hinge, e2 - u)), u) * leant;
+        let own = leant.transform_vector3(body.from_tee_now(rows, self.lower, Vec3::Y * if self.side == 0 { -1.0 } else { 1.0 })).normalize_or(hinge);
+        let kept = turn_of(w - e, old, wrist - e2);
+        let rolls = twist(turn * (kept * turned(leant) * r0).conjugate(), axis);
+        // Half of what the hand turns around the arm the forearm takes, as its two bones do.
+        let s = [1.0, -1.0][self.side];
+        let forearm = Joints::of(&Posed { upper: (e2 - u).normalize_or(way), lower: axis, bends: new, fingers, back, chest }, self.side).forearm;
+        let right = Quat::from_axis_angle(axis, s * forearm * 0.5) * turn_of(w - e, own, wrist - e2);
+        let bend = ease(Quat::from_axis_angle(axis, rolls * 0.5) * kept, right);
         let dl = around(e, bend, e2) * leant;
         let dh = around(at(now), turn * r0.conjugate(), wrist);
 

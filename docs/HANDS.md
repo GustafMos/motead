@@ -73,9 +73,26 @@ and by how much an arm is too short. A few millimetres are cloth that gives way.
 | It says | Do |
 |---|---|
 | the arm is too short | let them stand nearer, choose another place, give a handle more `slide` |
+| a joint beyond its end | see below |
 | no hand lies on anything | they are less than 60 pixels high or out of the picture: use `eye` and `target` |
 | `hands` meets nothing of the mesh | `at` and `from` are in the metres of the mesh; `mote do model` shows its size |
 | the arm goes through a body | the move holds the elbow there: choose a move with the arms raised about like that |
+
+**Joints.** It also tells the angles of each arm, and says `JOINT BEYOND ITS END` where no real arm could follow. That counts for the other
+hand of the same person too, which is as the move has it. All are 0 at rest: an upper arm that hangs, a thumb that looks up, a straight wrist.
+
+| Joint | Goes from | to |
+|---|---|---|
+| upper arm around itself | -90 inwards | 100 outwards |
+| forearm around itself | -90 palm up | 90 palm down |
+| wrist | -70 to its back | 75 to the palm |
+| wrist to the side | -25 to the thumb | 40 to the little finger |
+| elbow | only hinges: at most 35 out of the way in which the upper arm lets it | |
+
+The solver keeps to this where it has a choice: how the elbow stands, how the hand comes around a handle and how the fingers lie on a surface. So
+prefer `around` to `from` for everything long, with some `slide`. If it still says so, let the thing be held elsewhere or from another side. A
+hand that carries the tool is as the move has it, so correct the move: turn the upper arm so that the elbow hinges the way it is
+bent, and give half of what the hand turns to the forearm.
 
 **Look at photographs first.** The millimetres can all be right and the hold still be one that nobody uses. Find two or three pictures of
 people who really do it, from the front and from the side, and say for each hand: which side of the thing it is on, where thumb and

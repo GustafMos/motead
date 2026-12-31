@@ -8,17 +8,20 @@
 //! | `hand.rs` | the palm and the fingers, closed until they touch |
 //! | `head.rs` | neck and head that turn towards something |
 //! | `arm.rs` | shoulder, elbow and wrist that bring the hand there, around bodies |
+//! | `joints.rs` | the angles of an arm, and how far real ones go |
 
 mod arm;
 mod body;
 mod hand;
 mod head;
+mod joints;
 mod spot;
 
 pub use arm::{Aim, Arm, Bent, Around};
 pub use body::{Body, PLACES};
 pub use hand::{Grasp, Hand};
 pub use head::{Gaze, Head};
+pub use joints::Joints;
 pub use spot::{nearest, Patch, Spot};
 
 pub use mote_core::draw::HANDS;
