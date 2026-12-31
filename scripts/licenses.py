@@ -83,6 +83,7 @@ def write(found):
     out += "The source of each Rust package, those under MPL-2.0 included, is at the address under its name.\n"
     for name, f in fonts:
         out += RULE + name + "\n\n" + (ENGINE / "crates/mote-text/fonts" / f).read_text("utf-8").strip() + "\n"
+    out += RULE + "RSMPS, whose film stocks and lens the camera follows (MIT)\n  https://github.com/GustafMos/rsmps\n\nCopyright (c) 2026 RSMPS contributors\n\n" + MIT
     if bare:
         out += RULE + "".join(bare) + "\nThese packages came without the text of their licence. MPL-2.0: https://mozilla.org/MPL/2.0/. Apache-2.0:\nsee below at other packages, or https://www.apache.org/licenses/LICENSE-2.0. MIT:\n\n" + MIT
     for t, rows in sorted(groups.items(), key=lambda g: g[1]):

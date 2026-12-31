@@ -13,6 +13,7 @@ use mote_render::Renderer;
 use mote_runtime::{Game, Options};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -26,6 +27,9 @@ use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, Icon, Window, Window
 /// Pixels that count as one step of a mouse wheel, for touchpads.
 const WHEEL_STEP: f64 = 40.0;
 const PINCH_STEP: f64 = 0.12;
+
+/// The file of a picture, or why there is none.
+type Kept = Result<PathBuf, String>;
 
 /// Open a window and play until the game or the player ends it. `what` is a project folder, a
 /// `.pack` file, or a program with a `game.pack` next to it. Must run on the main thread.
@@ -166,6 +170,8 @@ struct View {
     modifiers: ModifiersState,
     last: Instant,
     display: Display,
+    /// Pictures on their way into files.
+    photos: (Sender<Kept>, Receiver<Kept>),
     /// The size as a window, and whether the full screen went to another screen, to which the window then has to follow.
     windowed: PhysicalSize<u32>,
     left: bool,
@@ -291,6 +297,7 @@ impl App {
             least: least(&display, refresh),
             battery_at: Instant::now(),
             display,
+            photos: channel(),
             windowed: size.to_physical(scale),
             left: false,
             focused: true,
@@ -544,9 +551,37 @@ impl View {
         }
     }
 
+    /// Take the picture that the game asked for, and tell it of those that are in their files by now.
+    fn photograph(&mut self) {
+        let scripted = self.play.is_scripted();
+        let s = &mut self.play.session;
+        if let Some(want) = s.game.world.display.picture.take().filter(|_| !scripted) {
+            let done = match &mut s.renderer {
+                Some(r) => {
+                    let view = mote_render::View { hide_ui: true, ..Default::default() };
+                    r.photograph(want.height, |r| s.game.draw(r, &view, |_| vec![]))
+                }
+                None => Err("there is no picture".into()),
+            };
+            let (to, title) = (self.photos.0.clone(), s.game.world.settings.title().to_string());
+            // Packing millions of pixels takes a while.
+            std::thread::spawn(move || {
+                let _ = to.send(done.and_then(|i| crate::photos::keep(i, want.aspect, &title)));
+            });
+        }
+        for done in self.photos.1.try_iter() {
+            let t = &mut self.display.taken;
+            t.count += 1;
+            (t.file, t.error) = match done {
+                Ok(p) => (p.display().to_string(), String::new()),
+                Err(e) => (String::new(), e),
+            };
+        }
+    }
+
     fn follow(&mut self, new: Display) {
         let old = self.display.clone();
-        self.display = Display { screens: old.screens.clone(), battery: old.battery, ..new };
+        self.display = Display { screens: old.screens.clone(), battery: old.battery, taken: old.taken.clone(), picture: None, ..new };
         let chosen = self.window.available_monitors().find(|m| m.name().is_some_and(|n| n == self.display.screen));
         let moves = self.display.screen != old.screen;
         if moves || self.display.fullscreen != old.fullscreen {
@@ -666,6 +701,7 @@ impl View {
             }
         }
         self.dress();
+        self.photograph();
         self.display();
         if self.play.has_left() || self.play.quit() && (self.play.is_scripted() || self.play.may_leave()) {
             self.save_report();

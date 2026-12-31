@@ -109,6 +109,7 @@ The head is made differently, because a face shows every fault:
 | `dirt` | 0 to 1 |
 | `dead` | `true`, or 0 to 1 for how rotten. Babies and children have no blood, no sores and closed mouths, only pale skin |
 | `faces` | `true` adds the 52 face shapes of face capture (`jawOpen`, `eyeBlinkLeft` ...) as morph targets of the mesh `head` |
+| `portrait` | `true` gives a head for close up: lids, eyes that turn, lashes, single hairs, pores and a set of face shapes, about 60,000 triangles and 10 MB. Two seconds more to build. For `portrait_model`, see [CROWD.md](CROWD.md), or for one `Model3D` with `face` |
 | `tie` | a color, or `"any"`; the outfit `town` wears one, `"none"` leaves it out |
 | `fingers` | `false` leaves out the bones of the fingers, `"few"` keeps those of the thumb and of two fingers, each of which its neighbour follows: enough for a fist |
 | `triangles` | 300 to 60,000, normally 8,000. For crowds: 2,500 nearby, 1,000 further away, with `fingers` off |

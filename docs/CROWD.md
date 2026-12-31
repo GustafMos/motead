@@ -81,7 +81,31 @@ var seen = Crowd.Nearest([id], teams: 1 << 2, radius: 30);   // behind walls is 
 - `far_model` is a simpler file with the same bones, drawn for units lower than `far_pixels` (90) in the picture.
 - `close_model` is a finer file with the same bones, drawn for units higher than `close_pixels` (300). It is loaded when
   the first unit is that large, so give it to a body before the camera comes near, not in the same moment.
-- Not possible yet: legs that walk under arms that aim, and faces (morph targets).
+- `portrait_model` is one more with the same bones, for faces near the lens: drawn for units higher than `portrait_pixels`
+  (900), at most six in a picture. Its head has morph targets named as in face capture, and the engine moves them: units blink,
+  their eyes wander, and `Crowd.Feel` gives them a mood. `"portrait": true` in [KIT.md](KIT.md) makes such a person.
+- Not possible yet: legs that walk under arms that aim.
+
+## Faces
+
+```csharp
+var words = "{\"kind\": \"person\", \"seed\": 4, \"outfit\": \"farmer\", \"triangles\": 11000, \"portrait\": true}";
+_portrait = Models.Make(words);                       // seconds, beside the game
+if (Models.Ready(_portrait)) (body.PortraitModel, body.PortraitPixels) = (_portrait, 500);
+Crowd.Feel(id, "afraid", 0.8);                        // stays until something else is said
+Crowd.Feel(id, "glad", 0.4, talks: true);
+```
+
+Moods: `calm`, `glad`, `sad`, `afraid`, `angry`, `disgusted`, `pain`, `surprised`, `tired`, `thinking`, `shouting`, `asleep`,
+`dead`, `wild`. A face goes over into a new one in a third of a second. Who blinks when and looks where depends on the unit and the
+time alone, so it needs no saving and is the same on every computer. Moods are not saved: say them again after a load, or
+work them out from the state of the game some times a second, which costs nothing for those who are far away.
+
+- A portrait takes about 37 MB on the graphics card. Keep about a dozen and give the oldest back: take it off the node, then `Models.Forget(path)`.
+- Ask for it before the camera is there, when somebody is about 300 pixels high, or when the camera is fixed on them.
+- Let the camera come within a metre and a half, level with the eyes, with `Near` at 0.3 or less: a head cut open by the near plane looks awful.
+- Look at portraits by the light of the game, from the front and from both sides, and with every mood the game uses. Weak moods
+  (0.2 to 0.5) suit people who only stand about; a face without any looks like a doll.
 
 **Cost**: units that show the same picture of a move share its joints, so the graphics card gets one texture
 with some hundred poses and one draw call per material. No compute shaders, so it also runs on WebGL 2. 500

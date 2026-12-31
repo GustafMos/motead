@@ -1419,12 +1419,14 @@ public partial class Camera3D : Node3D
     public List<Variant> Reveal { get => Prop.Variant(this, 19).ToList<Variant>(); set => Prop.Set(this, 19, Variant.FromList(value)); }
     /// <summary>How much of what opens for <c>reveal</c> also lets the light of the sun through, so that such a place in a wood is not dark. 0 keeps the whole shadow. Range 0..1. Default 0.</summary>
     public float RevealLight { get => Prop.Float(this, 20); set => Prop.Set(this, 20, value); }
+    /// <summary>Glass and film, inline or a file: depth of field, film stocks, grain. Empty is a perfect eye. See the <c>lens</c> resource. A map or the path of a file, as in the <c>lens</c> resource. Reading gives a copy. Default {}.</summary>
+    public Variant Lens { get => Prop.Variant(this, 21); set => Prop.Set(this, 21, value); }
     /// <summary>Remaining shake strength. Kept by the engine.</summary>
-    public float ShakeStrength { get => Prop.Float(this, 21); set => Prop.Set(this, 21, value); }
+    public float ShakeStrength { get => Prop.Float(this, 22); set => Prop.Set(this, 22, value); }
     /// <summary>How fast the shake fades, per second. Default 5.</summary>
-    public float ShakeDecay { get => Prop.Float(this, 22); set => Prop.Set(this, 22, value); }
+    public float ShakeDecay { get => Prop.Float(this, 23); set => Prop.Set(this, 23, value); }
     /// <summary>Current shake offset. Kept by the engine.</summary>
-    public Vector3 ShakeOffset { get => Prop.Vec3(this, 23); set => Prop.Set(this, 23, value); }
+    public Vector3 ShakeOffset { get => Prop.Vec3(this, 24); set => Prop.Set(this, 24, value); }
     /// <summary>Shake the view.</summary>
     public void Shake(double strength, double decay = 5) { using var c = new Call(this, "shake"u8, 2); c.Add(strength); c.Add(decay); c.Run(); }
     /// <summary>World position to window pixels; z is the distance, negative when behind.</summary>
