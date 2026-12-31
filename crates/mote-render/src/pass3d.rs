@@ -401,6 +401,10 @@ impl Pass3d {
         }
     }
 
+    /// Normals, and depth as the fourth number: 0 where nothing is, if something wanted them.
+    pub fn depth(&self) -> Option<&Target> {
+        self.targets.as_ref()?.prepass.as_ref().map(|p| &p.0).filter(|t| t.texture.format() == wgpu::TextureFormat::Rgba16Float)
+    }
     /// The finished light values.
     pub fn color(&self) -> &Target {
         &self.targets.as_ref().expect("drawn before").color
@@ -541,7 +545,7 @@ impl Pass3d {
             || gpu.hdr == wgpu::TextureFormat::Rgba16Float && s.sprites.iter().any(|d| d.insts[0].info[0] & crate::scene3d::sprite_flag::SOFT != 0 && f.sees(d.center, d.radius));
         // Something mirrors the scene: it needs a picture of all that is solid, made before it is drawn itself.
         let mirrors = reads_depth && s.draws.iter().any(|d| meshes.shaders.mirrors(meshes.material(d.material).shader) && see_through(d) && f.sees(d.center, d.radius));
-        let wants_prepass = s.env.ssao > 0.0 || reads_depth;
+        let wants_prepass = s.env.ssao > 0.0 || reads_depth || s.depth_too && gpu.hdr == wgpu::TextureFormat::Rgba16Float;
         self.resize(gpu, size, samples, wants_prepass);
         let t = self.targets.as_mut().unwrap();
         t.solid = if mirrors { t.solid.take().or_else(|| Some(gpu.target("solid", size, gpu.hdr, 1))) } else { None };
@@ -630,7 +634,7 @@ impl Pass3d {
         main.sort_by(|a, b| a.depth.total_cmp(&b.depth));
         let prepass = if !wants_prepass {
             vec![]
-        } else if self.ways.depth_error > 1.0 && surface == Pass::Main {
+        } else if self.ways.depth_error > 1.0 && surface == Pass::Main && !s.depth_too {
             // What occlusion and shores read may be coarser than the picture, and what is smaller than that does not matter.
             let k = self.ways.depth_error;
             let mut calls = self.calls(gpu, meshes, s, &order, Pass::Prepass, 1, &mut insts, Some((0.0, k)), &eye, |d| f.sees(d.center, d.radius) && !covers.hides(d.center, d.radius) && (d.skinned || size_of_copy(meshes, d) > d.off * k));

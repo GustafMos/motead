@@ -35,6 +35,8 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "display.get_battery_saver", sig: "() -> Bool", doc: "Is less drawn on battery?" },
     GlobalDef { name: "display.set_battery_saver", sig: "(on: Bool)", doc: "While the computer runs on its battery, draw at most 30 pictures a second and at least two levels less of the 3D picture. On by default." },
     GlobalDef { name: "display.set_still", sig: "(on: Bool)", doc: "While the game is paused, keep the 3D picture instead of drawing it anew, for a menu that lies over it: a computer then rests. It is still drawn when the camera moves, and once every 30 pictures." },
+    GlobalDef { name: "display.take_picture", sig: "(aspect: Float = 0, height: Int = 2160)", doc: "Keep a picture of the 3D world without the interface, drawn anew with everything and this many pixels high, as a PNG in the player's folder for pictures, under the title of the game. It shows what the window shows; with an `aspect` (width by height) it is cut from the middle. It takes a moment: see `display.pictures_taken`. Only a window on a desktop does this, elsewhere nothing comes." },
+    GlobalDef { name: "display.pictures_taken", sig: "() -> Map", doc: "`count` of finished pictures since the start, and of the last one its `file`, or an `error`." },
     GlobalDef { name: "tree.quit", sig: "()", doc: "Close the game." },
     GlobalDef { name: "tree.group", sig: "(name: Str) -> List", doc: "Nodes of a group in tree order." },
     GlobalDef { name: "tree.call_group", sig: "(group: Str, method: Str, args: List = [])", doc: "Call a method on every node of a group." },
@@ -496,6 +498,18 @@ pub(crate) fn call_global(w: &mut World, func: &str, args: Args) -> CallResult {
         "display.set_still" => {
             w.display.still = a[0].as_bool();
             Value::Nil
+        }
+        "display.take_picture" => {
+            let (aspect, height) = (a[0].as_f32(), a[1].as_i64());
+            if !(aspect == 0.0 || (0.1..=10.0).contains(&aspect)) || !(16..=8192).contains(&height) {
+                return Err("display.take_picture: use an aspect of 0.1 to 10, or 0 for the whole window, and a height of 16 to 8192".into());
+            }
+            w.display.picture = Some(crate::display::Wanted { aspect, height: height as u32 });
+            Value::Nil
+        }
+        "display.pictures_taken" => {
+            let t = &w.display.taken;
+            Value::from_json(&serde_json::json!({"count": t.count, "file": t.file, "error": t.error}))
         }
         "display.get_battery_saver" => w.display.saver.into(),
         "display.set_screen" | "display.set_fullscreen" | "display.set_vsync" | "display.set_max_fps" | "display.set_battery_saver" => {

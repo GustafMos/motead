@@ -250,6 +250,28 @@ fn surface(in: SurfaceIn, base: Surface) -> Surface {
 
 Shader errors name the file and line of the project; the last version that compiled stays in use.
 
+### The camera as glass and film
+
+`Camera3D.lens` makes the camera a real one, with depth of field, the faults of its glass, film and grain. Empty, as it is
+by default, none of it runs. `mote api lens` lists the fields.
+
+```csharp
+camera.Fov = Mathf.RadToDeg(2 * Mathf.Atan(24f / 2 / 50));   // 50 mm on 35 mm film, whose picture is 24 mm high
+camera.Lens = new Dictionary<string, Variant> { ["f_stop"] = 2, ["focus"] = 4.5, ["film"] = "mono", ["grain"] = 0.3, ["aspect"] = 1.5 };
+```
+
+- The blur is that of a thin lens: it follows from `f_stop`, `focus`, `fov` and `film_height`, so a large film and a long lens
+  blur as they do in life. Something sharp keeps its edge before a blurred background. What is transparent has the
+  blur of the solid thing behind it.
+- With an `aspect` the middle of the window is the picture on the film and the rest stays black. `film_height` is then the
+  height of that part: with a frame lower than the window, set `fov` from the height of the whole window.
+- Order: blur, exposure and the environment with its tone curve, then bend, fringes, softness, halation, corners, film, grain. The
+  environment has a vignette and a grain of its own; leave those out beside a film.
+- The free camera of the tools never has it. It costs a pass for depths, and one to eight for the picture.
+
+`Display.TakePicture(aspect, height)` lets a player keep the picture: drawn again in that size without the interface
+and with full detail, as a PNG in their folder for pictures. `Display.PicturesTaken()` tells when it is there, and where.
+
 ## Big models
 
 Nothing to do for these; they work with every `.glb`, `.gltf` and `.mesh` file as it is.
