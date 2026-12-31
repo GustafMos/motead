@@ -129,8 +129,8 @@ impl Hand {
 
     /// Lays the hand on the surface. `along` is where the fingers point in the frame of the spot, `size` how large the
     /// spot is for this hand. `ahead` is how many metres before the middle of the palm the spot is: small things lie under
-    /// the fingers.
-    pub fn lay(&self, near: &Patch, along: Vec3, size: f32, ahead: f32) -> Grasp {
+    /// the fingers. `round` is for a handle: the fingers go around it as far as they can, instead of stopping where one tip meets it.
+    pub fn lay(&self, near: &Patch, along: Vec3, size: f32, ahead: f32, round: bool) -> Grasp {
         let palm = self.palm + Vec3::X * ahead;
         let mut tilt = Quat::IDENTITY;
         let mut patch = self.seen(near, turn(along), size);
@@ -160,7 +160,8 @@ impl Hand {
         let bends = self.fingers.iter().map(|f| {
             let reach = f.balls.iter().map(|b| b.1.distance(f.joints[0].1) + b.2).fold(0.0, f32::max);
             let near: Vec<[Vec3; 3]> = patch.iter().filter(|(_, c, r)| (*c + down).distance(f.joints[0].1) < r + reach).map(|(t, ..)| t.map(|p| p + down)).collect();
-            f.close(&near)
+            let bends = f.close(&near);
+            if round { f.wrap(&near, bends) } else { bends }
         }).collect();
         Grasp { tilt, lift, ahead, aside: 0.0, bends }
     }
@@ -173,7 +174,7 @@ impl Hand {
         let out = (high - low).normalize_or(Vec3::X);
         let part = |thumb: bool| self.fingers.iter().position(|f| f.thumb == thumb);
         let mut bends: Vec<[f32; 4]> = self.fingers.iter().enumerate().map(|(i, f)| if f.thumb { [0.1, 0.2, 0.15, 0.6] } else { let k = (i as f32 - 2.0).max(0.0) * 0.08; [1.15 + k, 1.4 + k, 0.75, 0.0] }).collect();
-        let (Some(t), Some(i)) = (part(true), part(false)) else { return self.lay(near, Vec3::X, size, 0.0) };
+        let (Some(t), Some(i)) = (part(true), part(false)) else { return self.lay(near, Vec3::X, size, 0.0, false) };
         // For thumb and forefinger how far each joint goes, and where it is at ease.
         const LEAST: [[f32; 4]; 2] = [[-0.5, -0.1, -0.1, 0.0], [0.1, 0.25, 0.1, -0.35]];
         // Fingers that are closed go beside each other as the middle one does.
@@ -184,7 +185,7 @@ impl Hand {
         const MOST: [[f32; 4]; 2] = [[0.7, 0.8, 0.9, 1.4], [1.35, 1.6, 0.9, 0.35]];
         let both = [t, i];
         let tip = |f: usize| self.fingers[f].balls.last().copied();
-        let (Some(a), Some(b)) = (tip(t), tip(i)) else { return self.lay(near, Vec3::X, size, 0.0) };
+        let (Some(a), Some(b)) = (tip(t), tip(i)) else { return self.lay(near, Vec3::X, size, 0.0, false) };
         // Eight bends, how the hand leans, and where the middle of what it holds is in the frame of the hand.
         let mut x = [0.0f32; 14];
         (0..8).for_each(|k| x[k] = easy[k / 4][k % 4]);
@@ -315,6 +316,52 @@ impl Finger {
             m *= around(*at, Quat::from_axis_angle(self.axis, *b));
             m
         }).collect()
+    }
+
+    /// Bends each joint on its own until as much of the finger as possible lies on a handle and nothing is inside of it.
+    fn wrap(&self, near: &[[Vec3; 3]], first: [f32; 4]) -> [f32; 4] {
+        if near.is_empty() || self.joints.len() < 3 {
+            return first;
+        }
+        let most = BENDS[self.thumb as usize];
+        let least = if self.thumb { OPEN[1] } else { [-0.25, 0.1, 0.05] };
+        let cost = |b: &[f32; 4]| {
+            let m = self.bent(b);
+            // In centimetres. Something far away does not pull.
+            let on: f32 = self.balls.iter().map(|(j, p, r)| {
+                let p = m[*j].transform_point3(*p);
+                let gap = (near.iter().map(|t| super::spot::nearest(p, t).distance_squared(p)).fold(f32::MAX, f32::min).sqrt() - r) * 100.0;
+                if gap < 0.0 { 12.0 * gap * gap } else { 0.4 * gap.min(3.0) }
+            }).sum();
+            // The last two joints of a finger bend together.
+            on + 1.5 * (b[2] - 0.6 * b[1]).powi(2) + if self.thumb { 0.2 * b[3] * b[3] } else { 0.0 }
+        };
+        let mut best = (f32::MAX, first);
+        for start in [first, [0.3, 0.9, 0.6, first[3]], [0.8, 1.2, 0.7, first[3]]] {
+            let mut b: [f32; 4] = std::array::from_fn(|j| if j < 3 { start[j].clamp(least[j], most[j]) } else { start[j] });
+            let (mut now, mut step) = (cost(&b), 0.24);
+            while step > 0.02 {
+                let before = now;
+                for j in 0..if self.thumb { 4 } else { 3 } {
+                    for way in [step, -step] {
+                        let mut next = b;
+                        next[j] = if j < 3 { (b[j] + way).clamp(least[j], most[j]) } else { (b[j] + way).clamp(0.0, 1.2) };
+                        let c = cost(&next);
+                        if c < now {
+                            (b, now) = (next, c);
+                            break;
+                        }
+                    }
+                }
+                if now > before - 1e-3 {
+                    step *= 0.5;
+                }
+            }
+            if now < best.0 {
+                best = (now, b);
+            }
+        }
+        best.1
     }
 
     /// Bends all joints together, and holds those still that carry something which touches.

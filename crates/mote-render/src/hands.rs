@@ -222,7 +222,7 @@ impl Laid {
         let mut one = |i: f32| {
             let i = (i as i32).rem_euclid(WAYS as i32);
             let turn = i as f32 / WAYS * std::f32::consts::TAU;
-            self.grasps.entry(i).or_insert_with(|| hand.lay(&self.patch, Vec3::new(turn.cos(), 0.0, turn.sin()), self.size, self.ahead * self.size)).clone()
+            self.grasps.entry(i).or_insert_with(|| hand.lay(&self.patch, Vec3::new(turn.cos(), 0.0, turn.sin()), self.size, self.ahead * self.size, self.held.is_some())).clone()
         };
         let (a, b) = (one(a), one(a + 1.0));
         a.mix(&b, k)

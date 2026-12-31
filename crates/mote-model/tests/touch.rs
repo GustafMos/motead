@@ -104,9 +104,9 @@ fn hands_lie_on_other_people() {
             let along = arm.along(&body, &mine, now, None);
             let round = [Around::new(&body, &mine, Mat4::IDENTITY), Around::new(&other, &theirs, to_a.inverse())];
             let patch = other.patch(&theirs, spot.now(&theirs));
-            let first = hand.at(now, along, &hand.lay(&patch, along, 1.0, 0.0), 1.0);
+            let first = hand.at(now, along, &hand.lay(&patch, along, 1.0, 0.0, false), 1.0);
             let along = Mat4::from_rotation_y(arm.eases(&body, &hand, &mine, now, first, 0.9, &round)).transform_vector3(along);
-            let grasp = hand.lay(&patch, along, 1.0, 0.0);
+            let grasp = hand.lay(&patch, along, 1.0, 0.0, false);
             arm.solve(&body, &hand, &mut mine, &Aim { at: hand.at(now, along, &grasp, 1.0), grasp: Some(&grasp), weight: 1.0, last: None, leans: true }, &round);
         }
         let (p, who, _) = skin(a, &mine, Mat4::IDENTITY);
@@ -185,5 +185,19 @@ fn fingers_keep_their_length_on_the_way() {
             arm.solve(&body, &hand, &mut mine, &Aim { at: hand.at(to * spot.frame, Vec3::X, &grasp, 1.0), grasp: Some(&grasp), weight, last: None, leans: true }, &[]);
             assert!(long(&mine) < usual * 1.1, "{:.2} m instead of {usual:.2} m at {weight}", long(&mine));
         }
+    }
+}
+
+/// Around a shaft every finger closes until it lies on it, however slanted the hand is.
+#[test]
+fn fingers_close_around_a_handle() {
+    let m = person(r#""outfit": "town", "fingers": "few""#);
+    let body = Body::new(&m).unwrap();
+    for (r, slant) in [(0.014f32, 0.0f32), (0.018, 0.3), (0.018, -0.3)] {
+        let p = |i: usize, z: f32| { let a = i as f32 / 12.0 * std::f32::consts::TAU; Vec3::new(a.sin() * r, a.cos() * r - r, z) };
+        let shaft = (0..12).flat_map(|i| (-12..12).map(move |k| (i, k as f32 * 0.02))).flat_map(|(i, z)| [[p(i, z), p(i + 1, z), p(i, z + 0.02)], [p(i + 1, z), p(i + 1, z + 0.02), p(i, z + 0.02)]]).collect();
+        let grasp = Hand::new(&body, 0).unwrap().lay(&mote_model::touch::Patch(shaft), Vec3::new(slant.cos(), 0.0, slant.sin()), 1.0, 0.0, true);
+        let bent: Vec<f32> = grasp.bends.iter().skip(1).map(|b| b[0] + b[1] + b[2]).collect();
+        assert!(bent.len() == 3 && bent.iter().all(|b| *b > 0.75), "{r} {slant}: {bent:?}");
     }
 }
