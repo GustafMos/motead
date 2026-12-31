@@ -7,7 +7,7 @@ use mote_core::draw::{shares_look, Placed, Touch, TouchOn, Watch, HANDS};
 use mote_core::glam::{Mat4, Quat, Vec3};
 use mote_core::nodes::*;
 use mote_core::{NodeId, Value, World};
-use mote_model::touch::{Aim, Arm, Around, Body, Gaze, Grasp, Hand, Head, Patch, Spot};
+use mote_model::touch::{Aim, Arm, Around, Body, Gaze, Grasp, Hand, Head, Joints, Patch, Spot};
 use mote_model::Model;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -27,7 +27,7 @@ const WAYS: f32 = 24.0;
 pub struct Contact {
     pub unit: i64,
     pub hand: &'static str,
-    /// `unit 7 LeftWaist`, `harmonica` or `point`.
+    /// `unit 7 LeftWaist`, `harmonica` or `point`; empty for the other hand of the same person, which is as the move has it.
     pub on: String,
     /// How much of the way to its place the hand is, 0 to 1.
     pub weight: f32,
@@ -37,6 +37,8 @@ pub struct Contact {
     pub arm_inside: f32,
     /// For the palm and each finger the distance of the nearest point to the surface, and how deep the deepest is inside, in metres.
     pub parts: Vec<(&'static str, f32, f32)>,
+    /// The angles of the arm.
+    pub joints: Joints,
 }
 
 #[derive(Default)]
@@ -95,6 +97,8 @@ struct Laid {
     patch: Patch,
     size: f32,
     held: Option<Held>,
+    /// How far the fingers are turned on the surface from where they were wanted, so that the wrist can do it.
+    turned: Option<f32>,
     grasps: HashMap<i32, Grasp>,
 }
 
@@ -397,7 +401,12 @@ impl Walk<'_> {
             let (on, thing, fingers) = match (&state, want) {
                 (Some(s), _) if leaves => (s.laid.on.clone(), s.laid.thing, s.laid.fingers),
                 (_, Some(w)) => (w.1.clone(), thing_of(w), w.3),
-                _ => continue,
+                _ => {
+                    if keeps && crowds.hands.measures {
+                        crowds.hands.contacts.push(Contact { unit: r.unit.id, hand: HANDS[side], on: String::new(), weight: 0.0, short: 0.0, arm_inside: 0.0, parts: vec![], joints: arm.joints(&folk.body, hand, joints) });
+                    }
+                    continue;
+                }
             };
             let thing = thing.and_then(|n| things.iter().find(|t| t.node == n));
 
@@ -476,7 +485,7 @@ impl Walk<'_> {
                     }
                 };
                 match made {
-                    Ok((patch, spot, place, size)) => Some(Laid { on: on.clone(), thing: thing.map(|t| t.node), how: thing.map_or(Value::Nil, |t| t.hands.clone()), ahead: thing.and_then(|t| t.hand(side)?.get("ahead")).map_or(0.0, Value::as_f32), pinch, place, models, fingers, spot, patch, size, held: None, grasps: HashMap::new() }),
+                    Ok((patch, spot, place, size)) => Some(Laid { on: on.clone(), thing: thing.map(|t| t.node), how: thing.map_or(Value::Nil, |t| t.hands.clone()), ahead: thing.and_then(|t| t.hand(side)?.get("ahead")).map_or(0.0, Value::as_f32), pinch, place, models, fingers, spot, patch, size, held: None, turned: None, grasps: HashMap::new() }),
                     Err(e) => {
                         self.sh.error(thing.map_or(id, |t| t.node), e);
                         None
@@ -493,7 +502,7 @@ impl Walk<'_> {
                     (Some(axis), at) => {
                         let slide = thing.and_then(|t| t.hand(side)).and_then(|h| h.get("slide")).map_or((0.0, 0.0), |s| (s.as_list().first().map_or(0.0, Value::as_f32), s.as_list().get(1).map_or(0.0, Value::as_f32)));
                         let stick = Stick { spot: m * laid.spot.frame, at: m.transform_point3(at), axis: m.transform_vector3(axis.normalize()), slide, from: thing.and_then(|t| t.hand(side)?.get("side")).and_then(|f| vec(Some(f)).reject_from(m.transform_vector3(axis)).try_normalize()) };
-                        let best = stick.best(arm.hand_now(&folk.body, hand, rows), laid.held, |wrist| arm.beyond(&folk.body, rows, Mat4::from_translation(wrist)), folk.body.metre);
+                        let best = stick.best(arm.hand_now(&folk.body, hand, rows), laid.held, |wrist| arm.beyond(&folk.body, rows, Mat4::from_translation(wrist)), |hand| arm.strain(&folk.body, rows, hand), folk.body.metre);
                         let held = laid.held.map_or(best, |h| h.toward(&best, dt));
                         laid.held = Some(held);
                         stick.spot(&held)
@@ -503,9 +512,23 @@ impl Walk<'_> {
                 (TouchOn::Point(at, out), ..) => (back * world * Spot::flat(*at, *out).0.frame, back.transform_vector3(fingers)),
                 _ => continue,
             };
+            let mut around = vec![Around::new(&folk.body, rows, Mat4::IDENTITY)];
+            if let (Some(o), Some(m)) = (&other, to_other) {
+                around.push(Around::new(&o.folk.body, &o.rows, m.inverse()));
+            }
             let along = if laid.pinch.is_some() { Vec3::X } else { arm.along(&folk.body, rows, now, (wish.length_squared() > 1e-8).then_some(wish)) };
-            let grasp = laid.grasp(hand, along);
-            let to = hand.at(now, along, &grasp, 1.0);
+            let mut grasp = laid.grasp(hand, along);
+            let mut to = hand.at(now, along, &grasp, 1.0);
+            if laid.pinch.is_none() {
+                // Around a handle the fingers may lie a little slanted.
+                let most = if round.is_some() { 0.45 } else { 0.9 };
+                let turned = *laid.turned.get_or_insert_with(|| arm.eases(&folk.body, hand, rows, now, to, most, &around));
+                if turned != 0.0 {
+                    let along = Quat::from_rotation_y(turned) * along;
+                    grasp = laid.grasp(hand, along);
+                    to = hand.at(now, along, &grasp, 1.0);
+                }
+            }
 
             // Comes and goes softly, and lets go of what is out of reach.
             let before = state.as_ref().map(|s| s.weight);
@@ -520,10 +543,6 @@ impl Walk<'_> {
             let used = ease(weight) * (1.0 - ease(((far - 0.04) / 0.16).clamp(0.0, 1.0)));
             let swivel = state.as_ref().and_then(|s| s.swivel);
             let closed = folk.body.hand_joint(side).is_some_and(|j| crowds.troupes.get(&id).is_some_and(|t| t.cast.is_closed(r.unit.look, j)));
-            let mut around = vec![Around::new(&folk.body, rows, Mat4::IDENTITY)];
-            if let (Some(o), Some(m)) = (&other, to_other) {
-                around.push(Around::new(&o.folk.body, &o.rows, m.inverse()));
-            }
             // Unless what is held goes along with the shoulder.
             let leans = thing.is_none_or(|t| !self.w.node(t.bone).str(BoneAttachment3D::bone_name).contains("Shoulder"));
             if used < 0.02 {
@@ -560,7 +579,7 @@ impl Walk<'_> {
                 };
                 let size = r.m.x_axis.truncate().length();
                 let parts = folk.body.measured(joints, side, now.inverse(), &patch).into_iter().map(|(n, a, b)| (n, a * size, b * size)).collect();
-                crowds.hands.contacts.push(Contact { unit: r.unit.id, hand: HANDS[side], on, weight: used, short: bent.short * size, arm_inside: bent.inside * size, parts });
+                crowds.hands.contacts.push(Contact { unit: r.unit.id, hand: HANDS[side], on, weight: used, short: bent.short * size, arm_inside: bent.inside * size, parts, joints: arm.joints(&folk.body, hand, joints) });
             }
             if weight > 0.0 || want.is_some() {
                 crowds.hands.arms.insert((r.unit.id, side), State { laid, weight, swivel: Some(bent.swivel), seen: time });
@@ -605,8 +624,8 @@ impl Stick {
     }
 
     /// The place that the arm gets to with the hand most as the move has it. `short` says how far a wrist is out of reach.
-    fn best(&self, has: Mat4, last: Option<Held>, short: impl Fn(Vec3) -> f32, metre: f32) -> Held {
-        let mut best = (f32::MAX, Held { along: 0.0, turn: 0.0, side: 1.0 });
+    fn best(&self, has: Mat4, last: Option<Held>, short: impl Fn(Vec3) -> f32, strain: impl Fn(Mat4) -> f32, metre: f32) -> Held {
+        let mut all = vec![];
         for side in [1.0, -1.0].into_iter().filter(|s| last.is_none_or(|l| l.side == *s)) {
             for turn in 0..16 {
                 let turn = turn as f32 / 16.0 * std::f32::consts::TAU;
@@ -618,10 +637,21 @@ impl Stick {
                     // A wrist that is turned by a quarter is as bad as a hand 12 cm from where it was.
                     let bent = self.from.map_or(0.0, |f| 6.0 * (1.0 - back.dot(f))) + 2.0 - back.dot(has.y_axis.truncate().normalize_or(Vec3::Y)) - fingers.dot(has.x_axis.truncate().normalize_or(Vec3::X));
                     let cost = 6.0 * short(wrist) + 0.3 * wrist.distance(has.w_axis.truncate()) + 0.06 * metre * bent;
-                    if cost < best.0 {
-                        best = (cost, h);
-                    }
+                    let z = fingers.cross(back);
+                    all.push((cost, h, Mat4::from_cols(fingers.extend(0.0), back.extend(0.0), z.extend(0.0), wrist.extend(1.0))));
                 }
+            }
+        }
+        // What an arm cannot do counts most. Only few have to be asked: the others are further off already.
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut best = (f32::MAX, Held { along: 0.0, turn: 0.0, side: 1.0 });
+        for (cost, h, hand) in all {
+            if cost >= best.0 {
+                break;
+            }
+            let cost = cost + 0.15 * metre * strain(hand).min(4.0);
+            if cost < best.0 {
+                best = (cost, h);
             }
         }
         best.1
@@ -631,6 +661,6 @@ impl Stick {
 impl Laid {
     fn none() -> Laid {
         let (spot, patch) = Spot::flat(Vec3::ZERO, Vec3::Y);
-        Laid { on: TouchOn::Point(Vec3::ZERO, Vec3::Y), thing: None, how: Value::Nil, ahead: 0.0, pinch: None, place: String::new(), models: [0; 2], fingers: Vec3::ZERO, spot, patch, size: 1.0, held: None, grasps: HashMap::new() }
+        Laid { on: TouchOn::Point(Vec3::ZERO, Vec3::Y), thing: None, how: Value::Nil, ahead: 0.0, pinch: None, place: String::new(), models: [0; 2], fingers: Vec3::ZERO, spot, patch, size: 1.0, held: None, turned: None, grasps: HashMap::new() }
     }
 }

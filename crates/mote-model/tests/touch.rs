@@ -102,8 +102,11 @@ fn hands_lie_on_other_people() {
                 }
             };
             let along = arm.along(&body, &mine, now, None);
-            let grasp = hand.lay(&other.patch(&theirs, spot.now(&theirs)), along, 1.0, 0.0);
             let round = [Around::new(&body, &mine, Mat4::IDENTITY), Around::new(&other, &theirs, to_a.inverse())];
+            let patch = other.patch(&theirs, spot.now(&theirs));
+            let first = hand.at(now, along, &hand.lay(&patch, along, 1.0, 0.0), 1.0);
+            let along = Mat4::from_rotation_y(arm.eases(&body, &hand, &mine, now, first, 0.9, &round)).transform_vector3(along);
+            let grasp = hand.lay(&patch, along, 1.0, 0.0);
             arm.solve(&body, &hand, &mut mine, &Aim { at: hand.at(now, along, &grasp, 1.0), grasp: Some(&grasp), weight: 1.0, last: None, leans: true }, &round);
         }
         let (p, who, _) = skin(a, &mine, Mat4::IDENTITY);
@@ -116,6 +119,8 @@ fn hands_lie_on_other_people() {
             let deepest = -gaps.iter().copied().fold(0.0, f32::min);
             let near = gaps.iter().filter(|g| g.abs() < 0.012).count();
             assert!(deepest < 0.014, "{}: {:.1} mm inside", places[side], deepest * 1000.0);
+            let joints = Arm::new(&body, side).unwrap().joints(&body, &Hand::new(&body, side).unwrap(), &mine);
+            assert!(joints.beyond().is_empty(), "{}: no real arm does this: {:?}", places[side], joints.beyond());
             assert!(near * 8 > gaps.len(), "{}: only {near} of {} corners of the hand are near the cloth", places[side], gaps.len());
         }
     }

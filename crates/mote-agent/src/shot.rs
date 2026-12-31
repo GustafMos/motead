@@ -596,21 +596,24 @@ fn hands(s: &mut Session, a: &Args) -> Result<Reply, String> {
     if let Some(u) = a.num("unit") {
         found.retain(|c| c.unit == u as i64);
     }
-    if found.is_empty() {
+    if found.iter().all(|c| c.on.is_empty()) {
         let n = s.game.world.touches(1.0).len();
         return Err(format!("no hand lies on anything in this picture. {n} wait for it by crowd.touch or crowd.reach: they are out of the picture, less than 60 pixels high or too far from their place. `eye` and `target` look at them from close by. A held thing needs `hands`, see docs/HANDS.md"));
     }
     let mm = |m: f32| format!("{:.0}", m * 1000.0);
     // The hand is where its nearest part is; what went in too deep comes first.
-    let gap = |c: &mote_render::Contact| c.parts.iter().map(|p| p.1).fold(f32::MAX, f32::min);
+    let gap = |c: &mote_render::Contact| c.parts.iter().map(|p| p.1).reduce(f32::min).unwrap_or(0.0);
     let depth = |c: &mote_render::Contact| c.parts.iter().map(|p| p.2).fold(0.0, f32::max);
-    let fault = |c: &mote_render::Contact| depth(c).max(gap(c)).max(c.short).max(c.arm_inside);
+    let fault = |c: &mote_render::Contact| depth(c).max(gap(c)).max(c.short).max(c.arm_inside).max(c.joints.beyond().iter().map(|(_, a, most)| (a - most).abs() * 0.002).fold(0.0, f32::max));
     found.sort_by(|a, b| fault(b).total_cmp(&fault(a)));
     let lines = found.iter().map(|c| {
-        let mut t = format!("unit {} {} on {}: ", c.unit, c.hand, c.on);
-        t += &if gap(c) > 0.004 { format!("{} mm off", mm(gap(c))) } else { "touches".into() };
-        t += &format!(", deepest {} mm", mm(depth(c)));
-        if c.weight < 0.99 {
+        let mut t = format!("unit {} {} ", c.unit, c.hand);
+        t += &if c.on.is_empty() { "as its move has it".into() } else { format!("on {}: ", c.on) };
+        t += &if c.on.is_empty() { String::new() } else if gap(c) > 0.004 { format!("{} mm off", mm(gap(c))) } else { "touches".into() };
+        if !c.on.is_empty() {
+            t += &format!(", deepest {} mm", mm(depth(c)));
+        }
+        if c.weight < 0.99 && !c.on.is_empty() {
             t += &format!(", {} % of the way", (c.weight * 100.0).round());
         }
         if c.short > 0.005 {
@@ -619,8 +622,14 @@ fn hands(s: &mut Session, a: &Args) -> Result<Reply, String> {
         if c.arm_inside > 0.04 {
             t += &format!(", arm up to {} mm inside a body, roughly", mm(c.arm_inside));
         }
+        let beyond: Vec<String> = c.joints.beyond().iter().map(|(n, a, most)| format!("{n} {a:.0}, a real one goes to {most:.0}")).collect();
+        if !beyond.is_empty() {
+            t += &format!("\n    JOINT BEYOND ITS END, in degrees: {}", beyond.join("; "));
+        }
+        let j = &c.joints;
+        t += &format!("\n    degrees: elbow {:.0}, upper arm {:.0}, forearm {:.0}, wrist {:.0} and {:.0} to the side", j.elbow.to_degrees(), j.shoulder.to_degrees(), j.forearm.to_degrees(), j.wrist.to_degrees(), j.aside.to_degrees());
         let parts: Vec<String> = c.parts.iter().map(|(n, g, d)| format!("{n} {}", if *d > 0.001 { format!("-{}", mm(*d)) } else { mm(*g) })).collect();
-        t + "\n    mm from the surface: " + &parts.join(", ")
+        if parts.is_empty() { t } else { t + "\n    mm from the surface: " + &parts.join(", ") }
     });
     Ok(show::lines(lines.collect(), a.count("max", 20), "`unit` picks one").into())
 }

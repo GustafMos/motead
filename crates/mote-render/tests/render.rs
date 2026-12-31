@@ -1364,8 +1364,11 @@ fn hands_lie_on_people_and_things() {
     g.steps(1);
     let first = g.draw();
     assert!(g.problems().is_empty());
-    let found = g.r.hands();
+    // The other hand of each is told of too, as its move has it.
+    let on_something = |found: Vec<mote_render::Contact>| found.into_iter().filter(|c| !c.on.is_empty()).collect::<Vec<_>>();
+    let found = on_something(g.r.hands());
     assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().all(|c| c.joints.beyond().is_empty()), "{found:?}");
     let good = |c: &mote_render::Contact| c.weight > 0.99 && c.parts.iter().any(|p| p.1 < 0.004) && c.parts.iter().all(|p| p.2 < 0.015);
     assert!(found.iter().all(good), "{found:?}");
     // Off it goes softly.
@@ -1377,7 +1380,7 @@ fn hands_lie_on_people_and_things() {
         g.steps(6);
         g.draw();
     }
-    assert_eq!(g.r.hands().len(), 1);
+    assert_eq!(on_something(g.r.hands()).len(), 1);
     // A point in front of them, and something they hold.
     call(&mut g, "reach", &[ids[0].clone(), "RightHand".into(), Vec3::new(0.15, 1.2, -0.2).into(), Vec3::Z.into()]);
     call(&mut g, "set_look", &[ids[1].clone(), 3.into(), "#ffffff".into(), 0.into()]);
@@ -1385,7 +1388,7 @@ fn hands_lie_on_people_and_things() {
         g.steps(6);
         g.draw();
     }
-    let found = g.r.hands();
+    let found = on_something(g.r.hands());
     assert!(found.iter().any(|c| c.on == "point" && good(c)), "{found:?}");
     assert_eq!(found.iter().filter(|c| c.on == "Pole").count(), 2, "{found:?}");
     assert!(g.problems().is_empty());
