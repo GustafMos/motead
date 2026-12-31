@@ -3,7 +3,7 @@
 struct Material {
     uv: vec4<f32>,       // scale, offset
     a: vec4<f32>,        // alpha cutoff (0 off), normal scale, unshaded, triplanar
-    b: vec4<f32>,        // has normal map, translucent, 0, 0
+    b: vec4<f32>,        // has normal map, translucent, most light of lamps, which images it has: 1 albedo, 2 orm, 8 emission, 16 occlusion
 }
 //PARAMS
 @group(1) @binding(0) var<uniform> mat: Material;
@@ -195,8 +195,9 @@ fn triplanar(p: vec3<f32>) -> vec3<f32> {
     let s = vec3<f32>(mat.uv.xy, mat.uv.x);
     return p * s + fract(g.origin.xyz * s);
 }
-/// A material image, by uv or projected along the three axes.
-fn sample_material(t: texture_2d<f32>, uv: vec2<f32>, p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+/// A material image, by uv or projected along the three axes. White without looking where the material has none.
+fn sample_material(which: u32, t: texture_2d<f32>, uv: vec2<f32>, p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+    if (u32(mat.b.w) & which) == 0u { return vec4<f32>(1.0); }
     if mat.a.w > 0.5 {
         let w3 = pow(abs(n), vec3<f32>(4.0));
         let w = w3 / (w3.x + w3.y + w3.z);
@@ -209,15 +210,15 @@ fn sample_material(t: texture_2d<f32>, uv: vec2<f32>, p: vec3<f32>, n: vec3<f32>
 fn surface_of(v: Varying, front: bool) -> Surface {
     let uv = v.uv * mat.uv.xy + mat.uv.zw;
     let gn = normalize(v.normal) * select(-1.0, 1.0, front);
-    let albedo = sample_material(albedo_tex, uv, v.world, gn) * v.albedo * v.color;
-    let orm = sample_material(orm_tex, uv, v.world, gn);
+    let albedo = sample_material(1u, albedo_tex, uv, v.world, gn) * v.albedo * v.color;
+    let orm = sample_material(2u, orm_tex, uv, v.world, gn);
     var s: Surface;
     s.albedo = albedo.rgb;
     s.alpha = albedo.a;
     s.metallic = v.emission.w * orm.b;
     s.roughness = v.roughness * orm.g;
-    s.emission = v.emission.rgb * sample_material(emission_tex, uv, v.world, gn).rgb;
-    s.occlusion = sample_material(occlusion_tex, uv, v.world, gn).r * v.shade.x;
+    s.emission = v.emission.rgb * sample_material(8u, emission_tex, uv, v.world, gn).rgb;
+    s.occlusion = sample_material(16u, occlusion_tex, uv, v.world, gn).r * v.shade.x;
     s.specular = 1.0;
     s.veil = 0.0;
     s.unshrouded = 0.0;
@@ -252,16 +253,19 @@ fn surface_of(v: Varying, front: bool) -> Surface {
     in.time = g.camera.w;
     in.custom = v.custom;
     in.mark = v.shade.y;
-    shown = known(in.world_position);
-    if v.era != 0u && (v.era == 1u) == (dreamt() > 0.5) { discard; }
+    known_at = in.world_position;
+    looked_up = false;
+    if READS_SHOWN { look_up(); }
+    if v.era != 0u && (v.era == 1u) == (dreamt() > 0.5) { discard; return s; }
     return surface(in, s);
 }
 
+// A pixel that is thrown away still runs on to the end on some cards, so each `discard` is followed by a `return`.
 @fragment
 fn fs_main(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     var s = surface_of(v, front);
     // What thins out is drawn once more over the rest, see `fs_veil`. See-through things just fade.
-    if mat.b.y > 0.5 { s.alpha *= 1.0 - s.veil; } else if s.veil > VEILED { discard; }
+    if mat.b.y > 0.5 { s.alpha *= 1.0 - s.veil; } else if s.veil > VEILED { discard; return vec4<f32>(0.0); }
     return shaded(v, s);
 }
 
@@ -270,26 +274,27 @@ const VEILED: f32 = 0.004;
 @fragment
 fn fs_veil_depth(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let s = surface_of(v, front);
-    if s.veil <= VEILED || s.veil >= 0.996 || s.alpha < mat.a.x { discard; }
+    if s.veil <= VEILED || s.veil >= 0.996 || s.alpha < mat.a.x { discard; return vec4<f32>(0.0); }
     return vec4<f32>(0.0);
 }
 @fragment
 fn fs_veil(v: Varying, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let s = surface_of(v, front);
-    if s.veil <= VEILED || s.veil >= 0.996 || s.alpha < mat.a.x { discard; }
+    if s.veil <= VEILED || s.veil >= 0.996 || s.alpha < mat.a.x { discard; return vec4<f32>(0.0); }
     return vec4<f32>(shaded(v, s).rgb, 1.0) * (1.0 - s.veil);
 }
 
 fn shaded(v: Varying, s: Surface) -> vec4<f32> {
-    let bare = s.unshrouded > 0.5 || g.haze.x > 1.5;
-    // Where nothing of the present is seen it needs no light.
-    let lit = bare || shown.sight > 0.0 || shown.seen > 0.0;
     // Sparkling highlights: where the normal changes within a pixel, treat the surface as rougher.
     let dn = fwidth(s.normal);
     // Edges of holes: hard where a pixel is one sample, soft over a pixel where it is several.
     let edge = clamp((s.alpha - mat.a.x) / max(fwidth(s.alpha), 1e-3) + 0.5, 0.0, 1.0);
     let soft = mat.a.x > 0.0 && g.grid.z > 0.5;
-    if select(s.alpha < mat.a.x, edge <= 0.0, soft) { discard; }
+    if select(s.alpha < mat.a.x, edge <= 0.0, soft) { discard; return vec4<f32>(0.0); }
+    look_up();
+    let bare = s.unshrouded > 0.5 || g.haze.x > 1.5;
+    // Where nothing of the present is seen it needs no light.
+    let lit = bare || shown.sight > 0.0 || shown.seen > 0.0;
     let alpha = select(1.0, clamp(s.alpha, 0.0, 1.0), mat.b.y > 0.5);
     // Clear things such as glass keep their full reflections, until they fade out entirely.
     let cover = min(alpha * 4.0, 1.0);

@@ -996,6 +996,10 @@ impl Pass3d {
         }
         let range = grid_range(c);
         let sky = |c: Vec3, shows: f32| rgb(e.untonemap(c), shows);
+        // Those that are there come first: every pixel goes through them until the first that is not.
+        let mut open = [(Vec4::ZERO, 0.0); REVEALS];
+        let there = c.reveal.into_iter().zip(c.open).filter(|(to, open)| to.w > 0.0 && *open > 0.0);
+        open.iter_mut().zip(there).for_each(|(to, from)| *to = from);
         Globals {
             view_proj: c.view_proj.to_cols_array_2d(),
             view: c.view.to_cols_array_2d(),
@@ -1018,8 +1022,8 @@ impl Pass3d {
             suns,
             cascades: plan.cascades.map(|m| m.to_cols_array_2d()),
             cascade_info: plan.info,
-            reveal: c.reveal.map(Into::into),
-            open: std::array::from_fn(|i| std::array::from_fn(|k| c.open[i * 4 + k])),
+            reveal: open.map(|o| o.0.into()),
+            open: std::array::from_fn(|i| std::array::from_fn(|k| open[i * 4 + k].1)),
             shroud: s.shroud.as_ref().map_or([[0.0; 4]; 4], |x| {
                 let at = x.map.corner - c.origin;
                 [[at.x, at.z, 1.0 / (x.map.cell * x.map.size as f32), x.strength], rgb(e.untonemap(x.unknown), x.seen_light), rgb(x.memory, x.memory_saturation), [x.seen_saturation, x.fray, x.high, x.lights]]

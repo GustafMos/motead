@@ -162,6 +162,9 @@ down, and the sky where there are none. The number is the part of the light that
 `roughness` blurs only the sky, and only solid things on the screen can be mirrored. While a thing with such a shader is in
 sight, the solid things are drawn in a pass of their own and copied once; no other scene pays for it.
 
+A `surface` of leaves or grass should work out its `alpha` first and return at once where that is 0: most of such a card is air, and what
+follows, light and fog included, is then left out. Images that a material does not name cost nothing.
+
 Noise is costly when a graphics card works it out for every pixel, so `noise3` and the two in the plane look it up in
 textures drawn once at the start. One look-up each: prefer them to noise of your own made from `hash3`. `plane_noise(p)`
 is cheaper than `noise3` where two dimensions are enough and repeats after 256 units. `plane_fbm(p)` is four layers for
