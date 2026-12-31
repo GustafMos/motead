@@ -85,7 +85,7 @@ struct Laid {
     /// How far before the middle of the palm the place is, in metres of the thing.
     ahead: f32,
     /// Where thumb and forefinger press on something that is held between them, in the frame of the spot.
-    pinch: Option<[Vec3; 2]>,
+    pinch: Option<([Vec3; 2], bool)>,
     /// The place that is within reach.
     place: String,
     /// The bodies between which this was worked out.
@@ -210,8 +210,8 @@ struct Other {
 impl Laid {
     /// The grasp for fingers that point `along` in the frame of the spot.
     fn grasp(&mut self, hand: &Hand, along: Vec3) -> Grasp {
-        if let Some(ends) = self.pinch {
-            return self.grasps.entry(0).or_insert_with(|| hand.pinch(&self.patch, ends, self.size)).clone();
+        if let Some((ends, flat)) = self.pinch {
+            return self.grasps.entry(0).or_insert_with(|| hand.pinch(&self.patch, ends, self.size, flat)).clone();
         }
         let at = along.z.atan2(along.x) / std::f32::consts::TAU * WAYS;
         let (a, k) = (at.floor(), at - at.floor());
@@ -458,7 +458,7 @@ impl Walk<'_> {
                             let of = |k: &str| vec(h.and_then(|h| h.get(k)));
                             if h.is_some_and(|h| h.contains_key("pinch")) {
                                 let (spot, patch, ends) = Spot::pinched(&meshes, of("at"), of("pinch"), of("from"), fingers).ok_or_else(|| format!("hands: {} has nothing of the mesh between thumb and forefinger. `at` is a point inside of the thing, in the metres of the mesh, and `pinch` the way from the thumb to the forefinger", HANDS[side]))?;
-                                pinch = Some(ends);
+                                pinch = Some((ends, h.and_then(|h| h.get("flat")).is_some_and(|v| matches!(v, Value::Bool(true)))));
                                 return Ok((patch, spot, String::new(), size));
                             }
                             let from = match h.and_then(|h| h.get("around")) {

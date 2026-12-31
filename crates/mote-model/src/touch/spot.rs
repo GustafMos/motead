@@ -2,7 +2,7 @@
 
 use super::{matrix, Rows};
 use crate::Mesh;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 use mote_core::glam;
 
 /// How far around the middle of the palm the surface is known, in metres.
@@ -17,8 +17,10 @@ pub struct Patch(pub Vec<[Vec3; 3]>);
 pub struct Spot {
     /// From the frame of the spot to the space of the surface.
     pub frame: Mat4,
-    /// What moves it: joints and their share. Nothing for a thing that is rigid.
-    pub moved: Vec<(usize, f32)>,
+    /// What moves it: joints, and in w their share of it. The rest is where the corners of its triangle are, times that share: on a
+    /// large triangle whose corners go different ways a place is between them, not where their mixed joints would bring it.
+    /// Nothing for a thing that is rigid.
+    pub moved: Vec<(usize, Vec4)>,
 }
 
 /// Where a ray meets a triangle from either side.
@@ -141,12 +143,13 @@ impl Spot {
         if self.moved.is_empty() {
             return self.frame;
         }
-        let m = self.moved.iter().fold(Mat4::ZERO, |m, (j, k)| m + matrix(rows, *j) * *k);
+        let m = self.moved.iter().fold(Mat4::ZERO, |m, (j, k)| m + matrix(rows, *j) * k.w);
         let f = m * self.frame;
+        let at = self.moved.iter().fold(Vec4::ZERO, |p, (j, k)| p + matrix(rows, *j) * *k);
         let size = m.determinant().abs().cbrt();
         let (x, y) = (f.x_axis.truncate(), f.y_axis.truncate().normalize_or(Vec3::Y));
         let x = x.reject_from_normalized(y).normalize_or_zero();
-        Mat4::from_cols((x * size).extend(0.0), (y * size).extend(0.0), (x.cross(y) * size).extend(0.0), f.w_axis)
+        Mat4::from_cols((x * size).extend(0.0), (y * size).extend(0.0), (x.cross(y) * size).extend(0.0), at)
     }
 }
 

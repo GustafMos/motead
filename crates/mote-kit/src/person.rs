@@ -2648,7 +2648,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
             ps.push(p);
             ns.push(n);
             cs.push(if under[i] { c * 0.6 } else if matches!(piece.hang, Hang::Bone(_)) || p.y > chin { c * (0.6 + 0.4 * shade(p, n)) } else { c * (0.30 + 0.70 * shade(p, n)) });
-            care.push(if p.y > chin { if rough { 0.7 } else { 1.6 } } else { 1.0 } * if edges[i].is_some() && !far_off { 3.0 } else { 1.0 });
+            care.push(if p.y > chin { if rough { 0.7 } else { 1.6 } } else { 1.0 } * if edges[i].is_some() && !far_off { if g == vest_piece { 5.0 } else { 3.0 } } else { 1.0 });
             let mut w = four(&hung[i * count..(i + 1) * count]);
             if matches!(piece.hang, Hang::Skirt) && p.y < hips.y + 0.15 * u {
                 // What hangs behind has bones of its own, so that a move can spread it over the back of a horse. It
