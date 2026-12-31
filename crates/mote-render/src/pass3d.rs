@@ -152,6 +152,17 @@ pub struct Stats3d {
     pub shadow_maps: u32,
 }
 
+/// What one call drew, by the first thing in it.
+#[derive(Clone, Copy)]
+pub struct Cost {
+    pub pick: u32,
+    pub mesh: MeshId,
+    pub copies: u32,
+    /// Of all copies together.
+    pub triangles: u64,
+    pub shadow: bool,
+}
+
 pub struct Pass3d {
     pipelines: HashMap<Key, wgpu::RenderPipeline>,
     /// Where pipelines are made that nobody prepared; None while the picture waits for them.
@@ -190,6 +201,8 @@ pub struct Pass3d {
     targets: Option<Targets>,
     // Calls of the last frame; the pick pass draws them again.
     ids: Vec<Call>,
+    /// What each call of the last picture drew.
+    pub costs: Vec<Cost>,
     id_sprites: Vec<SpriteCall>,
     id_depth: Option<Target>,
     frame_bind: Option<wgpu::BindGroup>,
@@ -354,6 +367,7 @@ impl Pass3d {
             shroud_sampler: crate::gpu::sampler(d, true, false),
             targets: None,
             ids: vec![],
+            costs: vec![],
             id_sprites: vec![],
             id_depth: None,
             frame_bind: None,
@@ -655,6 +669,10 @@ impl Pass3d {
         let frame_late = self.targets.as_ref().and_then(|t| t.prepass.as_ref()).map_or_else(|| frame.clone(), |p| frame_with(&p.0.view));
 
         let tris = |c: &Call| (c.part.len() as u32 / 3) as u64 * c.range.len() as u64;
+        let cost = |c: &Call, shadow| Cost { pick: insts[c.range.start as usize].ids[0], mesh: c.mesh, copies: c.range.len() as u32, triangles: tris(c), shadow };
+        self.costs.clear();
+        self.costs.extend(self.ids.iter().map(|c| cost(c, false)));
+        self.costs.extend(shadow_views.iter().flat_map(|v| &v.calls).map(|c| cost(c, true)));
         // Draw.
         let mut count = |c: &Call| {
             stats.draws += 1;

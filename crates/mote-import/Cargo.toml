@@ -12,8 +12,9 @@ mote-core = { path = "../mote-core" }
 mote-model = { path = "../mote-model" }
 mote-runtime = { path = "../mote-runtime" }
 meshopt = "0.7"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 mote-render = { path = "../mote-render" }
 mote-text = { path = "../mote-text" }
-serde_json = { workspace = true }

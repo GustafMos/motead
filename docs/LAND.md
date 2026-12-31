@@ -271,13 +271,14 @@ A kind can have modelled plants instead of cards. `"shapes": "wild_shapes.json"`
 by the name of the kind, and each plant takes one of its list:
 
 ```json
-{"yarrow": [{"vertices": [0, 0, 0, 100, 0, 0, 12, 60], "levels": [[], [], []]}]}
+{"yarrow": [{"vertices": [0, 0, 0, 100, 0, 0, 12, 60], "levels": [[], [], [], []]}]}
 ```
 
 A plant stands on 0 with y up and is one unit high; `high` sizes it. Every vertex is eight whole numbers: its place times 1000, its
 normal times 100, a number from 0 to 99 for the part it belongs to, and how much light comes there from 0 to 100. `levels` are
-three lists of triangles that share these vertices: close by, farther off, far away. The first is only used within 48 m of the camera,
-so put everything that is small into it: the other two decide how much memory a wide view takes. The shader gets the same alpha, kind and season
+four lists of triangles that share these vertices: close by, a little off, farther off, far away. The first two are only used within
+48 m of the camera, so put everything that is small into them: the others decide how much memory a wide view takes. With three lists
+the first also stands for the second. The shader gets the same alpha, kind and season
 as for cards. For a modelled plant `uv.x` is 2048 or more. Its whole part is twice the number of the plant, and its
 fraction is the part, so that `fract(uv.x) * 100` can pick a colour. `uv.y` is the height from 0 to 1.
 
@@ -358,8 +359,8 @@ poppies, and their edges come and go by metres. Sunflowers (in lands of little `
 their numbers in `uv.x` are 1024 and more, one for a whole plant, and their color says which part a vertex belongs to: red times 15
 is 0 stem, 1 leaf, 2 face of a head, 3 back of a head, 4 leaf of a weed, 5 its seeds, 6 leaf of beet, 7 shade on the ground; green
 is the place along that part (`uv.x` is across it), blue how withered it is. `color.a` is the sort as for cards, so that seasons
-treat them alike. A square with such plants is cut into quarters, each with two simpler versions that the renderer picks by
-distance: a sunflower has 108 triangles, then 58, then 23. The shader should also draw the crop on the ground less evenly.
+treat them alike. A square with such plants is cut into sixteen parts close by and four farther off, each with simpler versions that the
+renderer picks by distance: a sunflower has 108 triangles, then 72, 58 and 23. The shader should also draw the crop on the ground less evenly.
 
 Each wants a shader of the game's own. What grows where follows from the ground: tall
 grass, flowers and hedges at the edges of fields, reeds and willows (`"wet": true` in the recipe) at water,

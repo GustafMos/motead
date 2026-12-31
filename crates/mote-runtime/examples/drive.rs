@@ -10,6 +10,7 @@
 //!   shot out.png [scale]         draws at `size` times scale
 //!   check                        save, restore and compare
 //!   shaders list.json            add what was drawn so far to a list for `shaders.json`, see docs/PLATFORMS.md
+//!   heavy 20                     which meshes the triangles of the last picture went into
 //!   perf | log | tree
 
 use mote_core::input::InputEvent;
@@ -141,6 +142,12 @@ fn main() -> Result<(), String> {
                     println!("{} shaders, {} new", all.len(), all.len() - had);
                 }
                 "perf" => println!("tick {} draw {} snapshot {}", Perf::summary(&g.perf.tick), Perf::summary(&g.perf.draw), Perf::summary(&g.perf.snapshot)),
+                "heavy" => {
+                    let Some((r, _)) = &r else { return Err("heavy: nothing was drawn yet, use shot first".into()) };
+                    for h in r.heavy().iter().take(if w.is_empty() { 20 } else { num(0) as usize }) {
+                        println!("{:>9} + {:>9} shadow, {:>5} copies of {:>7}  {}", h.triangles, h.shadow_triangles, h.copies, h.whole, g.world.path_of(h.node));
+                    }
+                }
                 "tree" => {
                     for id in g.world.subtree(g.world.scene_root()) {
                         println!("{} {}", g.world.path_of(id), mote_core::registry::registry().get(g.world.node(id).ty).name());

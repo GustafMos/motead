@@ -3,8 +3,10 @@
 //! away, and soft shade. The results are in `.mote/models` of the project and go into releases. A game
 //! never waits for them, except when it is exported.
 
+mod afresh;
 mod shade;
 mod simpler;
+pub mod slim;
 
 use mote_core::settings::Models;
 use mote_core::snapshot::fingerprint;
@@ -44,7 +46,7 @@ pub fn matches(pattern: &str, name: &str) -> bool {
 
 fn is_model(f: &str) -> bool {
     let f = f.to_lowercase();
-    f.ends_with(".glb") || f.ends_with(".gltf")
+    f.ends_with(".glb") || f.ends_with(".gltf") || f.ends_with(".mesh")
 }
 
 fn settings(root: &Path) -> Models {
@@ -99,16 +101,21 @@ fn clean(dir: &Path, prefix: &str, models: &[String]) {
 
 /// For every part of the file in its order; and what came of it, in words.
 pub fn work_out(assets: &dyn AssetSource, model: &str, simpler: bool, shade: Option<f32>, threads: usize) -> Result<(Vec<Extra>, String), String> {
-    let m = mote_model::parse(assets, model)?;
-    let of: Vec<_> = m.meshes.iter().flat_map(|m| &m.parts).collect();
-    let parts: Vec<_> = of.iter().map(|p| p.mesh.clone()).collect();
+    let custom = model.ends_with(".mesh");
+    let m = if custom { None } else { Some(mote_model::parse(assets, model)?) };
+    let of: Vec<_> = m.iter().flat_map(|m| &m.meshes).flat_map(|m| &m.parts).collect();
+    let parts: Vec<_> = if custom { vec![mote_model::written(assets, model)?.into()] } else { of.iter().map(|p| p.mesh.clone()).collect() };
+    if custom && !parts[0].chunks.is_empty() {
+        // Its own versions are better.
+        return Ok((vec![], String::new()));
+    }
     let mut out: Vec<Extra> = vec![Extra::default(); parts.len()];
     let mut told = vec![];
     if simpler {
         let mut cut: Vec<Vec<Vec<u32>>> = parts.iter().map(|p| simpler::cut(p)).collect();
         let jobs: Vec<(usize, usize)> = cut.iter().enumerate().flat_map(|(i, c)| (0..c.len()).map(move |k| (i, k))).collect();
         let shared: Vec<_> = each(threads, parts.len(), |i| simpler::shared(&parts[i], &cut[i]));
-        let levels = each(threads, jobs.len(), |j| simpler::levels(&parts[jobs[j].0], &cut[jobs[j].0][jobs[j].1], &shared[jobs[j].0], of[jobs[j].0].material.transparency == Transparency::Mask));
+        let levels = each(threads, jobs.len(), |j| simpler::levels(&parts[jobs[j].0], &cut[jobs[j].0][jobs[j].1], &shared[jobs[j].0], if custom { simpler::Kind::Data } else if of[jobs[j].0].material.transparency == Transparency::Mask { simpler::Kind::Leaves } else { simpler::Kind::Usual }));
         for ((i, k), (mut levels, moved)) in jobs.iter().zip(levels) {
             // After those that other chunks have added.
             let (own, before) = (parts[*i].vertices.len() as u32, out[*i].moved.len() as u32);
@@ -126,8 +133,8 @@ pub fn work_out(assets: &dyn AssetSource, model: &str, simpler: bool, shade: Opt
             told.push(format!("{full} triangles, down to {least} far away"));
         }
     }
-    if let Some(distance) = shade {
-        shade::shade(&m, distance, threads, &mut out);
+    if let (Some(distance), Some(m)) = (shade, &m) {
+        shade::shade(m, distance, threads, &mut out);
         told.push("soft shade".into());
     }
     Ok((out, told.join("; ")))

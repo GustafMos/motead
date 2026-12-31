@@ -8,7 +8,7 @@
 //! `color.a`.
 
 use crate::floor::{deadwood, needles, passage};
-use crate::draw::{byte, kind, paint, vertex, Build};
+use crate::draw::{byte, kind, paint, vertex, Build, Leaves};
 use crate::ground::{Land, Surface, CHUNK};
 use crate::noise::{lerp, noise, smoothstep, Rng};
 use crate::relief::mix;
@@ -98,8 +98,8 @@ pub(crate) struct Field<'a> {
     pub b: Build,
     pub s: &'a Surface,
     pub corner: DVec2,
-    /// Triangles of the modelled plants once more, simpler and simplest, see `crops.rs`.
-    pub simple: [Vec<u32>; 2],
+    /// Triangles of the modelled plants once more, a little simpler, simpler and simplest, see `crops.rs`.
+    pub simple: [Vec<u32>; 3],
     /// It is near enough to need the finest wild plants.
     pub near: bool,
 }
@@ -149,7 +149,7 @@ impl Field<'_> {
         let round = |x: f32, y: f32, z: f32| Vec3::new(x * cos - z * sin, y, x * sin + z * cos);
         let number = ((own % MODELLED + MODELLED) * 2) as f32;
         let first = self.b.v.len() as u32;
-        let (vertices, levels) = if self.near { (&form.vertices, form.levels.each_ref()) } else { (&form.far.0, [&form.far.1[0], &form.far.1[0], &form.far.1[1]]) };
+        let (vertices, levels) = if self.near { (&form.vertices, [0, 1, 2, 3].map(|k| &form.levels[k])) } else { (&form.far.0, [0, 0, 0, 1].map(|k| &form.far.1[k])) };
         for v in vertices.chunks_exact(8) {
             let [x, y, z, a, b, c, part, light] = [0, 1, 2, 3, 4, 5, 6, 7].map(|i| v[i] as f32 / if i < 3 { 1000.0 } else { 100.0 });
             let mut p = round(x, y, z) * high;
@@ -397,7 +397,7 @@ pub(crate) fn plants(land: &Land, s: &Surface, corner: DVec2, size: f64, mown: &
             vines(&mut f, isle, k as usize, seed, size, &built);
         }
     }
-    crate::crops::mesh(f.b, f.simple, size)
+    crate::crops::mesh(f.b, f.simple, size, if near { 4 } else { 2 })
 }
 
 /// Rows of vines on posts, each stock with its canes and leaves.
@@ -479,14 +479,16 @@ pub(crate) fn bushes(land: &Land, s: &Surface, corner: DVec2, size: f64, full: b
         // Hawthorn and elder, wild roses, broom.
         let blossom = ["#f1ecdc", "#f1ecdc", "#e8a9bd", "#e6c22e"][rng.below(4)];
         let bloom = rng.f() < 0.2;
-        bush(b, base, r, high, color, bloom.then_some(blossom), full, &mut rng);
+        b.leafy(full, &mut rng, |b, leaves, rng| bush(b, base, r, high, color, bloom.then_some(blossom), leaves, rng));
     }
 }
 
 /// One bush of radius `r`: cards of leaves over a few balls that have grown into each other. No two have the same
 /// outline: some are thickets, some stand tall on their rods, some creep along the ground and some lean to one side.
 #[allow(clippy::too_many_arguments)]
-fn bush(b: &mut Build, base: Vec3, r: f32, high: f32, color: &str, bloom: Option<&str>, full: bool, rng: &mut Rng) {
+fn bush(b: &mut Build, base: Vec3, r: f32, high: f32, color: &str, bloom: Option<&str>, much: Leaves, rng: &mut Rng) {
+    // Fewer leaves are larger, so that it stays as dense.
+    let (leaves, larger, rods, thicker) = match much { Leaves::All => (30, 1.0, 11, 0.75), Leaves::Half => (14, 1.42, 5, 1.05), Leaves::Few => (5, 1.0, 3, 1.3) };
     // Middle and half size of each ball, in parts of `r` and `high`.
     let mut balls: Vec<(Vec3, Vec3)> = vec![];
     let way = rng.range(0.0, std::f32::consts::TAU);
@@ -505,7 +507,6 @@ fn bush(b: &mut Build, base: Vec3, r: f32, high: f32, color: &str, bloom: Option
         }
     }
     let whole: f32 = balls.iter().map(|(_, h)| h.x * (h.x + h.y)).sum();
-    let leaves = if full { 30 } else { 5 };
     let (mut k, mut from, mut upto) = (0, 0.0, balls[0].1.x * (balls[0].1.x + balls[0].1.y) / whole);
     for i in 0..leaves {
         let part = (i as f32 + 0.5) / leaves as f32;
@@ -522,7 +523,7 @@ fn bush(b: &mut Build, base: Vec3, r: f32, high: f32, color: &str, bloom: Option
         let at = middle + out * half;
         let p = base + Vec3::new(at.x * r, 0.2 + at.y * high * 0.82, at.z * r);
         let look = (out + Vec3::new(rng.range(-1.0, 1.0), rng.range(-0.3, 1.0), rng.range(-1.0, 1.0)) * 0.8).normalize_or(Vec3::Y);
-        let wide = r * if full { 0.2 + half.x * 0.36 } else { 0.55 + half.x * 0.55 } * rng.range(0.8, 1.25);
+        let wide = r * if much == Leaves::Few { 0.55 + half.x * 0.55 } else { (0.2 + half.x * 0.36) * larger } * rng.range(0.8, 1.25);
         let u = look.cross(if look.y.abs() > 0.9 { Vec3::X } else { Vec3::Y }).normalize_or(Vec3::X) * wide;
         let v = look.cross(u).normalize_or(Vec3::Y) * wide;
         // Light runs over the whole bush and a little over each part of it.
@@ -531,13 +532,12 @@ fn bush(b: &mut Build, base: Vec3, r: f32, high: f32, color: &str, bloom: Option
         b.quad_with([normal; 4], [p - u - v, p + u - v, p + u + v, p - u + v], [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y], c, [lerp(0.42, 1.0, (at.y * 0.9 + up * 0.3).min(1.0)); 4]);
     }
     // Its rods, from the ground outwards, for when it has no leaves.
-    let rods = if full { 11 } else { 3 };
     for i in 0..rods {
         let (sin, cos) = libm::sincosf(i as f32 * 2.399_963 + rng.range(-0.4, 0.4));
         let lean = 0.25 + 0.7 * ((i as f32 + 0.5) / rods as f32).sqrt();
         let foot = base + Vec3::new(cos, 0.0, sin) * r * 0.12;
         let tip = base + Vec3::new(cos * r * lean, 0.1 + high * (1.12 - lean * 0.45) * rng.range(0.8, 1.05), sin * r * lean);
-        crate::draw::twigs(b, foot, tip, r * if full { 0.75 } else { 1.3 }, paint("#5a4a3a", 1.0, kind::TWIGS), i as f32);
+        crate::draw::twigs(b, foot, tip, r * thicker, paint("#5a4a3a", 1.0, kind::TWIGS), i as f32);
     }
 }
 
@@ -672,7 +672,7 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
     });
     for (i, (name, color, bloom)) in [("bush0", "#4b6a2c", None), ("bush1", "#6b7a36", None), ("bush_white", "#4b6a2c", Some("#f1ecdc")), ("bush_rose", "#5d7a33", Some("#e8a9bd"))].into_iter().enumerate() {
         let mut b = Build::default();
-        bush(&mut b, Vec3::ZERO, 1.0, 1.3, color, bloom, true, &mut Rng::new(5, i as i64, 0));
+        bush(&mut b, Vec3::ZERO, 1.0, 1.3, color, bloom, Leaves::All, &mut Rng::new(5, i as i64, 0));
         out.push((name.into(), b));
     }
     for (i, half) in [Vec3::new(1.2, 0.8, 1.0), Vec3::new(0.9, 0.9, 0.8), Vec3::new(0.5, 0.35, 0.45), Vec3::new(0.25, 0.18, 0.22)].into_iter().enumerate() {
@@ -683,19 +683,29 @@ pub fn singles(recipe: &crate::recipe::Recipe) -> Vec<(String, mote_model::Mesh)
     let mut out: Vec<_> = out.into_iter().map(|(n, b)| (n, mote_model::Mesh::new(b.v, b.idx))).collect();
     // Modelled ones bring their simpler shapes along, for about the distances at which the land takes those.
     for ((_, m), simple) in out.iter_mut().zip(far) {
-        let levels: Vec<_> = simple.into_iter().zip([0.02, 0.07]).filter(|(i, _)| !i.is_empty()).map(|(indices, error)| mote_model::Level { error, indices }).collect();
+        let levels: Vec<_> = simple.into_iter().zip([0.006, 0.02, 0.07]).filter(|(i, _)| !i.is_empty()).map(|(indices, error)| mote_model::Level { error, indices }).collect();
         if !levels.is_empty() {
             m.chunks = vec![mote_model::Chunk { indices: vec![], levels }];
         }
     }
-    use crate::draw::Dress;
-    for t in &recipe.trees {
-        out.push((t.name.clone(), crate::draw::tree(t, 3, true, Dress::Whole)));
-        if !t.evergreen {
-            out.push((format!("{}_crown", t.name), crate::draw::tree(t, 3, true, Dress::Leafy)));
-            out.push((format!("{}_branches", t.name), crate::draw::tree(t, 3, true, Dress::Branches)));
+    use crate::draw::{tree, Dress};
+    // A tree brings the shape along that the land draws farther off.
+    let both = |t: &crate::recipe::Tree, dress: Dress| {
+        let (mut m, far) = (tree(t, 3, true, dress), tree(t, 3, false, dress));
+        let first = m.vertices.len() as u32;
+        if far.indices.len() < m.indices.len() && !far.indices.is_empty() {
+            m.vertices.extend(&far.vertices);
+            m.chunks = vec![mote_model::Chunk { indices: vec![], levels: vec![mote_model::Level { error: 0.03, indices: far.indices.iter().map(|i| first + i).collect() }] }];
         }
-        out.push((format!("{}_far", t.name), crate::draw::tree(t, 3, false, Dress::Whole)));
+        m
+    };
+    for t in &recipe.trees {
+        out.push((t.name.clone(), both(t, Dress::Whole)));
+        if !t.evergreen {
+            out.push((format!("{}_crown", t.name), both(t, Dress::Leafy)));
+            out.push((format!("{}_branches", t.name), both(t, Dress::Branches)));
+        }
+        out.push((format!("{}_far", t.name), tree(t, 3, false, Dress::Whole)));
     }
     out
 }

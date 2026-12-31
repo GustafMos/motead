@@ -2981,6 +2981,7 @@ name = "mote-cli"
 version = "0.1.0"
 dependencies = [
  "mote-agent",
+ "mote-import",
  "mote-packs",
  "mote-player",
  "mote-render",
@@ -3024,6 +3025,7 @@ dependencies = [
 name = "mote-import"
 version = "0.1.0"
 dependencies = [
+ "image",
  "meshopt",
  "mote-core",
  "mote-model",

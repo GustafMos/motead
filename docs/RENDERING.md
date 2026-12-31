@@ -247,14 +247,15 @@ Shader errors name the file and line of the project; the last version that compi
 
 ## Big models
 
-Nothing to do for these; they work with every `.glb` and `.gltf` as it is.
+Nothing to do for these; they work with every `.glb`, `.gltf` and `.mesh` file as it is.
 
 - **Far away, models are simpler.** Each large mesh is cut into pieces of at most 12,000 triangles, and each
   piece has versions with fewer. One is chosen by how large its error would be on the screen:
   `render.model_error = 1.0` pixels in `mote.toml`, 0 for always everything.
   `lod_bias` of a node, as in Godot, makes it keep detail for longer (above 1) or shorter. Leaves
   become fewer and larger, so trees stay full. Physics always uses the whole mesh.
-  A mesh made by a script or a `.mesh` file can bring its own: put what is always seen first and the fine parts
+  In a `.mesh` file nothing is mixed across a seam, because a shader may read anything out of its colors and `uv`.
+  A mesh made by a script gets no such versions, but it or a `.mesh` file can bring its own: put what is always seen first and the fine parts
   last, such as the single tiles of a roof, and say `"far": [{"count": 3000, "off": 0.04}]`. From where 0.04
   metres are less than `model_error` pixels, only the first 3000 indices are drawn. With `"indices": [...]` in place
   of `count` other triangles are drawn there, for shapes that must be simpler as a whole, such as the plants which
@@ -276,6 +277,23 @@ shade_distance = 1.5                          # metres
 `mote-import` works these out in the background with half of the processors, when a model is new or
 changed, and keeps them in `.mote/models`. Until then the model is drawn as it is. An export waits for them
 and packs them. `mote do model file=…` shows `triangles_far_away`.
+
+### Models that are too heavy
+
+The versions above only help from some way off. `mote check` names every `.glb` with more than 4,000 triangles, and
+
+```
+mote slim models/shelf.glb models/crate.glb [error=0.0012]
+```
+
+makes it lighter for good. The finer shape is baked into the normal map: up close it looks as before. The surface moves by
+at most this part of the model's size, thin pieces by less, and round ones stay round. Where the layout on the texture would
+hold on to too many edges, the model gets a new one, and its color, roughness, light and normal pictures are painted again
+from the finer model, about as sharp as they were. The file keeps a mark, so that nothing is made lighter twice: whoever makes the
+model with a script runs `mote slim` as its last step. Keep the finer file or its script, because there is no way back. Models whose
+shape changes by morph targets are left alone.
+
+`mote do perf` and the command `heavy` of the example `drive` list what the triangles of the last picture went into.
 
 ## Materials of glTF files
 
