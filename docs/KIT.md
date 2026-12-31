@@ -111,7 +111,7 @@ The head is made differently, because a face shows every fault:
 | `faces` | `true` adds the 52 face shapes of face capture (`jawOpen`, `eyeBlinkLeft` ...) as morph targets of the mesh `head` |
 | `portrait` | `true` gives a head for close up: lids, eyes that turn, lashes, hair and beard of separate locks (meshes `hair` and `beard`), pores and a set of face shapes, about 70,000 triangles and 9 to 13 MB. It takes twice as long to build. For `portrait_model`, see [CROWD.md](CROWD.md), or for one `Model3D` with `face` |
 | `tie` | a color, or `"any"`; the outfit `town` wears one, `"none"` leaves it out |
-| `fingers` | `false` leaves out the bones of the fingers, `"few"` keeps those of the thumb and of two fingers, each of which its neighbour follows: enough for a fist |
+| `fingers` | `false` leaves out the bones of the fingers, `"few"` keeps all but those of the forefinger, which follows the middle one: enough to hold things |
 | `triangles` | 300 to 60,000, normally 8,000. For crowds: 2,500 nearby, 1,000 further away, with `fingers` off |
 
 Hands, and arms that no sleeve covers, are made of rings round their bones and never made simpler: five fingers with five

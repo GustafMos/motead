@@ -222,7 +222,7 @@ impl Laid {
         let mut one = |i: f32| {
             let i = (i as i32).rem_euclid(WAYS as i32);
             let turn = i as f32 / WAYS * std::f32::consts::TAU;
-            self.grasps.entry(i).or_insert_with(|| hand.lay(&self.patch, Vec3::new(turn.cos(), 0.0, turn.sin()), self.size, self.ahead * self.size)).clone()
+            self.grasps.entry(i).or_insert_with(|| hand.lay(&self.patch, Vec3::new(turn.cos(), 0.0, turn.sin()), self.size, self.ahead * self.size, self.held.is_some())).clone()
         };
         let (a, b) = (one(a), one(a + 1.0));
         a.mix(&b, k)
@@ -636,7 +636,7 @@ impl Stick {
                     let wrist = spot.w_axis.truncate() + (back * 0.02 - fingers * 0.07) * metre;
                     // A wrist that is turned by a quarter is as bad as a hand 12 cm from where it was.
                     let bent = self.from.map_or(0.0, |f| 6.0 * (1.0 - back.dot(f))) + 2.0 - back.dot(has.y_axis.truncate().normalize_or(Vec3::Y)) - fingers.dot(has.x_axis.truncate().normalize_or(Vec3::X));
-                    let cost = 6.0 * short(wrist) + 0.3 * wrist.distance(has.w_axis.truncate()) + 0.06 * metre * bent;
+                    let cost = 25.0 * short(wrist) + 0.3 * wrist.distance(has.w_axis.truncate()) + 0.06 * metre * bent;
                     let z = fingers.cross(back);
                     all.push((cost, h, Mat4::from_cols(fingers.extend(0.0), back.extend(0.0), z.extend(0.0), wrist.extend(1.0))));
                 }

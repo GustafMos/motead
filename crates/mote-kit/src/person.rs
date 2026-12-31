@@ -89,7 +89,7 @@ pub struct Person {
     /// A head to look at from close by: real lids, eyes that turn, lashes, strands of hair, pores, and the shapes of
     /// `portrait::SHAPES`.
     portrait: bool,
-    /// Bones for the fingers: all, none, or `few`, where the four fingers of a hand move two by two.
+    /// Bones for the fingers: all, none, or `few`, where the forefinger moves with the middle one. The little finger is too short to follow another: it would fold.
     fingers: Fingers,
     /// About how many triangles.
     /// Colors times this, for a game that lights its people once more: 0.5 to 3.
@@ -1120,7 +1120,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         match fingers {
             Fingers::Are(true) => {}
             Fingers::Some(Few::Few) => {
-                if let Some((f, to)) = [("Index", "Middle"), ("Little", "Ring")].iter().find(|(f, _)| name.contains(f)) { i = d.bone(&name.replace(f, to)); }
+                if name.contains("Index") { i = d.bone(&name.replace("Index", "Middle")); }
             }
             Fingers::Are(false) => while ["Thumb", "Index", "Middle", "Ring", "Little"].iter().any(|f| bone(i).0.contains(f)) { i = bone(i).1.expect("a hand"); },
         }
@@ -1331,7 +1331,7 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         let (mut at, mut n) = (p, v.n);
         if !v.root && matches!(fingers, Fingers::Some(Few::Few)) {
             // Its joints are not beside those of its neighbour, and it can only bend where those are: by how far out a
-            // place is, not by which bone of its own it had. Else the end of the little finger folds over.
+            // place is, not by which bone of its own it had. Else its end folds over.
             let (mut much, mut lies, mut looks) = (0.0f32, Vec3::ZERO, Vec3::ZERO);
             let mut first = None;
             for (i, s) in v.on.0.into_iter().zip(v.on.1) {

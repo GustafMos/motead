@@ -106,7 +106,7 @@ impl Arm {
     pub fn beyond(&self, body: &Body, rows: &Rows, hand: Mat4) -> f32 {
         let of = |b: usize| body.bone(rows, b).map_or(Vec3::ZERO, at);
         let (u, e, w) = (of(self.upper), of(self.lower), of(self.hand));
-        (u.distance(at(hand)) - u.distance(e) - e.distance(w)).max(0.0)
+        (u.distance(at(hand)) - (u.distance(e) + e.distance(w)) * STRETCH).max(0.0)
     }
 
     /// How hard it would be for this arm to have its hand there: near 0 at ease, more than 1 where a joint would go beyond its end.
