@@ -39,6 +39,8 @@ pub struct Grasp {
     pub lift: f32,
     /// How far before the middle of the palm the spot is.
     pub ahead: f32,
+    /// How far beside it, along z.
+    pub aside: f32,
     /// How far each joint is bent, by finger, in radians; last how far the finger is swung towards the others.
     pub bends: Vec<[f32; 4]>,
 }
@@ -47,7 +49,7 @@ impl Grasp {
     /// Between two, for fingers that point between the ways these were made for.
     pub fn mix(&self, b: &Grasp, k: f32) -> Grasp {
         let bends = self.bends.iter().zip(&b.bends).map(|(a, b)| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k)).collect();
-        Grasp { tilt: self.tilt.slerp(b.tilt, k), lift: self.lift + (b.lift - self.lift) * k, ahead: self.ahead, bends }
+        Grasp { tilt: self.tilt.slerp(b.tilt, k), lift: self.lift + (b.lift - self.lift) * k, ahead: self.ahead, aside: self.aside, bends }
     }
 }
 
@@ -160,7 +162,93 @@ impl Hand {
             let near: Vec<[Vec3; 3]> = patch.iter().filter(|(_, c, r)| (*c + down).distance(f.joints[0].1) < r + reach).map(|(t, ..)| t.map(|p| p + down)).collect();
             f.close(&near)
         }).collect();
-        Grasp { tilt, lift, ahead, bends }
+        Grasp { tilt, lift, ahead, aside: 0.0, bends }
+    }
+
+    /// Holds something small between thumb and forefinger, the others curled up: `low` is where the thumb presses and `high` where
+    /// the forefinger does. The frame of the spot is roughly that of the hand: x along the fingers, y out of its back.
+    pub fn pinch(&self, near: &Patch, [low, high]: [Vec3; 2], size: f32) -> Grasp {
+        let seen = self.seen(near, Quat::IDENTITY, size);
+        let (low, high) = (low * size, high * size);
+        let out = (high - low).normalize_or(Vec3::X);
+        let part = |thumb: bool| self.fingers.iter().position(|f| f.thumb == thumb);
+        let mut bends: Vec<[f32; 4]> = self.fingers.iter().enumerate().map(|(i, f)| if f.thumb { [0.1, 0.2, 0.15, 0.6] } else { let k = (i as f32 - 2.0).max(0.0) * 0.08; [1.15 + k, 1.4 + k, 0.75, 0.0] }).collect();
+        let (Some(t), Some(i)) = (part(true), part(false)) else { return self.lay(near, Vec3::X, size, 0.0) };
+        // For thumb and forefinger how far each joint goes, and where it is at ease.
+        const LEAST: [[f32; 4]; 2] = [[-0.5, -0.1, -0.1, 0.0], [0.1, 0.25, 0.1, -0.2]];
+        const EASY: [[f32; 4]; 2] = [[0.15, 0.3, 0.3, 0.7], [0.75, 1.0, 0.55, 0.0]];
+        const MOST: [[f32; 4]; 2] = [[0.7, 0.8, 0.9, 1.4], [1.35, 1.6, 0.9, 0.2]];
+        let both = [t, i];
+        let tip = |f: usize| self.fingers[f].balls.last().copied();
+        let (Some(a), Some(b)) = (tip(t), tip(i)) else { return self.lay(near, Vec3::X, size, 0.0) };
+        // Eight bends, how the hand leans, and where the middle of what it holds is in the frame of the hand.
+        let mut x = [0.0f32; 14];
+        (0..8).for_each(|k| x[k] = EASY[k / 4][k % 4]);
+        let middle = (low + high) * 0.5;
+        let place = |x: &[f32; 14]| both.map(|f| self.fingers[f].bent(x[if f == t { 0..4 } else { 4..8 }].try_into().expect("four")));
+        let start = {
+            let m = place(&x);
+            (m[0][a.0].transform_point3(a.1) + m[1][b.0].transform_point3(b.1)) * 0.5
+        };
+        (x[11], x[12], x[13]) = (start.x, start.y, start.z);
+        let cm = 100.0;
+        let cost = |x: &[f32; 14], solid: bool| {
+            let m = place(x);
+            let lean = Quat::from_scaled_axis(Vec3::new(x[8], x[9], x[10])).inverse();
+            let at = Vec3::new(x[11], x[12], x[13]);
+            let to = |p: Vec3| lean * (p - middle) + at;
+            let off = m[0][a.0].transform_point3(a.1).distance_squared(to(low - out * a.2)) + m[1][b.0].transform_point3(b.1).distance_squared(to(high + out * b.2));
+            let mut c = 6.0 * off * cm * cm;
+            for k in 0..8 {
+                c += 0.35 * (x[k] - EASY[k / 4][k % 4]).powi(2);
+            }
+            c += 1.2 * Vec3::new(x[8], x[9], x[10]).length_squared();
+            if solid {
+                let mut inside = |p: Vec3, r: f32| {
+                    let p = lean.inverse() * (p - at) + middle;
+                    let near = seen.iter().filter(|(_, c, l)| c.distance_squared(p) < (l + r).powi(2)).map(|(t, ..)| super::spot::nearest(p, t).distance_squared(p)).fold(r * r, f32::min);
+                    c += 5.0 * ((r - near.sqrt()) * cm).powi(2);
+                };
+                for (f, m) in both.iter().zip(&m) {
+                    self.fingers[*f].balls.iter().for_each(|(j, p, r)| inside(m[*j].transform_point3(*p), *r * 0.9));
+                }
+                // The palm is as thick as a finger.
+                self.pad.iter().for_each(|p| inside(*p + Vec3::Y * 0.008, 0.009));
+            }
+            c
+        };
+        for solid in [false, true] {
+            let mut step = if solid { 0.12 } else { 0.3 };
+            let mut now = cost(&x, solid);
+            while step > 0.01 {
+                let before = now;
+                for k in 0..14 {
+                    for way in [1.0, -1.0] {
+                        let mut y = x;
+                        y[k] += way * step * if k >= 11 { 0.05 } else { 1.0 };
+                        if k < 8 {
+                            y[k] = y[k].clamp(LEAST[k / 4][k % 4], MOST[k / 4][k % 4]);
+                        } else if k < 11 {
+                            y[k] = y[k].clamp(-0.6, 0.6);
+                        }
+                        let c = cost(&y, solid);
+                        if c < now {
+                            (x, now) = (y, c);
+                            break;
+                        }
+                    }
+                }
+                if now > before * 0.99 {
+                    step *= 0.5;
+                }
+            }
+        }
+        bends[t] = x[0..4].try_into().expect("four");
+        bends[i] = x[4..8].try_into().expect("four");
+        let tilt = Quat::from_scaled_axis(Vec3::new(x[8], x[9], x[10]));
+        // The spot itself is not the middle of the thing.
+        let d = self.palm - (tilt.inverse() * -middle + Vec3::new(x[11], x[12], x[13]));
+        Grasp { tilt, lift: d.y, ahead: -d.x, aside: d.z, bends }
     }
 
     /// The surface as the hand sees it, from the middle of its palm: triangles, their middles and how large they are.
@@ -186,7 +274,7 @@ impl Hand {
     /// Where the hand is when it lies on a spot, in the space that `spot` leads to. `size` is that of the hand there.
     pub fn at(&self, spot: Mat4, along: Vec3, grasp: &Grasp, size: f32) -> Mat4 {
         let r = Quat::from_mat4(&unit(spot)) * turn(along) * grasp.tilt;
-        let p = spot.w_axis.truncate() + r * ((Vec3::Y * grasp.lift - Vec3::X * grasp.ahead - self.palm) * size);
+        let p = spot.w_axis.truncate() + r * ((Vec3::Y * grasp.lift - Vec3::X * grasp.ahead + Vec3::Z * grasp.aside - self.palm) * size);
         Mat4::from_rotation_translation(r, p)
     }
 }

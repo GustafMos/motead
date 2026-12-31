@@ -2535,6 +2535,17 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
                         }
                     }
                 }
+                // Below the armpit an arm does not pull the cloth of the trunk along, or it hangs like a tent from the elbow and
+                // what is worn below comes through. One rule for all that is worn there, so that they stay on each other.
+                let chest_bone = to_bone[d.bone("UpperChest")];
+                let side = edge.max(torso) + if has_jacket { 0.030 } else { 0.012 } * u;
+                for (i, p) in points.iter().enumerate() {
+                    let much = step_at(0.03 * u, -0.03 * u, p.x.abs() - side) * step_at(pit + 0.05 * u, pit - 0.04 * u, p.y);
+                    if much == 0.0 { continue }
+                    let own = &mut hung[i * count..(i + 1) * count];
+                    let taken: f32 = (0..count).filter(|&j| on_arm[j]).map(|j| { let w = own[j] * much; own[j] -= w; w }).sum();
+                    own[chest_bone] += taken;
+                }
                 if matches!(piece.hang, Hang::Skirt) {
                     let b = |n: &str| to_bone[d.bone(n)];
                     let (hip, upper, lower) = (b("Hips"), [b("LeftUpperLeg"), b("RightUpperLeg")], [b("LeftLowerLeg"), b("RightLowerLeg")]);
@@ -2570,11 +2581,14 @@ pub fn build(k: &Person) -> Result<Scene, Bad> {
         }
         let cloth = !matches!(piece.hang, Hang::Bone(_));
         let first = ps.len() as u32;
-        let under: Vec<bool> = points.iter().map(|&p| well_under(p, 0.003 * u, g)
+        let under: Vec<bool> = points.iter().map(|&p| if g == shirt_piece && waistcoat {
+            // Not up to the edge of the waistcoat: fewer triangles would leave a gap there.
+            vest_cut(p) < -0.025 * u && below(p, 0.003 * u, g, &bands)
+        } else { well_under(p, 0.003 * u, g)
             // A shirt ends right under a waistcoat and inside a sleeve: a bent back or arm would push it through.
             // Of a waistcoat below a jacket one only sees what the open front shows.
             || g == vest_piece && has_jacket && [-0.02, 0.02].iter().all(|x| below(along_cloth(p, *x, 0.0, g), 0.003 * u, g, &bands))
-            || g == shirt_piece && (has_jacket || k.vest.is_some() && p.y < chest.y) && [(-0.03, 0.0), (0.0, 0.0), (0.03, 0.0), (0.0, if has_jacket { 0.0 } else { 0.05 })].iter().all(|&(x, y)| below(along_cloth(p, x, y, g), 0.003 * u, g, &bands))).collect();
+            || g == shirt_piece && has_jacket && [(-0.03, 0.0), (0.0, 0.0), (0.03, 0.0)].iter().all(|&(x, y)| below(along_cloth(p, x, y, g), 0.003 * u, g, &bands)) }).collect();
         for (i, &p) in points.iter().enumerate() {
             let n = normals[i];
             let mut c = piece.color * (piece.paint)(p) * (0.94 + 0.12 * fine.at(p.x + p.z + 7.0, p.y + 7.0));
