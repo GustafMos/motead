@@ -369,7 +369,8 @@ fn a_raised_arm_leaves_the_cloth_at_the_side() {
     }
 }
 
-/// With few bones the little finger follows the ring finger, whose joints lie further out: its end used to fold over.
+/// With few bones the forefinger follows the middle one, whose joints lie further out: its end used to fold over. The little
+/// finger is too short to follow another and has bones of its own.
 #[test]
 fn a_finger_that_follows_bends_where_its_neighbour_does() {
     let files = mote_core::MemoryAssets::default();
@@ -377,7 +378,8 @@ fn a_finger_that_follows_bends_where_its_neighbour_does() {
     let model = mote_model::parse(&files, "a.glb").unwrap();
     let skin = &model.skins[0];
     let bone = |name: &str| skin.joints.iter().position(|j| model.nodes[*j].name == name).unwrap();
-    let (joint, end) = (bone("LeftRingIntermediate"), bone("LeftRingDistal"));
+    let (joint, end) = (bone("LeftMiddleIntermediate"), bone("LeftMiddleDistal"));
+    assert!(bone("LeftLittleDistal") != bone("LeftRingDistal"));
     let at = |b: usize| skin.inverse[b].inverse().w_axis.truncate();
     let way = (at(end) - at(joint)).normalize();
     let mut behind = 0.0f32;

@@ -170,7 +170,7 @@ fn fingers_keep_their_length_on_the_way() {
     let body = Body::new(&m).unwrap();
     let long = |rows: &[[f32; 4]]| {
         let (p, who, _) = skin(&m, rows, Mat4::IDENTITY);
-        let own: Vec<Vec3> = p.iter().zip(&who).filter(|(_, w)| w.starts_with("Left") && ["Hand", "Thumb", "Middle", "Ring"].iter().any(|x| w.contains(x))).map(|(p, _)| *p).collect();
+        let own: Vec<Vec3> = p.iter().zip(&who).filter(|(_, w)| w.starts_with("Left") && ["Hand", "Thumb", "Middle", "Ring", "Little"].iter().any(|x| w.contains(x))).map(|(p, _)| *p).collect();
         own.iter().flat_map(|a| own.iter().map(|b| a.distance(*b))).fold(0.0, f32::max)
     };
     let usual = long(&rows(&m));
