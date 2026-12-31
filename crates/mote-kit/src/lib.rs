@@ -6,6 +6,7 @@
 mod animal;
 mod body;
 mod glb;
+mod hair;
 mod hand;
 mod house;
 mod last;
