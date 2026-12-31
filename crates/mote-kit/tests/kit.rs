@@ -124,6 +124,22 @@ fn a_person_keeps_to_the_triangles_and_can_have_a_moving_face() {
     assert!(j["meshes"][0]["primitives"][0].get("targets").is_none());
 }
 
+/// A head for close up: the same bones, few shapes, and hairs that throw no shadow.
+#[test]
+fn a_portrait_fits_the_usual_body() {
+    let of = |more: &str| head(&mote_kit::build(&format!(r#"{{"kind": "person", "seed": 3, "triangles": 6000{more}}}"#)).unwrap());
+    let (usual, near) = (of(""), of(r#", "portrait": true"#));
+    let bones = |j: &serde_json::Value| j["skins"][0]["joints"].as_array().unwrap().iter().map(|i| j["nodes"][i.as_u64().unwrap() as usize]["name"].clone()).collect::<Vec<_>>();
+    assert_eq!(bones(&usual), bones(&near));
+    let face = near["meshes"].as_array().unwrap().iter().find(|m| m["name"] == "head").unwrap();
+    let names = face["extras"]["targetNames"].as_array().unwrap();
+    for shape in ["jawOpen", "eyeBlink", "eyeLookRight", "mouthSmileLeft", "browInnerUp"] {
+        assert!(names.iter().any(|n| n == shape), "{shape} is missing");
+    }
+    let strands = near["nodes"].as_array().unwrap().iter().find(|n| n["name"] == "strands").unwrap();
+    assert_eq!(strands["extras"]["casts"], false);
+}
+
 /// How many triangles each mesh has.
 fn triangles(j: &serde_json::Value) -> Vec<u64> {
     j["meshes"].as_array().unwrap().iter().map(|m| m["primitives"].as_array().unwrap().iter().map(|p| j["accessors"][p["indices"].as_u64().unwrap() as usize]["count"].as_u64().unwrap() / 3).sum()).collect()

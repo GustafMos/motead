@@ -238,6 +238,20 @@ pub struct Placed {
     pub look: i64,
     /// Seconds since the pose was set; infinite when it always was so.
     pub pose_age: f32,
+    /// What its face shows, see `crowd.feel`.
+    pub feeling: Feeling,
+}
+
+/// What faces can show. `calm` is what everybody begins with.
+pub const MOODS: [&str; 14] = ["calm", "glad", "sad", "afraid", "angry", "disgusted", "pain", "surprised", "tired", "thinking", "shouting", "asleep", "dead", "wild"];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Feeling {
+    /// Place in `MOODS`.
+    pub mood: u8,
+    pub strength: f32,
+    /// The mouth moves as in speech.
+    pub talks: bool,
 }
 
 /// The hands of people, by the names of their bones.

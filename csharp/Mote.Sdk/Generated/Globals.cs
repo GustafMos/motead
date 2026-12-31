@@ -71,6 +71,8 @@ public static partial class Crowd
     public static float Distance(Vector3 from, Vector3 to, bool breaks = false) { using var c = new Call("crowd.distance"u8, 3); c.Add(from); c.Add(to); c.Add(breaks); return c.Float(); }
     /// <summary>Turn a standing unit towards a point, by the usual turning speed. Call it each tick. With <c>walking</c> it goes on looking there while it walks elsewhere, backwards for example.</summary>
     public static void Face(int id, Vector3 point, bool walking = false) { using var c = new Call("crowd.face"u8, 3); c.Add(id); c.Add(point); c.Add(walking); c.Run(); }
+    /// <summary>What a face shows to a camera close by, see <c>portrait_model</c> of <c>CrowdInstance3D</c>: <c>calm</c>, <c>glad</c>, <c>sad</c>, <c>afraid</c>, <c>angry</c>, <c>disgusted</c>, <c>pain</c>, <c>surprised</c>, <c>tired</c>, <c>thinking</c>, <c>shouting</c>, <c>asleep</c>, <c>dead</c> or <c>wild</c>. It stays until something else is said and comes on softly. <c>talks</c> moves the mouth as in speech. Blinking and glances come by themselves. Not part of saved games, so say it again after a load.</summary>
+    public static void Feel(int id, string mood, double strength = 1, bool talks = false) { using var c = new Call("crowd.feel"u8, 4); c.Add(id); c.Add(mood); c.Add(strength); c.Add(talks); c.Run(); }
     /// <summary>Ground at a point; empty where none is loaded.</summary>
     public static string GetCell(Vector3 point) { using var c = new Call("crowd.get_cell"u8, 1); c.Add(point); return c.Str(); }
     /// <summary>Height of the ground that units walk on; the point's own where none is known. A landscape gives it, see LAND.md.</summary>
@@ -295,6 +297,8 @@ public static partial class Models
 {
     /// <summary>Meshes, animations, materials, sizes and bounds of a model file.</summary>
     public static Dictionary<string, Variant> Describe(string file) { using var c = new Call("models.describe"u8, 1); c.Add(file); return c.Map(); }
+    /// <summary>Free a model from <c>models.make</c> that no node shows any more; a portrait takes some 70 MB. <c>models.make</c> builds it again.</summary>
+    public static void Forget(string path) { using var c = new Call("models.forget"u8, 1); c.Add(path); c.Run(); }
     /// <summary>A model made while the game runs, from a description of mote-kit (KIT.md), such as a person. Gives the path to assign to a <c>model</c> at once and builds it beside the game, in a few seconds; assigning it earlier waits. The same text gives the same model on every computer.</summary>
     public static string Make(string description) { using var c = new Call("models.make"u8, 1); c.Add(description); return c.Str(); }
     /// <summary>An animation of a model or a move from a pack: <c>seconds</c>, <c>loops</c>, and for this model <c>speed</c> in metres per second that fits the feet, and <c>travel</c>, how far the move would go; moves from packs stay in place.</summary>

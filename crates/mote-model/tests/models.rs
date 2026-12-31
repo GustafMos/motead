@@ -211,7 +211,7 @@ fn posed(m: &Model, animation: &str, t: f32) -> Vec<Vec3> {
         let n = &m.nodes[i];
         for p in &m.meshes[n.mesh.unwrap()].parts {
             for (k, v) in p.mesh.vertices.iter().enumerate() {
-                let at = p.mesh.morphs.iter().zip(&pose.weights[i]).fold(Vec3::from(v.position), |a, (m, w)| a + Vec3::from(m.positions[k]) * *w);
+                let at = p.mesh.morphs.iter().zip(&pose.weights[i]).fold(Vec3::from(v.position), |a, (m, w)| a + m.points.iter().position(|p| *p as usize == k).map_or(Vec3::ZERO, |j| m.positions[j]) * *w);
                 out.push(match n.skin.filter(|_| !p.mesh.skin.is_empty()) {
                     None => g[i].transform_point3(at),
                     Some(s) => {

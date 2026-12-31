@@ -7,6 +7,7 @@ use crate::grid::{breakable, level, on_level, walkable, way, Cell, Floor, LEVELS
 use crate::Crowd;
 use mote_core::draw::{body_place, Watch, HANDS};
 use mote_core::glam::{DVec2, Vec2, Vec3, Vec3Swizzles};
+use mote_core::draw::{Feeling, MOODS};
 use mote_core::sig::bind;
 use mote_core::world::{Args, CallResult, GlobalDef};
 use mote_core::Value;
@@ -25,6 +26,7 @@ pub static GLOBALS: &[GlobalDef] = &[
     GlobalDef { name: "crowd.set_speed", sig: "(id: Int, speed: Float)", doc: "Walking speed in metres per second." },
     GlobalDef { name: "crowd.set_team", sig: "(id: Int, team: Int)", doc: "Change sides." },
     GlobalDef { name: "crowd.set_room", sig: "(id: Int, metres: Float)", doc: "While it stands, the unit keeps this much free around its body, up to 0.5 metres: it drifts off walls and off others of its team who stand. For arms and weapons that reach out, as in a fight. 0 ends it. Not part of saved games, so say it again after a load." },
+    GlobalDef { name: "crowd.feel", sig: "(id: Int, mood: Str, strength: Float = 1, talks: Bool = false)", doc: "What a face shows to a camera close by, see `portrait_model` of `CrowdInstance3D`: `calm`, `glad`, `sad`, `afraid`, `angry`, `disgusted`, `pain`, `surprised`, `tired`, `thinking`, `shouting`, `asleep`, `dead` or `wild`. It stays until something else is said and comes on softly. `talks` moves the mouth as in speech. Blinking and glances come by themselves. Not part of saved games, so say it again after a load." },
     GlobalDef { name: "crowd.set_opens", sig: "(id: Int, opens: Bool)", doc: "Let a unit through gates." },
     GlobalDef { name: "crowd.set_ghost", sig: "(id: Int, ghost: Bool)", doc: "A ghost stays where it is and nobody walks around it, such as a body on the ground." },
     GlobalDef { name: "crowd.set_look", sig: "(id: Int, look: Int, color: Color, pose: Float = 0)", doc: "Change how a unit is drawn. `look` 0 hides it. `pose` chooses the move of a `CrowdInstance3D` with a model, and reaches the shader. A pose set in the tick when the unit was added counts as old: who is added lying does not fall first." },
@@ -199,6 +201,15 @@ impl Crowd {
                 match a[1].as_f32().clamp(0.0, 0.5) {
                     0.0 => self.agents.room.remove(&id),
                     m => self.agents.room.insert(id, m),
+                };
+            }
+            "crowd.feel" => {
+                let id = self.agent(func, &a[0])?.id;
+                let mood = MOODS.iter().position(|m| *m == a[1].as_str()).ok_or_else(|| format!("{func}: `{}` is no mood; there are {}", a[1].as_str(), MOODS.join(", ")))? as u8;
+                let feeling = Feeling { mood, strength: a[2].as_f32().clamp(0.0, 1.0), talks: a[3].as_bool() };
+                match mood == 0 && !feeling.talks {
+                    true => self.agents.feelings.remove(&id),
+                    false => self.agents.feelings.insert(id, feeling),
                 };
             }
             "crowd.set_opens" => {

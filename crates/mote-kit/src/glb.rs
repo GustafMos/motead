@@ -20,10 +20,12 @@ pub struct Look {
     pub double: bool,
     /// Only the colors of the picture: no relief and no gloss.
     pub plain: bool,
+    /// Directions (x right, y up, z out) and roughness of every pixel of `paint`, where they are known.
+    pub skin: Option<(Vec<Vec3>, Vec<f32>)>,
 }
 
 impl Default for Look {
-    fn default() -> Look { Look { name: "", paint: None, metres: 1.0, rough: 1.0, metal: 0.0, glow: Vec3::ZERO, double: false, plain: false, light: 0.0 } }
+    fn default() -> Look { Look { name: "", paint: None, metres: 1.0, rough: 1.0, metal: 0.0, glow: Vec3::ZERO, double: false, plain: false, skin: None, light: 0.0 } }
 }
 
 /// Bones of a person: node numbers, and for every vertex of the mesh four bones and weights.
@@ -45,6 +47,8 @@ pub struct Hung {
     pub bones: Vec<[u8; 4]>,
     pub weights: Vec<[f32; 4]>,
     pub faces: Vec<(String, Vec<Vec3>)>,
+    /// How the directions turn with each of `faces`, or nothing.
+    pub bends: Vec<Vec<Vec3>>,
 }
 
 /// A move: the turns and places of nodes at the same times. The last key of a loop is its first one.
@@ -70,6 +74,7 @@ struct Node {
     mesh: Option<MeshId>,
     /// How far every move holds this arm away from the body, in radians.
     spread: f32,
+    casts: bool,
 }
 
 #[derive(Default)]
@@ -103,12 +108,15 @@ impl Scene {
     pub fn node(&mut self, name: &str, parent: Option<usize>, at: Mat4, mesh: Option<MeshId>) -> usize {
         // glTF allows no mesh without triangles.
         let mesh = mesh.filter(|m| !self.meshes[m.0].1.is_empty());
-        self.nodes.push(Node { name: name.into(), parent, at, mesh, spread: 0.0 });
+        self.nodes.push(Node { name: name.into(), parent, at, mesh, spread: 0.0, casts: true });
         self.nodes.len() - 1
     }
 
     /// Moves of the engine hold the arm that begins with this node further away from the body.
     pub fn spread(&mut self, node: usize, radians: f32) { self.nodes[node].spread = radians; }
+
+    /// This node throws no shadow in the engine.
+    pub fn casts_none(&mut self, node: usize) { self.nodes[node].casts = false; }
 
     pub fn finish(self) -> Vec<u8> {
         let mut w = Writer::default();
@@ -128,10 +136,10 @@ impl Scene {
             }
             used_mesh[m] = Some(meshes.len());
             let (name, parts) = &self.meshes[m];
-            let hung: Option<Bound> = self.skin.as_ref().map(|s| s.also.iter().find(|h| h.mesh.0 == m).map_or((&s.bones[..], &s.weights[..], &s.faces[..]), |h| (&h.bones[..], &h.weights[..], &h.faces[..])));
+            let hung: Option<Bound> = self.skin.as_ref().map(|s| s.also.iter().find(|h| h.mesh.0 == m).map_or((&s.bones[..], &s.weights[..], &s.faces[..], &[][..]), |h| (&h.bones[..], &h.weights[..], &h.faces[..], &h.bends[..])));
             let prims: Vec<Value> = parts.iter().map(|(mesh, LookId(l))| w.primitive(mesh, self.looks[*l].metres, hung, place[*l])).collect();
             let mut mesh = json!({ "name": name, "primitives": prims });
-            if let Some((_, _, faces)) = hung.filter(|h| !h.2.is_empty()) {
+            if let Some((_, _, faces, _)) = hung.filter(|h| !h.2.is_empty()) {
                 mesh["weights"] = json!(vec![0; faces.len()]);
                 mesh["extras"] = json!({ "targetNames": faces.iter().map(|f| &f.0).collect::<Vec<_>>() });
             }
@@ -161,6 +169,7 @@ impl Scene {
                 o["children"] = json!(kids);
             }
             if n.spread != 0.0 { o["extras"] = json!({ "spread": (n.spread as f64 * 1000.0).round() / 1000.0 }); }
+            if !n.casts { o["extras"] = json!({ "casts": false }); }
             nodes.push(o);
         }
         let roots: Vec<usize> = (0..self.nodes.len()).filter(|&i| self.nodes[i].parent.is_none()).collect();
@@ -204,7 +213,7 @@ fn nums(v: &[f32], per: f64) -> Value { json!(v.iter().map(|&x| (x as f64 * per)
 fn bytes(v: &[f32]) -> Vec<u8> { v.iter().flat_map(|x| x.to_le_bytes()).collect() }
 
 /// Bones, weights and face shapes of the vertices of one mesh.
-type Bound<'a> = (&'a [[u8; 4]], &'a [[f32; 4]], &'a [(String, Vec<Vec3>)]);
+type Bound<'a> = (&'a [[u8; 4]], &'a [[f32; 4]], &'a [(String, Vec<Vec3>)], &'a [Vec<Vec3>]);
 
 #[derive(Default)]
 struct Writer {
@@ -232,6 +241,15 @@ impl Writer {
             a["normalized"] = json!(true);
         }
         self.accessors.push(a);
+        self.accessors.len() - 1
+    }
+    /// Mostly nothing: only what differs from it is written.
+    fn sparse(&mut self, all: &[Vec3]) -> usize {
+        let some: Vec<usize> = (0..all.len()).filter(|&i| all[i].abs().max_element() > 1e-6).collect();
+        if some.is_empty() || some.len() * 4 > all.len() * 3 { return self.accessor(bytes(&all.iter().flat_map(|v| v.to_array()).collect::<Vec<f32>>()), 5126, "VEC3", all.len(), Some(34962)); }
+        let at = self.view(some.iter().flat_map(|&i| (i as u32).to_le_bytes()).collect(), None);
+        let values = self.view(bytes(&some.iter().flat_map(|&i| all[i].to_array()).collect::<Vec<f32>>()), None);
+        self.accessors.push(json!({ "componentType": 5126, "count": all.len(), "type": "VEC3", "sparse": { "count": some.len(), "indices": { "bufferView": at, "componentType": 5125 }, "values": { "bufferView": values } } }));
         self.accessors.len() - 1
     }
     fn image(&mut self, (data, mime): (Vec<u8>, &str)) -> Value {
@@ -272,7 +290,18 @@ impl Writer {
         let mut m = json!({ "name": l.name });
         if let Some(p) = &l.paint {
             pbr["baseColorTexture"] = self.image(p.color_file());
-            if l.plain {
+            if let Some((way, rough)) = &l.skin {
+                let way = p.pixels(way.iter().flat_map(|n| (*n * 0.5 + 0.5).to_array().map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect());
+                m["normalTexture"] = self.image(way);
+                // Above 1: so deep inside that less light of the sky gets there, at 2 hardly any.
+                // Half the size is enough for how much something shines.
+                let half = |i: usize| { let (x, y) = (i % (p.w / 2) * 2, i / (p.w / 2) * 2); [0, 1, p.w, p.w + 1].map(|d| rough[y * p.w + x + d]) };
+                let small = crate::paint::Painted { w: p.w / 2, h: p.h / 2, color: vec![], height: vec![], rough: vec![], metal: 0.0, alpha: None, per_metre: 1.0, wraps: true };
+                let orm = self.image(small.pixels((0..small.w * small.h).map(half).map(|r| r.iter().sum::<f32>() / 4.0).flat_map(|r| [(255.0 - 235.0 * (r - 1.0).clamp(0.0, 1.0).sqrt()) as u8, (if r > 1.0 { 0.45 } else { r.max(0.0) } * 255.0) as u8, 0]).collect()));
+                m["occlusionTexture"] = orm.clone();
+                pbr["metallicRoughnessTexture"] = orm;
+                pbr["roughnessFactor"] = json!(1);
+            } else if l.plain {
             } else if p.alpha.is_some() {
                 m["alphaMode"] = json!("MASK");
                 m["alphaCutoff"] = json!(0.45);
@@ -324,7 +353,7 @@ impl Writer {
         let c = first.iter().flat_map(|&i| { let c = mesh.v[i].c.clamp(Vec3::ZERO, Vec3::ONE) * 255.0 + 0.5; [c.x as u8, c.y as u8, c.z as u8, 255] }).collect();
         let c = self.accessor(c, 5121, "VEC4", n, vertex);
         let mut at = json!({ "POSITION": p, "NORMAL": normal, "TEXCOORD_0": uv, "COLOR_0": c });
-        if let Some((bones, weights, _)) = skin {
+        if let Some((bones, weights, _, _)) = skin {
             let j = self.accessor(first.iter().flat_map(|&i| bones[i]).collect(), 5121, "VEC4", n, vertex);
             self.accessors[j].as_object_mut().expect("object").remove("normalized");
             at["JOINTS_0"] = json!(j);
@@ -333,13 +362,13 @@ impl Writer {
         let count = index.len();
         let i = self.accessor(index.iter().flat_map(|i| i.to_le_bytes()).collect(), 5125, "SCALAR", count, Some(34963));
         let mut out = json!({ "attributes": at, "indices": i, "material": material });
-        if let Some((_, _, faces)) = skin.filter(|s| !s.2.is_empty()) {
-            out["targets"] = faces.iter().map(|(_, move_)| {
+        if let Some((_, _, faces, bends)) = skin.filter(|s| !s.2.is_empty()) {
+            out["targets"] = faces.iter().enumerate().map(|(k, (_, move_))| {
                 let (lo, hi) = first.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), &i| (a.min(move_[i]), b.max(move_[i])));
-                let a = self.accessor(floats(&|i| move_[i].to_array().to_vec()), 5126, "VEC3", n, vertex);
+                let a = self.sparse(&first.iter().map(|&i| move_[i]).collect::<Vec<_>>());
                 self.accessors[a]["min"] = json!(lo.to_array());
                 self.accessors[a]["max"] = json!(hi.to_array());
-                json!({ "POSITION": a })
+                match bends.get(k) { Some(b) => json!({ "POSITION": a, "NORMAL": self.sparse(&first.iter().map(|&i| b[i]).collect::<Vec<_>>()) }), None => json!({ "POSITION": a }) }
             }).collect();
         }
         out

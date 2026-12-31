@@ -73,6 +73,7 @@ impl Module for Crowd {
                 id: a.id,
                 look: a.look,
                 pose_age: if a.pose_at == 0 { f32::INFINITY } else { ((now.saturating_sub(a.pose_at)) as f32 - 1.0 + alpha).max(0.0) * dt },
+                feeling: self.agents.feelings.get(&a.id).copied().unwrap_or_default(),
             }
         }));
     }
