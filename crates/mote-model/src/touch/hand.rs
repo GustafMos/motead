@@ -165,7 +165,7 @@ impl Hand {
         Grasp { tilt, lift, ahead, aside: 0.0, bends }
     }
 
-    /// Holds something small between thumb and forefinger, the others curled up: `low` is where the thumb presses and `high` where
+    /// Holds something between thumb and forefinger, the others beside the forefinger or, if it is too short for them, curled up: `low` is where the thumb presses and `high` where
     /// the forefinger does. The frame of the spot is roughly that of the hand: x along the fingers, y out of its back.
     pub fn pinch(&self, near: &Patch, [low, high]: [Vec3; 2], size: f32) -> Grasp {
         let seen = self.seen(near, Quat::IDENTITY, size);
@@ -246,6 +246,22 @@ impl Hand {
         bends[t] = x[0..4].try_into().expect("four");
         bends[i] = x[4..8].try_into().expect("four");
         let tilt = Quat::from_scaled_axis(Vec3::new(x[8], x[9], x[10]));
+        // Along something long, such as a flute, the others lie beside the forefinger, if there is a place for each.
+        let at = Vec3::new(x[11], x[12], x[13]);
+        let here: Vec<[Vec3; 3]> = seen.iter().map(|(t, ..)| t.map(|p| tilt.inverse() * (p - middle) + at)).collect();
+        let beside: Vec<Option<[f32; 4]>> = self.fingers.iter().enumerate().filter(|(k, _)| !both.contains(k)).map(|(_, f)| {
+            let way = |k: f32| [0, 1, 2, 3].map(|j| if j < 3 { (bends[i][j] * k).min(BENDS[0][j] * 0.95) } else { 0.0 });
+            // How far the finger is from just touching, whichever part of it does.
+            let off = |b: &[f32; 4]| {
+                let m = f.bent(b);
+                f.balls.iter().filter(|b| b.0 > 0).map(|(j, p, r)| { let p = m[*j].transform_point3(*p); here.iter().map(|t| super::spot::nearest(p, t).distance(p)).fold(f32::MAX, f32::min) - r }).fold(f32::MAX, f32::min)
+            };
+            (0..=20).map(|n| way(0.5 + n as f32 * 0.04)).map(|b| (off(&b).abs(), b)).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|b| b.0 < 0.004).map(|b| b.1)
+        }).collect();
+        // The little one is short: it may stay above the thing.
+        if beside.iter().rev().skip(usize::from(beside.len() > 1)).all(Option::is_some) && !beside.is_empty() {
+            (0..self.fingers.len()).filter(|k| !both.contains(k)).zip(beside).for_each(|(k, b)| bends[k] = b.unwrap_or([0.4, 0.9, 0.5, 0.0]));
+        }
         // The spot itself is not the middle of the thing.
         let d = self.palm - (tilt.inverse() * -middle + Vec3::new(x[11], x[12], x[13]));
         Grasp { tilt, lift: d.y, ahead: -d.x, aside: d.z, bends }
